@@ -103,8 +103,15 @@
             android:id="@+id/volume_trigger"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="连按 3 下音量下键触发"
+            android:text="连按 3 下音量键触发"
             android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/volume_up"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="改用音量上键（部分国产 ROM 会吞掉音量下键，没反应就勾这个）"
+            android:textSize="13sp" />
 
         <LinearLayout style="@style/Row">
             <TextView style="@style/RowLabel" android:text="超时（秒）" />
@@ -196,7 +203,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="触发：连按 3 下音量下键 / 通知栏「立即答题」/ 悬浮框「重答」。\n三指下滑无法全局拦截（系统手势 + 无障碍服务拿不到原始多指事件），故未实现。\n界面文字只发给你自己填的接口；密码框与不可见内容会被跳过。"
+            android:text="触发：连按 3 下音量键 / 通知栏「立即答题」/ 悬浮框「重答」。没反应就勾上面的「改用音量上键」。\n答案卡片悬浮在屏幕底部，不会遮住题目。\n三指下滑无法全局拦截（系统手势 + 无障碍服务拿不到原始多指事件），故未实现。\n界面文字只发给你自己填的接口；密码框与不可见内容会被跳过。"
             android:textColor="#8A8F9E"
             android:textSize="11sp" />
 

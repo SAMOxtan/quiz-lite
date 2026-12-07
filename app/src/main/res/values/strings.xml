@@ -3,7 +3,7 @@
     <string name="app_name">轻答 QuizLite</string>
     <string name="a11y_label">轻答 · 屏幕读取</string>
     <string name="a11y_summary">读取当前界面文字，用于一键答题</string>
-    <string name="a11y_desc">轻答需要读取当前前台界面的文字，才能把题目交给模型作答。密码框与不可见内容会被跳过；文字只发送给你自己配置的模型接口，不会上传到别处。开启后可用「连按 3 下音量下键」或通知栏按钮触发。</string>
+    <string name="a11y_desc">轻答需要读取当前前台界面的文字，才能把题目交给模型作答。密码框与不可见内容会被跳过；文字只发送给你自己配置的模型接口，不会上传到别处。开启后可用「连按 3 下音量键」或通知栏按钮触发。</string>
     <string name="channel_name">答题模式</string>
-    <string name="channel_desc">静默常驻：点一下答题，或连按 3 下音量下键</string>
+    <string name="channel_desc">静默常驻：点一下答题，或连按 3 下音量键</string>
 </resources>

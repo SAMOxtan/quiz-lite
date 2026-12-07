@@ -56,6 +56,8 @@ public class QuizOverlay {
     private int autoDismissSeconds = 20;
     private int maxBodyHeight;
     private int cardWidth;
+    private int screenH;
+    private boolean anchoredBottom = true;
 
     public QuizOverlay(Context context) {
         this.context = context.getApplicationContext();
@@ -130,9 +132,9 @@ public class QuizOverlay {
         return (int) (v * context.getResources().getDisplayMetrics().density);
     }
 
-    private int statusBarHeight() {
-        int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? context.getResources().getDimensionPixelSize(id) : dp(24);
+    private int navigationBarHeight() {
+        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : dp(48);
     }
 
     private GradientDrawable rounded(int color, int radiusDp) {
@@ -171,7 +173,11 @@ public class QuizOverlay {
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         params.x = startX + (int) (e.getRawX() - touchX);
-                        params.y = startY + (int) (e.getRawY() - touchY);
+                        // With BOTTOM gravity, params.y is the distance from the bottom edge:
+                        // drag the finger UP (rawY decreases) and the card must move UP, i.e. y grows.
+                        int dy = (int) (e.getRawY() - touchY);
+                        int nextY = anchoredBottom ? startY - dy : startY + dy;
+                        params.y = Math.max(dp(8), Math.min(nextY, Math.max(screenH - dp(100), dp(8))));
                         try { wm.updateViewLayout(root, params); } catch (Throwable ignored) {}
                         return true;
                     case MotionEvent.ACTION_UP:
@@ -187,7 +193,7 @@ public class QuizOverlay {
     private void buildWindow() {
         int margin = dp(12);
         int screenW = context.getResources().getDisplayMetrics().widthPixels;
-        int screenH = context.getResources().getDisplayMetrics().heightPixels;
+        screenH = context.getResources().getDisplayMetrics().heightPixels;
         cardWidth = Math.min(screenW - margin * 2, dp(520));
         maxBodyHeight = (int) (screenH * 0.38f);
 
@@ -240,9 +246,13 @@ public class QuizOverlay {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = margin;
-        lp.y = statusBarHeight() + dp(10);
+        // Bottom-centered: keeps the foreground app's top area (the question itself) clear.
+        // Because the card is WRAP_CONTENT tall and anchored at the bottom, a longer answer
+        // grows upward instead of covering the navigation bar.
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        anchoredBottom = true;
+        lp.x = 0;
+        lp.y = navigationBarHeight() + dp(12);
 
         try {
             wm.addView(card, lp);

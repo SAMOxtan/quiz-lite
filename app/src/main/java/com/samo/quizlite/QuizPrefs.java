@@ -31,43 +31,67 @@ public class QuizPrefs {
         sp = context.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    // commit() (not apply()): the accessibility service / notification receiver can trigger
+    // a run from a different component right after the user leaves Settings. A synchronous
+    // disk write guarantees they never read a stale or half-written configuration.
     public boolean isEnabled() { return sp.getBoolean("enabled", true); }
-    public void setEnabled(boolean v) { sp.edit().putBoolean("enabled", v).apply(); }
+    public void setEnabled(boolean v) { sp.edit().putBoolean("enabled", v).commit(); }
 
     public String getBaseUrl() { return sp.getString("base_url", DEFAULT_BASE_URL); }
-    public void setBaseUrl(String v) { sp.edit().putString("base_url", v).apply(); }
+    public void setBaseUrl(String v) { sp.edit().putString("base_url", v).commit(); }
 
     public String getApiKey() { return sp.getString("api_key", ""); }
-    public void setApiKey(String v) { sp.edit().putString("api_key", v).apply(); }
+    public void setApiKey(String v) { sp.edit().putString("api_key", v).commit(); }
 
     public String getModel() { return sp.getString("model", DEFAULT_MODEL); }
-    public void setModel(String v) { sp.edit().putString("model", v).apply(); }
+    public void setModel(String v) { sp.edit().putString("model", v).commit(); }
 
     public String getSystemPrompt() {
         return sp.getString("system_prompt", TextAggregator.DEFAULT_SYSTEM_PROMPT);
     }
-    public void setSystemPrompt(String v) { sp.edit().putString("system_prompt", v).apply(); }
+    public void setSystemPrompt(String v) { sp.edit().putString("system_prompt", v).commit(); }
 
     /** When true the typed address is used verbatim instead of appending /v1/chat/completions. */
     public boolean isFullEndpoint() { return sp.getBoolean("full_endpoint", false); }
-    public void setFullEndpoint(boolean v) { sp.edit().putBoolean("full_endpoint", v).apply(); }
+    public void setFullEndpoint(boolean v) { sp.edit().putBoolean("full_endpoint", v).commit(); }
 
     public int getTimeoutSeconds() { return clamp(sp.getInt("timeout", 30), 5, 180); }
-    public void setTimeoutSeconds(int v) { sp.edit().putInt("timeout", clamp(v, 5, 180)).apply(); }
+    public void setTimeoutSeconds(int v) { sp.edit().putInt("timeout", clamp(v, 5, 180)).commit(); }
 
     public int getMaxChars() { return clamp(sp.getInt("max_chars", TextAggregator.DEFAULT_MAX_CHARS), 500, 20000); }
-    public void setMaxChars(int v) { sp.edit().putInt("max_chars", clamp(v, 500, 20000)).apply(); }
+    public void setMaxChars(int v) { sp.edit().putInt("max_chars", clamp(v, 500, 20000)).commit(); }
 
     /** 0x60..0xF2, lower = more transparent. */
     public int getOverlayAlpha() { return clamp(sp.getInt("alpha", 0xD9), 0x60, 0xF2); }
-    public void setOverlayAlpha(int v) { sp.edit().putInt("alpha", clamp(v, 0x60, 0xF2)).apply(); }
+    public void setOverlayAlpha(int v) { sp.edit().putInt("alpha", clamp(v, 0x60, 0xF2)).commit(); }
 
     /** Seconds before the card folds away; 0 = stay until closed. */
     public int getAutoDismissSeconds() { return clamp(sp.getInt("auto_dismiss", 20), 0, 300); }
-    public void setAutoDismissSeconds(int v) { sp.edit().putInt("auto_dismiss", clamp(v, 0, 300)).apply(); }
+    public void setAutoDismissSeconds(int v) { sp.edit().putInt("auto_dismiss", clamp(v, 0, 300)).commit(); }
 
     public boolean isVolumeTriggerEnabled() { return sp.getBoolean("volume_trigger", true); }
-    public void setVolumeTriggerEnabled(boolean v) { sp.edit().putBoolean("volume_trigger", v).apply(); }
+    public void setVolumeTriggerEnabled(boolean v) { sp.edit().putBoolean("volume_trigger", v).commit(); }
+
+    /** Some ROMs swallow VOLUME_DOWN before the accessibility service sees it. */
+    public boolean isVolumeUpTrigger() { return sp.getBoolean("volume_up_trigger", false); }
+    public void setVolumeUpTrigger(boolean v) { sp.edit().putBoolean("volume_up_trigger", v).commit(); }
+
+    /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
+    public String keyFingerprint() {
+        String k = getApiKey().trim();
+        if (k.isEmpty()) return "未配置（请求不带 Authorization 头）";
+        if (k.length() <= 8) return "已配置，长度仅 " + k.length() + "（疑似不完整）";
+        return "已配置 …" + k.substring(k.length() - 4) + "（长度 " + k.length() + "）";
+    }
+
+    /** Index of the preset whose URL matches the saved one; -1 means "自定义". */
+    public int presetIndexFor(String savedUrl) {
+        if (savedUrl == null) return PRESETS.length - 1;
+        for (int i = 0; i < PRESETS.length - 1; i++) {
+            if (PRESETS[i][1].equalsIgnoreCase(savedUrl.trim())) return i;
+        }
+        return PRESETS.length - 1;
+    }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -84,6 +108,8 @@ public class QuizPrefs {
         public int overlayAlpha;
         public int autoDismissSeconds;
         public boolean volumeTrigger;
+        public boolean volumeUpTrigger;
+        public String keyFingerprint;
     }
 
     public Snapshot snapshot() {
@@ -99,6 +125,8 @@ public class QuizPrefs {
         s.overlayAlpha = getOverlayAlpha();
         s.autoDismissSeconds = getAutoDismissSeconds();
         s.volumeTrigger = isVolumeTriggerEnabled();
+        s.volumeUpTrigger = isVolumeUpTrigger();
+        s.keyFingerprint = keyFingerprint();
         return s;
     }
 }

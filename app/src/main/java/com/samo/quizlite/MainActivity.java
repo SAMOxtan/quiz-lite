@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
     private QuizPrefs prefs;
     private Spinner preset;
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
-    private CheckBox fullEndpoint, showKey, enabled, volumeTrigger;
+    private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp;
     private TextView result, status;
     private boolean spinnerReady = false;
 
@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
         showKey = findViewById(R.id.show_key);
         enabled = findViewById(R.id.enabled);
         volumeTrigger = findViewById(R.id.volume_trigger);
+        volumeUp = findViewById(R.id.volume_up);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
 
@@ -130,10 +131,15 @@ public class MainActivity extends Activity {
         fullEndpoint.setChecked(prefs.isFullEndpoint());
         enabled.setChecked(prefs.isEnabled());
         volumeTrigger.setChecked(prefs.isVolumeTriggerEnabled());
+        volumeUp.setChecked(prefs.isVolumeUpTrigger());
         timeout.setText(String.valueOf(prefs.getTimeoutSeconds()));
         maxChars.setText(String.valueOf(prefs.getMaxChars()));
         alpha.setText(String.valueOf(prefs.getOverlayAlpha()));
         autoDismiss.setText(String.valueOf(prefs.getAutoDismissSeconds()));
+        // Keep the spinner consistent with what is actually saved. Otherwise reopening the
+        // app shows "DeepSeek" at position 0 while the saved URL is a custom gateway, and
+        // an accidental tap on the spinner silently rewrites the endpoint (classic 401).
+        preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
     }
 
     private void save() {
@@ -145,6 +151,7 @@ public class MainActivity extends Activity {
         prefs.setFullEndpoint(fullEndpoint.isChecked());
         prefs.setEnabled(enabled.isChecked());
         prefs.setVolumeTriggerEnabled(volumeTrigger.isChecked());
+        prefs.setVolumeUpTrigger(volumeUp.isChecked());
         prefs.setTimeoutSeconds(intOf(timeout, 30));
         prefs.setMaxChars(intOf(maxChars, TextAggregator.DEFAULT_MAX_CHARS));
         prefs.setOverlayAlpha(intOf(alpha, 0xD9));

@@ -35,6 +35,14 @@ public final class QuizController {
         if (service == s) service = null;
     }
 
+    /** Called once the accessibility binding is live; keeps the notification in sync. */
+    public static void onServiceReady(Context context) {
+        Context app = context.getApplicationContext();
+        if (prefs == null) prefs = new QuizPrefs(app);
+        QuizNotifier.refresh(app, prefs.isEnabled());
+        Log.i(TAG, "accessibility service ready, volumeTrigger=" + prefs.isVolumeTriggerEnabled());
+    }
+
     public static void trigger(Context context, String source) {
         final Context app = context.getApplicationContext();
         Log.d(TAG, "trigger from " + source);
@@ -43,6 +51,8 @@ public final class QuizController {
             if (overlay == null) overlay = new QuizOverlay(app);
             if (prefs == null) prefs = new QuizPrefs(app);
         }
+        // Immediate, observable feedback: if this toast appears, the shortcut was received.
+        overlay.toast("已触发答题（" + source + "）");
         Future<?> old = running.getAndSet(null);
         if (old != null) old.cancel(true);
         running.set(executor.submit(() -> runOnce(app)));
@@ -54,8 +64,11 @@ public final class QuizController {
 
     private static void runOnce(Context app) {
         QuizPrefs.Snapshot p = prefs.snapshot();
-        if (!p.enabled) return;
         QuizOverlay card = overlay;
+        if (!p.enabled) {
+            card.toast("答题模式已停用，请到设置里勾选「启用答题模式」");
+            return;
+        }
         if (!card.canDraw()) {
             card.toast("答题需要「显示在其他应用上层」权限");
             card.openPermissionSettings();
@@ -63,7 +76,9 @@ public final class QuizController {
         }
         QuizAccessibilityService s = service;
         if (s == null) {
-            card.show("未连接到无障碍服务。请到 系统设置 → 无障碍 → 开启「轻答 · 屏幕读取」后重试。",
+            card.toast("未连接无障碍服务，请到系统设置里开启「轻答 · 屏幕读取」");
+            card.show("未连接到无障碍服务。请到 系统设置 → 无障碍 → 开启「轻答 · 屏幕读取」后重试。\n"
+                            + "注意：部分 ROM 在重启或省电优化后会关掉无障碍服务，需重新开启。",
                     false, p, actions(app));
             return;
         }
@@ -91,7 +106,23 @@ public final class QuizController {
             card.update(answer, false);
         } catch (Throwable t) {
             String reason = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
-            card.update("答题失败：" + reason, false);
+            StringBuilder diagnosis = new StringBuilder("答题失败：").append(reason);
+            // 401 almost always means "the saved config differs from what the Test button used".
+            if (reason.contains("401") || reason.contains("nvalid") || reason.contains("ncorrect")) {
+                String endpoint;
+                try {
+                    endpoint = EndpointNormalizer.normalize(p.baseUrl, p.fullEndpoint);
+                } catch (Exception e) {
+                    endpoint = "(地址不合法：" + p.baseUrl + ")";
+                }
+                diagnosis.append("\n\n当前生效配置（答题用的是已保存的值）：")
+                        .append("\n端点：").append(endpoint)
+                        .append("\n模型：").append(p.model)
+                        .append("\nKey：").append(p.keyFingerprint)
+                        .append("\n\n若「测试连接」成功而这里 401，多半是改完没点「保存」——"
+                                + "测试用的是表单当前值，答题用的是已落盘的值。");
+            }
+            card.update(diagnosis.toString(), false);
         }
     }
 

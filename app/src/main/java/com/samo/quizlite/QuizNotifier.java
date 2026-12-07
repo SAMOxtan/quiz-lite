@@ -35,9 +35,10 @@ public final class QuizNotifier {
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(app, CHANNEL_ID)
                 : new Notification.Builder(app);
+        String keyHint = new QuizPrefs(app).isVolumeUpTrigger() ? "音量上键" : "音量下键";
         b.setSmallIcon(android.R.drawable.ic_menu_help)
                 .setContentTitle("轻答 · 答题模式")
-                .setContentText(enabled ? "点此答题，或连按 3 下音量下键" : "已停用，点「启用」恢复")
+                .setContentText(enabled ? "点此答题，或连按 3 下" + keyHint : "已停用，点「启用」恢复")
                 .setContentIntent(enabled ? trigger : toggle)
                 .setOngoing(true)
                 .setAutoCancel(false)
