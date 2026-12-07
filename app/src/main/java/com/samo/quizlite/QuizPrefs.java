@@ -102,6 +102,48 @@ public class QuizPrefs {
         sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
     }
 
+    // ---- floating trigger button appearance ------------------------------------
+
+    public int getTriggerSizeDp() {
+        return clamp(sp.getInt("trigger_size", TriggerStyle.SIZE_DEFAULT),
+                TriggerStyle.SIZE_MIN, TriggerStyle.SIZE_MAX);
+    }
+    public void setTriggerSizeDp(int v) {
+        sp.edit().putInt("trigger_size", clamp(v, TriggerStyle.SIZE_MIN, TriggerStyle.SIZE_MAX)).commit();
+    }
+
+    public String getTriggerShape() {
+        return TriggerStyle.normaliseShape(sp.getString("trigger_shape", TriggerStyle.SHAPE_CIRCLE));
+    }
+    public void setTriggerShape(String v) {
+        sp.edit().putString("trigger_shape", TriggerStyle.normaliseShape(v)).commit();
+    }
+
+    public String getTriggerColorMode() {
+        return TriggerStyle.normaliseColor(sp.getString("trigger_color", TriggerStyle.COLOR_BRAND));
+    }
+    public void setTriggerColorMode(String v) {
+        sp.edit().putString("trigger_color", TriggerStyle.normaliseColor(v)).commit();
+    }
+
+    public int getTriggerAlpha() {
+        return clamp(sp.getInt("trigger_alpha", TriggerStyle.ALPHA_DEFAULT),
+                TriggerStyle.ALPHA_MIN, TriggerStyle.ALPHA_MAX);
+    }
+    public void setTriggerAlpha(int v) {
+        sp.edit().putInt("trigger_alpha", clamp(v, TriggerStyle.ALPHA_MIN, TriggerStyle.ALPHA_MAX)).commit();
+    }
+
+    /** Text size of the small action buttons inside the answer card (sp). */
+    public int getCardButtonTextSp() {
+        return clamp(sp.getInt("card_button_text", TriggerStyle.CARD_TEXT_DEFAULT),
+                TriggerStyle.CARD_TEXT_MIN, TriggerStyle.CARD_TEXT_MAX);
+    }
+    public void setCardButtonTextSp(int v) {
+        sp.edit().putInt("card_button_text", clamp(v,
+                TriggerStyle.CARD_TEXT_MIN, TriggerStyle.CARD_TEXT_MAX)).commit();
+    }
+
     /** Local-only counters: how often users hit a scan, and how often they ask for OCR.
      *  No network, no analytics SDK -- just a decision signal for shipping an optional
      *  on-device OCR pack later. */
@@ -151,6 +193,11 @@ public class QuizPrefs {
         public boolean floatingTrigger;
         public boolean knowledgeEnabled;
         public int knowledgeMaxChars;
+        public int triggerSizeDp;
+        public String triggerShape;
+        public String triggerColorMode;
+        public int triggerAlpha;
+        public int cardButtonTextSp;
         public String keyFingerprint;
     }
 
@@ -171,6 +218,11 @@ public class QuizPrefs {
         s.floatingTrigger = isFloatingTriggerEnabled();
         s.knowledgeEnabled = isKnowledgeEnabled();
         s.knowledgeMaxChars = getKnowledgeMaxChars();
+        s.triggerSizeDp = getTriggerSizeDp();
+        s.triggerShape = getTriggerShape();
+        s.triggerColorMode = getTriggerColorMode();
+        s.triggerAlpha = getTriggerAlpha();
+        s.cardButtonTextSp = getCardButtonTextSp();
         s.keyFingerprint = keyFingerprint();
         return s;
     }

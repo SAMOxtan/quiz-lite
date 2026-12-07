@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * One small OpenAI-compatible Chat Completions call. Uses only the Android platform's
@@ -26,6 +27,42 @@ public final class QuizClient {
     /** Sends a tiny request so the user can verify endpoint / key / model from Settings. */
     public static String test(QuizPrefs.Snapshot p) throws Exception {
         return complete(p, "You are a connectivity test.", "Reply with the single word: OK");
+    }
+
+    /**
+     * GET the OpenAI-compatible /models list for the currently typed address.
+     * Must run on a background thread. Returns ids in server order, de-duplicated.
+     * Some self-hosted gateways do not implement /models; the caller shows a clear hint
+     * and the user can still type the model name by hand.
+     */
+    public static List<String> listModels(QuizPrefs.Snapshot p) throws Exception {
+        final String endpoint = EndpointNormalizer.modelsEndpoint(p.baseUrl, p.fullEndpoint);
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(endpoint).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(p.timeoutSeconds * 1000);
+            conn.setReadTimeout(p.timeoutSeconds * 1000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Accept", "application/json");
+            if (p.apiKey != null && !p.apiKey.trim().isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + p.apiKey.trim());
+            }
+            int code = conn.getResponseCode();
+            String response = readAll(code >= 200 && code < 300
+                    ? conn.getInputStream() : conn.getErrorStream());
+            if (code < 200 || code >= 300) {
+                throw new RuntimeException("HTTP " + code + "：" + friendlyError(response));
+            }
+            List<String> models = ModelListParser.parse(response);
+            if (models.isEmpty()) {
+                throw new RuntimeException("请求成功，但返回里没有模型 id（" + endpoint
+                        + "）。该网关可能不提供 /models，请手动填写模型名。");
+            }
+            return models;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static String complete(QuizPrefs.Snapshot p, String system, String user) throws Exception {

@@ -531,4 +531,94 @@ public class QuizLogicTest {
         assertTrue(longText.contains("滚动"));
         assertTrue(OverlayStyle.CARD_TITLE_PREVIEW.contains("预览"));
     }
+
+    // ------------------------------------------------------------ model list fetching
+
+    @Test
+    public void parsesOpenAiModelList() {
+        String json = "{\"object\":\"list\",\"data\":["
+                + "{\"id\":\"gpt-4o-mini\",\"object\":\"model\",\"owned_by\":\"openai\"},"
+                + "{\"id\":\"deepseek-chat\",\"object\":\"model\"},"
+                + "{\"id\":\"gpt-4o-mini\"}]}";
+        List<String> m = ModelListParser.parse(json);
+        assertEquals(Arrays.asList("gpt-4o-mini", "deepseek-chat"), m);
+    }
+
+    @Test
+    public void parsesStringArraysAndModelsKey() {
+        assertEquals(Arrays.asList("qwen2.5:7b", "llama3"),
+                ModelListParser.parse("{\"models\":[\"qwen2.5:7b\",\"llama3\"]}"));
+        assertEquals(Arrays.asList("a", "b"),
+                ModelListParser.parse("[\"a\",\"b\"]"));
+        assertEquals(Arrays.asList("a", "b"),
+                ModelListParser.parse("{\"data\":[\"a\",\"b\"]}"));
+    }
+
+    @Test
+    public void modelParserHandlesEscapesAndBadInput() {
+        assertEquals(Arrays.asList("qwen/2.5", "ABC"),
+                ModelListParser.parse("{\"data\":[{\"id\":\"qwen\\/2.5\"},"
+                        + "{\"id\":\"\\u0041BC\"}]}"));
+        assertTrue(ModelListParser.parse("").isEmpty());
+        assertTrue(ModelListParser.parse("not json at all").isEmpty());
+        assertTrue(ModelListParser.parse("{\"data\":[]}").isEmpty());
+        assertEquals(Arrays.asList("only-one"),
+                ModelListParser.parse("{\"data\":[{\"id\":\"only-one\"},"
+                        + "{\"name\":\"no-id-here\"}]}"));
+    }
+
+    @Test
+    public void modelsEndpointIsDerivedFromChatEndpoint() {
+        assertEquals("https://api.deepseek.com/v1/models",
+                EndpointNormalizer.modelsEndpoint("https://api.deepseek.com/v1", false));
+        assertEquals("https://host/v1/models",
+                EndpointNormalizer.modelsEndpoint("https://host/v1/chat/completions", false));
+        assertEquals("http://192.168.1.5:11434/v1/models",
+                EndpointNormalizer.modelsEndpoint("http://192.168.1.5:11434", false));
+        assertEquals("https://host/api/models",
+                EndpointNormalizer.modelsEndpoint("https://host/api/generate", true));
+        assertEquals("https://host/v1/models",
+                EndpointNormalizer.modelsEndpoint("https://host/v1/chat/completions", true));
+        assertEquals("https://host/weird/models",
+                EndpointNormalizer.modelsEndpoint("https://host/weird/models", false));
+        assertEquals("https://api.deepseek.com/v1/chat/completions",
+                EndpointNormalizer.normalize("api.deepseek.com/v1", false));
+    }
+
+    // ------------------------------------------------------------ trigger button style
+
+    @Test
+    public void triggerStyleClampsAndRoundTrips() {
+        assertEquals(TriggerStyle.SIZE_MIN, TriggerStyle.clampSize(0));
+        assertEquals(TriggerStyle.SIZE_MAX, TriggerStyle.clampSize(999));
+        assertEquals(56, TriggerStyle.clampSize(56));
+        assertEquals(TriggerStyle.SIZE_MIN, TriggerStyle.seekToSize(0));
+        assertEquals(TriggerStyle.SIZE_MAX, TriggerStyle.seekToSize(100));
+        for (int p = 0; p <= 100; p++) {
+            int dp = TriggerStyle.seekToSize(p);
+            assertTrue(dp >= 40 && dp <= 80);
+            assertTrue(Math.abs(TriggerStyle.sizeToSeek(dp) - p) <= 1);
+        }
+        assertEquals(TriggerStyle.ALPHA_MIN, TriggerStyle.seekToAlpha(0));
+        assertEquals(TriggerStyle.ALPHA_MAX, TriggerStyle.seekToAlpha(100));
+        assertEquals(TriggerStyle.CARD_TEXT_MIN, TriggerStyle.clampCardText(1));
+        assertEquals(TriggerStyle.CARD_TEXT_MAX, TriggerStyle.clampCardText(99));
+    }
+
+    @Test
+    public void triggerStyleShapesColorsAndKey() {
+        assertEquals(TriggerStyle.SHAPE_CIRCLE, TriggerStyle.normaliseShape("garbage"));
+        assertEquals(TriggerStyle.SHAPE_ROUNDED, TriggerStyle.normaliseShape("rounded"));
+        assertEquals("圆角方形", TriggerStyle.shapeLabel("rounded"));
+        assertEquals(TriggerStyle.COLOR_BRAND, TriggerStyle.normaliseColor(null));
+        assertEquals(3, TriggerStyle.indexOfColor("coral"));
+        assertEquals(0x5C6BC0, TriggerStyle.rgb("indigo", 0x123456));
+        assertEquals(0x123456, TriggerStyle.rgb("brand", 0x123456));
+        assertEquals(0xCC5C6BC0, TriggerStyle.argb("indigo", 0x123456, 0xCC));
+        assertEquals(TriggerStyle.key(56, "circle", "brand", 0xCC),
+                TriggerStyle.key(56, "circle", "brand", 0xCC));
+        assertFalse(TriggerStyle.key(56, "circle", "brand", 0xCC)
+                .equals(TriggerStyle.key(64, "circle", "brand", 0xCC)));
+        assertEquals(80, TriggerStyle.alphaPercent(0xCC));
+    }
 }

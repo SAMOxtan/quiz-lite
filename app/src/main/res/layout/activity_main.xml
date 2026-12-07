@@ -228,6 +228,23 @@
                 <EditText android:id="@+id/model" style="@style/FieldEdit"
                     android:hint="deepseek-chat" android:inputType="text" />
 
+                <TextView
+                    android:id="@+id/fetch_models"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_btn_ghost_ripple"
+                    android:gravity="center"
+                    android:text="从接口获取模型列表"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/models_hint"
+                    style="@style/HintText"
+                    android:layout_marginTop="6dp"
+                    android:text="读取的是表单里当前的地址 / Key，无需先保存；走 GET /models，选中的模型会填入上面。网关不支持该接口时仍可手动输入。" />
+
                 <TextView style="@style/FieldLabel" android:text="答题提示词（留空用默认）" />
                 <EditText android:id="@+id/system_prompt" style="@style/FieldEdit"
                     android:gravity="top" android:hint="留空使用内置答题提示词"
@@ -271,6 +288,98 @@
                     <TextView style="@style/RowLabel" android:text="自动收起（秒，0=常驻）" />
                     <EditText android:id="@+id/auto_dismiss" style="@style/RowInput" />
                 </LinearLayout>
+
+                <TextView
+                    style="@style/FieldLabel"
+                    android:layout_marginTop="16dp"
+                    android:text="右下角「答」按钮 · 大小与样式" />
+
+                <TextView
+                    android:id="@+id/trigger_size_label"
+                    style="@style/HintText"
+                    android:text="尺寸：56dp" />
+
+                <SeekBar
+                    android:id="@+id/trigger_size_seek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="100"
+                    android:minHeight="36dp"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/trigger_shape"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_btn_ghost_ripple"
+                        android:gravity="center"
+                        android:text="形状：圆形"
+                        android:textColor="@color/accent"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/trigger_color_label"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="10dp"
+                        android:gravity="center_vertical"
+                        android:text="颜色：跟随主题"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/trigger_colors"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal" />
+
+                <TextView
+                    android:id="@+id/trigger_alpha_label"
+                    style="@style/HintText"
+                    android:layout_marginTop="8dp"
+                    android:text="按钮不透明度：80%（204/255）" />
+
+                <SeekBar
+                    android:id="@+id/trigger_alpha_seek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="100"
+                    android:minHeight="36dp"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent" />
+
+                <TextView
+                    android:id="@+id/card_text_label"
+                    style="@style/HintText"
+                    android:layout_marginTop="8dp"
+                    android:text="卡片内按钮字号：12sp" />
+
+                <SeekBar
+                    android:id="@+id/card_text_seek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="100"
+                    android:minHeight="36dp"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent" />
+
+                <FrameLayout
+                    android:id="@+id/trigger_preview_host"
+                    android:layout_width="match_parent"
+                    android:layout_height="100dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_input" />
 
                 <TextView
                     style="@style/FieldLabel"

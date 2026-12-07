@@ -2,6 +2,7 @@ package com.samo.quizlite;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -52,6 +53,17 @@ public class MainActivity extends Activity {
     private OverlayPreview overlayPreview;
     private boolean previewLong = false;
 
+    // Model list fetching
+    private TextView fetchModels, modelsHint;
+
+    // Trigger-button appearance
+    private SeekBar triggerSizeSeek, triggerAlphaSeek, cardTextSeek;
+    private TextView triggerSizeLabel, triggerAlphaLabel, cardTextLabel;
+    private TextView triggerShape, triggerColorLabel;
+    private LinearLayout triggerColors, triggerPreviewHost;
+    private String triggerShapeMode = TriggerStyle.SHAPE_CIRCLE;
+    private String triggerColorMode = TriggerStyle.COLOR_BRAND;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -90,6 +102,19 @@ public class MainActivity extends Activity {
         previewFloat = findViewById(R.id.preview_float);
         previewHost = findViewById(R.id.preview_host);
 
+        fetchModels = findViewById(R.id.fetch_models);
+        modelsHint = findViewById(R.id.models_hint);
+        triggerSizeSeek = findViewById(R.id.trigger_size_seek);
+        triggerSizeLabel = findViewById(R.id.trigger_size_label);
+        triggerAlphaSeek = findViewById(R.id.trigger_alpha_seek);
+        triggerAlphaLabel = findViewById(R.id.trigger_alpha_label);
+        cardTextSeek = findViewById(R.id.card_text_seek);
+        cardTextLabel = findViewById(R.id.card_text_label);
+        triggerShape = findViewById(R.id.trigger_shape);
+        triggerColorLabel = findViewById(R.id.trigger_color_label);
+        triggerColors = findViewById(R.id.trigger_colors);
+        triggerPreviewHost = findViewById(R.id.trigger_preview_host);
+
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
         applyEdgeToEdge();
         buildThemeDots();
@@ -121,7 +146,18 @@ public class MainActivity extends Activity {
 
         overlayPreview = new OverlayPreview(this);
         alphaSeek.setProgress(OverlayStyle.alphaToSeek(prefs.getOverlayAlpha()));
+        triggerShapeMode = prefs.getTriggerShape();
+        triggerColorMode = prefs.getTriggerColorMode();
+        triggerSizeSeek.setProgress(TriggerStyle.sizeToSeek(prefs.getTriggerSizeDp()));
+        triggerAlphaSeek.setProgress(TriggerStyle.alphaToSeek(prefs.getTriggerAlpha()));
+        cardTextSeek.setProgress(cardTextToSeek(prefs.getCardButtonTextSp()));
+        buildColorDots();
         setupPreview();
+
+        fetchModels.setOnClickListener(v -> {
+            Motion.press(v);
+            fetchModels();
+        });
 
         showKey.setOnCheckedChangeListener((button, checked) -> apiKey.setInputType(
                 InputType.TYPE_CLASS_TEXT | (checked
@@ -314,6 +350,113 @@ public class MainActivity extends Activity {
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
     }
 
+    // ---------------------------------------------------------------- model list + trigger style
+
+    private static int cardTextToSeek(int sp) {
+        int v = TriggerStyle.clampCardText(sp);
+        return Math.round((v - TriggerStyle.CARD_TEXT_MIN) * 100f
+                / (TriggerStyle.CARD_TEXT_MAX - TriggerStyle.CARD_TEXT_MIN));
+    }
+
+    private static int seekToCardText(int progress) {
+        int p = Math.max(0, Math.min(100, progress));
+        return TriggerStyle.clampCardText(TriggerStyle.CARD_TEXT_MIN
+                + Math.round(p * (TriggerStyle.CARD_TEXT_MAX - TriggerStyle.CARD_TEXT_MIN) / 100f));
+    }
+
+    /** Build the four trigger-button knobs from the CURRENT form, not the saved prefs. */
+    private OverlayPreview.Style formStyle() {
+        OverlayPreview.Style s = new OverlayPreview.Style();
+        s.sizeDp = TriggerStyle.seekToSize(triggerSizeSeek.getProgress());
+        s.shape = triggerShapeMode;
+        s.colorMode = triggerColorMode;
+        s.alpha = TriggerStyle.seekToAlpha(triggerAlphaSeek.getProgress());
+        s.cardTextSp = seekToCardText(cardTextSeek.getProgress());
+        return s;
+    }
+
+    private int brandRgb() { return ThemeColors.resolve(this).center; }
+
+    /** Five colour dots, same pick-one pattern as the theme dots on the settings page. */
+    private void buildColorDots() {
+        triggerColors.removeAllViews();
+        for (int i = 0; i < TriggerStyle.COLOR_MODES.length; i++) {
+            final int index = i;
+            TextView dot = new TextView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+            lp.setMargins(0, 0, dp(10), 0);
+            dot.setLayoutParams(lp);
+            dot.setGravity(android.view.Gravity.CENTER);
+            dot.setTextSize(16f);
+            dot.setTextColor(Color.WHITE);
+            dot.setContentDescription(TriggerStyle.COLOR_LABELS[i]);
+            boolean on = TriggerStyle.COLOR_MODES[i].equals(triggerColorMode);
+            dot.setText(on ? "✓" : "");
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            int rgb = TriggerStyle.COLOR_MODES[i].equals(TriggerStyle.COLOR_BRAND)
+                    ? brandRgb() : TriggerStyle.COLOR_RGB[i];
+            g.setColor(0xFF000000 | (rgb & 0xFFFFFF));
+            g.setStroke(dp(on ? 3 : 0), on ? Color.WHITE : Color.TRANSPARENT);
+            dot.setBackground(g);
+            dot.setOnClickListener(v -> {
+                Motion.press(v);
+                triggerColorMode = TriggerStyle.COLOR_MODES[index];
+                buildColorDots();
+                refreshPreview();
+            });
+            triggerColors.addView(dot);
+        }
+        triggerColorLabel.setText("颜色："
+                + TriggerStyle.COLOR_LABELS[TriggerStyle.indexOfColor(triggerColorMode)]);
+    }
+
+    /** GET /models with the CURRENT form values; no need to press 保存 first. */
+    private void fetchModels() {
+        final QuizPrefs.Snapshot s = formSnapshot();
+        String endpoint;
+        try { endpoint = EndpointNormalizer.modelsEndpoint(s.baseUrl, s.fullEndpoint); }
+        catch (Exception e) { endpoint = "(地址不合法：" + e.getMessage() + ")"; }
+        setResultText("正在获取模型列表：" + endpoint, true);
+        fetchModels.setEnabled(false);
+        network.execute(() -> {
+            List<String> models = null;
+            String error = null;
+            try {
+                models = QuizClient.listModels(s);
+            } catch (Throwable t) {
+                error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            }
+            final List<String> result = models;
+            final String err = error;
+            runOnUiThread(() -> {
+                fetchModels.setEnabled(true);
+                if (err != null || result == null || result.isEmpty()) {
+                    setResultText("❌ 获取模型失败：" + (err == null ? "列表为空" : err)
+                            + "\n\n该网关可能不提供 GET /models。模型名称仍可手动填写，"
+                            + "填完点「保存设置」即可。", false);
+                    return;
+                }
+                modelsHint.setText("最近一次获取到 " + result.size()
+                        + " 个模型（读取的是表单当前地址 / Key，未保存也能拉取）。"
+                        + "网关不支持 GET /models 时可手动填写。");
+                String[] items = result.toArray(new String[0]);
+                new AlertDialog.Builder(this)
+                        .setTitle("选择模型（共 " + result.size() + " 个）")
+                        .setItems(items, (d, which) -> {
+                            model.setText(result.get(which));
+                            setResultText("已选择模型：" + result.get(which)
+                                    + "\n记得点「保存设置」才会对答题生效。", true);
+                            toast("已填入模型名称");
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+                setResultText("✅ 获取到 " + result.size()
+                        + " 个模型，请在弹窗里选一个（当前模型：" + text(model) + "）。", true);
+            });
+        });
+    }
+
     // ---------------------------------------------------------------- answer-card preview
 
     private void setupPreview() {
@@ -335,6 +478,24 @@ public class MainActivity extends Activity {
             refreshPreview();
         }));
         autoDismiss.addTextChangedListener(simpleWatcher(this::refreshPreview));
+
+        SeekBar.OnSeekBarChangeListener styleSeek = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                refreshPreview();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        };
+        triggerSizeSeek.setOnSeekBarChangeListener(styleSeek);
+        triggerAlphaSeek.setOnSeekBarChangeListener(styleSeek);
+        cardTextSeek.setOnSeekBarChangeListener(styleSeek);
+
+        triggerShape.setOnClickListener(v -> {
+            Motion.press(v);
+            triggerShapeMode = TriggerStyle.SHAPE_ROUNDED.equals(triggerShapeMode)
+                    ? TriggerStyle.SHAPE_CIRCLE : TriggerStyle.SHAPE_ROUNDED;
+            refreshPreview();
+        });
 
         previewLength.setOnClickListener(v -> {
             Motion.press(v);
@@ -374,14 +535,42 @@ public class MainActivity extends Activity {
     private void refreshPreview() {
         if (previewHost == null) return;
         int a = formAlpha();
-        int s = formDismiss();
+        int dismiss = formDismiss();
+        OverlayPreview.Style st = formStyle();
+
         alphaPercent.setText("当前不透明度 " + OverlayStyle.alphaPercent(a)
                 + "%（" + a + "/255）");
-        previewDismissLabel.setText(OverlayStyle.dismissLabel(s)
+        previewDismissLabel.setText(OverlayStyle.dismissLabel(dismiss)
                 + " · 正式答题时右下角「答」按钮会自动上移到卡片上方。");
+        triggerSizeLabel.setText("尺寸：" + st.sizeDp + "dp");
+        triggerShape.setText("形状：" + TriggerStyle.shapeLabel(st.shape));
+        triggerColorLabel.setText("颜色："
+                + TriggerStyle.COLOR_LABELS[TriggerStyle.indexOfColor(st.colorMode)]);
+        triggerAlphaLabel.setText("按钮不透明度："
+                + TriggerStyle.alphaPercent(st.alpha) + "%（" + st.alpha + "/255）");
+        cardTextLabel.setText("卡片内按钮字号：" + st.cardTextSp + "sp");
+
         previewHost.removeAllViews();
-        previewHost.addView(OverlayPreview.buildEmbedded(this, a, s, previewLong));
-        if (overlayPreview != null && overlayPreview.isShowing()) overlayPreview.updateAlpha(a);
+        previewHost.addView(OverlayPreview.buildEmbedded(this, a, dismiss,
+                previewLong, st.cardTextSp));
+
+        // Embedded button preview: same factory as the real window, shown at real size.
+        if (triggerPreviewHost != null) {
+            triggerPreviewHost.removeAllViews();
+            TextView demo = OverlayPreview.createTrigger(this, st, brandRgb(), null);
+            demo.setClickable(false);
+            demo.setContentDescription("触发按钮样式示意（按实际尺寸显示）");
+            int px = (int) (st.sizeDp * getResources().getDisplayMetrics().density);
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout.LayoutParams(px, px,
+                            android.view.Gravity.CENTER);
+            triggerPreviewHost.addView(demo, lp);
+        }
+
+        if (overlayPreview != null && overlayPreview.isShowing()) {
+            overlayPreview.updateAlpha(a);
+            overlayPreview.updateStyle(st);
+        }
     }
 
     private void toggleRealPreview() {
@@ -401,7 +590,8 @@ public class MainActivity extends Activity {
             } catch (Exception e) { toast("无法打开悬浮窗设置"); }
             return;
         }
-        overlayPreview.show(formAlpha(), formDismiss(), previewLong, this::updatePreviewButton);
+        overlayPreview.show(formAlpha(), formDismiss(), previewLong,
+                formStyle(), this::updatePreviewButton);
         updatePreviewButton();
         toast("真实悬浮预览已显示：拖动标题栏可移动，框外仍可操作其它 App");
     }
@@ -430,6 +620,12 @@ public class MainActivity extends Activity {
         prefs.setKnowledgeEnabled(knowledgeEnabled.isChecked());
         prefs.setKnowledgeMaxChars(intOf(knowledgeMaxChars,
                 KnowledgeMatcher.DEFAULT_BLOCK_CHARS));
+        OverlayPreview.Style st = formStyle();
+        prefs.setTriggerSizeDp(st.sizeDp);
+        prefs.setTriggerShape(st.shape);
+        prefs.setTriggerColorMode(st.colorMode);
+        prefs.setTriggerAlpha(st.alpha);
+        prefs.setCardButtonTextSp(st.cardTextSp);
         QuizController.onSettingsChanged(this);
         updateStatus();
         updateKnowledgeStatus();

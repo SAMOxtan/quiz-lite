@@ -19,6 +19,7 @@
 | 项 | 说明 |
 |---|---|
 | 自定义接口 | 任意 OpenAI 兼容 `Base URL` / `API Key` / `模型名`，支持完整端点不拼接、明文 http（局域网 Ollama / LM Studio / vLLM / 自建网关） |
+| **获取模型列表** | 设置页「从接口获取模型列表」按钮：用**表单当前**的地址 / Key 发 `GET /models`，弹窗列出可用模型，点一下自动填入模型名，不用先保存、不用手查文档。支持标准 `data[].id`、`models[]`、纯字符串数组；网关不提供该接口时会明确提示并仍可手填 |
 | 预设 | DeepSeek、OpenAI、OpenRouter、Moonshot、智谱、本地 Ollama、LM Studio、自定义，点一下自动填地址与模型，仍可手改 |
 | 测试连接 | 设置页一键发最小请求，直接看到成功或 HTTP / 鉴权 / 模型报错 |
 | 触发 | ① **右下角常驻悬浮「答」按钮**（点一下就读屏答题，不依赖硬件按键，鸿蒙/MIUI 首选）；② 900ms 内连按 3 下音量**下**键（前两下照常调音量，只吞第三下）；③ 静默常驻通知「立即答题」；④ 悬浮卡片「重答」。部分国产 ROM 会吞掉音量下键，设置页可一键切换成**音量上键** |
@@ -28,9 +29,10 @@
 | **按 App 加载知识库** | 给不同前台 App 各存一份资料，答题时按包名自动命中并注入给模型。优先级 **精确包名 › 包名前缀（结尾加点）› 填 `*` 的全局兜底**，高层级完全取代低层级、不叠加。支持从历史问答里直接选包名绑定。命中时悬浮卡片会显示「命中知识库「xxx」」，历史记录也会记下用了哪个库 |
 | **导入 8 种文件** | `txt / md / csv / docx / xlsx / xls / doc / pdf`（`csx` 按 csv 处理）。纯 JDK 解析、零第三方库：OOXML 直接读 zip+XML，表格转「表头: 值」逐行文本；旧版二进制与 PDF 为尽力解析并明确提示。导入即快照，可在 App 内直接编辑，不需要长期文件授权 |
 | **悬浮框样式预览** | 设置页「悬浮答案框」里内嵌一张和真实卡片同款的预览：拖动不透明度滑杆 / 手输数值都会**实时**改背景，自动收起秒数与长/短答案也即时反映。另有「查看真实悬浮效果」按钮，用真 `TYPE_APPLICATION_OVERLAY` 窗口演示底部位置、拖动、按钮避让和自动收起（需悬浮窗权限）。预览只读设置表单、不落盘、不发网络请求 |
+| **按钮样式与大小** | 右下角「答」按钮可配 **尺寸 40–80dp / 圆形或圆角方形 / 5 套配色（含跟随主题）/ 不透明度 96–242**；卡片内「复制·重答·历史…」的字号 11–18sp 也可调。全部有实时预览，按钮由同一工厂绘制，预览与真实窗口绝不漂移。保存后悬浮按钮会在样式变化时重建，改其它设置不会闪一下 |
 | 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名、**命中的知识库**。顶部「历史」进入，可搜索（含按知识库名）、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
 | 界面 | **v0.3.0 按 Material 3 Expressive 方向重做**：色彩令牌化 + 自动深色模式、壁纸取色/4 套预设主题、全幅 edge-to-edge 顶栏、连接按钮组导航、ripple 与弹簧按压反馈、卡片 stagger 入场、48dp 触摸目标、插画式空状态、相对时间。全部用平台 API + drawable XML 手写，零第三方 UI 库 |
-| 可调 | 不透明度、自动收起、超时、界面文字上限、提示词、**知识库总开关与注入上限**、开关音量键触发、开关悬浮按钮 |
+| 可调 | 不透明度、自动收起、超时、界面文字上限、提示词、**知识库总开关与注入上限**、开关音量键触发、开关悬浮按钮、**按钮尺寸/形状/配色/透明度、卡片按钮字号** |
 
 ### 知识库导入：支持哪些格式、质量如何
 
@@ -49,6 +51,18 @@
 - **优先级不叠加**：精确匹配的库命中后，全局兜底库**不会**一起塞进去，避免专用资料被通用资料稀释。
 - **导入即快照**：提取出的文字存进本机 SQLite，之后与原文件无关；不需要常驻 URI 授权，文件被移动/删除也不影响，可在 App 内直接编辑。
 - 单库上限 8000 字，注入上限设置页可调（500–12000），最多 30 个库；历史库只存**命中的库名**，不存知识库原文，也不存 API Key。
+
+### v0.6.0：获取模型列表 + 按钮样式大小
+
+**① 从接口获取模型**
+以前模型名得手查文档复制粘贴。现在点「从接口获取模型列表」，`GET /models` 拉取后弹窗列出来，点一下就填进模型名输入框。读的是**表单当前值**，改完地址不用先保存就能拉；走的端点和「测试连接」一样遵守 `fullEndpoint` 规则（`/chat/completions` → `/models`，自定义完整端点 `/api/generate` → `/api/models`，已经以 `/models` 结尾则原样）。网关不支持该接口、401、超时都会给明确提示，手填仍然可用。
+
+解析用纯 JDK 的 `ModelListParser`（约 100 行，不是 `org.json`）：Android Gradle Plugin 把 `android.jar` 放在 JVM 单测 bootclasspath 上，`org.json` 在那里是 stub，纯 JDK 实现才能真正被 CI 测到。支持 `data[].id`、`models[]`、纯字符串数组、转义与 `\\uXXXX`，去重且保留服务端顺序。
+
+**② 按钮样式与大小**
+右下角「答」按钮现在有 4 个旋钮：**尺寸 40–80dp、圆形 / 圆角方形、5 套配色（跟随主题 / 靛蓝 / 青绿 / 珊瑚 / 紫罗兰）、不透明度 96–242**；卡片里那一排小按钮的字号也能调 11–18sp。每一项都在设置页有实时预览：一块按真实尺寸居中显示的按钮示意，加上上一版的卡片预览和真实悬浮窗口预览，三者同步变化。
+
+关键是 **只有一个绘制入口** `OverlayPreview.createTrigger()`：真实常驻按钮、内嵌预览、真实悬浮预览都调它，所以不会出现「预览好看、实际不一样」。`QuizOverlay` 用样式 key 做变更检测，只有样式真的变了才重建窗口，保存无关设置不会让按钮闪一下。
 
 ### v0.5.0：悬浮框样式预览
 
@@ -217,7 +231,10 @@ app/src/main/java/com/samo/quizlite/
   Motion.java                  纯平台动效封装（尊重减少动画设置）
   TimeText.java                纯逻辑相对时间（可 JVM 单测）
   QuizPrefs.java               SharedPreferences 配置 + 快照
-  QuizClient.java              OpenAI 兼容 HTTP（HttpURLConnection + org.json）
+  QuizClient.java              OpenAI 兼容 HTTP（HttpURLConnection + org.json）+ GET /models
+  ModelListParser.java         纯 JDK 解析模型列表（避开 JVM 单测里的 org.json stub，可单测）
+  EndpointNormalizer.java     chat / models 双端点归一化（纯逻辑，可单测）
+  TriggerStyle.java            纯逻辑：按钮尺寸/形状/配色/透明度换算（可单测）
   QuizAccessibilityService.java 读屏 + 音量键三连
   ScreenReader.java            遍历前台控件树
   QuizOverlay.java             悬浮答案卡片 + 右下角触发按钮
@@ -228,14 +245,13 @@ app/src/main/java/com/samo/quizlite/
   QuizActionReceiver.java      通知按钮
   QuizTriggerDetector.java     纯逻辑：三连检测
   TextAggregator.java          纯逻辑：去重 / 截断 / 提示词
-  EndpointNormalizer.java      纯逻辑：baseurl 归一化
   AnswerCleaner.java           纯逻辑：清理模型输出
 app/src/main/res/values/colors.xml + values-night/colors.xml   M3 风格色彩令牌
 app/src/main/res/layout/activity_knowledge.xml + item_knowledge.xml + dialog_knowledge.xml + dialog_scan.xml
 app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripple、徽标、两套空态插画
 app/src/main/res/drawable-night/ 深色版空态插画
 app/src/main/res/mipmap-anydpi-v26/  自适应启动图标（含 monochrome 层）
-app/src/test/.../QuizLogicTest.java   42 个纯 JVM 单测
+app/src/test/.../QuizLogicTest.java   48 个纯 JVM 单测
 app/src/test/.../TestXmlEvents.java   零依赖测试替身，验证 OOXML 状态机（不进 APK）
 ```
 

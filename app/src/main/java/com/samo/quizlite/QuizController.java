@@ -40,7 +40,9 @@ public final class QuizController {
         if (overlay == null) overlay = new QuizOverlay(app);
         if (prefs == null) prefs = new QuizPrefs(app);
         boolean visible = prefs.isEnabled() && prefs.isFloatingTriggerEnabled();
-        overlay.setTriggerButton(visible, () -> QuizController.trigger(app, "floating_button"));
+        overlay.setTriggerButton(visible,
+                () -> QuizController.trigger(app, "floating_button"),
+                OverlayPreview.Style.from(prefs.snapshot()));
     }
 
     static void detach(QuizAccessibilityService s) {

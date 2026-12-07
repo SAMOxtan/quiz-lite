@@ -69,6 +69,9 @@ public class QuizOverlay {
     private boolean triggerEnabled = false;
     private Runnable onTriggerClick;
     private int triggerDefaultY = -1;
+    private OverlayPreview.Style triggerStyle;
+    private String triggerStyleKey = "";
+    private int cardButtonTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
 
     public QuizOverlay(Context context) {
         this.context = context.getApplicationContext();
@@ -101,8 +104,10 @@ public class QuizOverlay {
      * Show/hide the persistent bottom-right trigger button. It stays on screen even when
      * no answer card is open, so it works on ROMs that swallow hardware volume keys.
      */
-    public void setTriggerButton(boolean enabled, Runnable onClick) {
+    public void setTriggerButton(boolean enabled, Runnable onClick, OverlayPreview.Style style) {
         this.onTriggerClick = onClick;
+        this.triggerStyle = style == null ? new OverlayPreview.Style() : style;
+        final String key = this.triggerStyle.key();
         main.post(() -> {
             triggerEnabled = enabled;
             if (!enabled) {
@@ -113,8 +118,12 @@ public class QuizOverlay {
                 toast("需要「显示在其他应用上层」权限才能显示悬浮按钮");
                 return;
             }
+            // Rebuild only when the appearance actually changed: saving unrelated settings
+            // must not flicker the button.
+            if (triggerRoot != null && !key.equals(triggerStyleKey)) removeTrigger();
             if (triggerRoot == null) {
                 buildTriggerWindow();
+                triggerStyleKey = key;
                 Motion.appear(triggerRoot);   // FAB-style scale + fade
             }
             if (root != null) liftTriggerAboveCard();
@@ -123,26 +132,17 @@ public class QuizOverlay {
     }
 
     private void buildTriggerWindow() {
-        int size = dp(56);
+        OverlayPreview.Style style = triggerStyle == null
+                ? new OverlayPreview.Style() : triggerStyle;
+        int size = (int) (TriggerStyle.clampSize(style.sizeDp)
+                * context.getResources().getDisplayMetrics().density);
         int brand = ThemeColors.resolve(context).center;
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(Color.argb(0xCC, Color.red(brand), Color.green(brand), Color.blue(brand)));
-        bg.setStroke(dp(2), Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
 
-        TextView button = new TextView(context);
-        button.setText("答");
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        button.setGravity(Gravity.CENTER);
-        button.setBackground(bg);
-        button.setElevation(dp(6));
-        button.setShadowLayer(3, 0, 2, Color.argb(0x88, 0, 0, 0));
+        TextView button = OverlayPreview.createTrigger(context, style, brand, null);
         button.setOnClickListener(v -> {
             Motion.press(v);
             if (onTriggerClick != null) onTriggerClick.run();
         });
-        button.setContentDescription("立即答题");
 
         triggerDefaultY = navigationBarHeight() + dp(12);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -202,6 +202,7 @@ public class QuizOverlay {
         this.actions = a;
         this.alpha = prefs.overlayAlpha;
         this.autoDismissSeconds = prefs.autoDismissSeconds;
+        this.cardButtonTextSp = TriggerStyle.clampCardText(prefs.cardButtonTextSp);
         main.post(() -> {
             cancelAutoDismiss();
             boolean justBuilt = root == null;
@@ -266,7 +267,7 @@ public class QuizOverlay {
         TextView t = new TextView(context);
         t.setText(label);
         t.setTextColor(Color.argb(0xEE, 255, 255, 255));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, cardButtonTextSp);
         t.setPadding(dp(10), dp(5), dp(10), dp(5));
         t.setBackground(rounded(Color.argb(0x33, 255, 255, 255), 10));
         t.setOnClickListener(v -> onClick.run());

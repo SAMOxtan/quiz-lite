@@ -33,6 +33,30 @@ import android.widget.Toast;
  */
 public final class OverlayPreview {
 
+    /** Snapshot of the four trigger-button knobs + card button text size. Shared by the
+     *  settings preview (form values) and QuizOverlay (saved values). */
+    public static final class Style {
+        public int sizeDp = TriggerStyle.SIZE_DEFAULT;
+        public String shape = TriggerStyle.SHAPE_CIRCLE;
+        public String colorMode = TriggerStyle.COLOR_BRAND;
+        public int alpha = TriggerStyle.ALPHA_DEFAULT;
+        public int cardTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
+
+        public static Style from(QuizPrefs.Snapshot s) {
+            Style t = new Style();
+            t.sizeDp = s.triggerSizeDp;
+            t.shape = s.triggerShape;
+            t.colorMode = s.triggerColorMode;
+            t.alpha = s.triggerAlpha;
+            t.cardTextSp = s.cardButtonTextSp;
+            return t;
+        }
+
+        public String key() {
+            return TriggerStyle.key(sizeDp, shape, colorMode, alpha) + "|" + cardTextSp;
+        }
+    }
+
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
 
@@ -51,6 +75,7 @@ public final class OverlayPreview {
     private Runnable onGone;
     private boolean longText = false;
     private int screenH;
+    private Style style;
 
     public OverlayPreview(Context context) {
         ctx = context.getApplicationContext();
@@ -83,11 +108,12 @@ public final class OverlayPreview {
         return Color.argb(OverlayStyle.clampAlpha(alpha), 16, 18, 26);
     }
 
-    private static TextView button(Context c, String label, Runnable onClick, boolean enabled) {
+    private static TextView button(Context c, String label, Runnable onClick, boolean enabled,
+                                   int textSp) {
         TextView t = new TextView(c);
         t.setText(label);
         t.setTextColor(Color.argb(enabled ? 0xEE : 0x99, 255, 255, 255));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, TriggerStyle.clampCardText(textSp));
         int p = (int) (10 * c.getResources().getDisplayMetrics().density);
         int q = (int) (5 * c.getResources().getDisplayMetrics().density);
         t.setPadding(p, q, p, q);
@@ -95,6 +121,66 @@ public final class OverlayPreview {
         t.setEnabled(enabled);
         if (enabled && onClick != null) t.setOnClickListener(v -> onClick.run());
         return t;
+    }
+
+    /**
+     * The ONE place the round "答" button is drawn. QuizOverlay (real persistent button)
+     * and OverlayPreview (embedded + real demo) both call this, so a size / shape / colour
+     * change can never look different in the preview.
+     */
+    public static TextView createTrigger(Context c, Style style, int brandRgb,
+                                         Runnable onClick) {
+        int size = (int) (TriggerStyle.clampSize(style.sizeDp)
+                * c.getResources().getDisplayMetrics().density);
+        int alpha = TriggerStyle.clampAlpha(style.alpha);
+        int fill = TriggerStyle.argb(style.colorMode, brandRgb, alpha);
+
+        GradientDrawable bg = new GradientDrawable();
+        if (TriggerStyle.SHAPE_ROUNDED.equals(TriggerStyle.normaliseShape(style.shape))) {
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(size * 0.28f);
+        } else {
+            bg.setShape(GradientDrawable.OVAL);
+        }
+        bg.setColor(fill);
+        bg.setStroke((int) (2 * c.getResources().getDisplayMetrics().density),
+                Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
+
+        TextView b = new TextView(c);
+        b.setText("答");
+        b.setTextColor(Color.WHITE);
+        int textSp = Math.round(18f * TriggerStyle.clampSize(style.sizeDp)
+                / TriggerStyle.SIZE_DEFAULT);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(13, Math.min(textSp, 26)));
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(bg);
+        b.setElevation(6 * c.getResources().getDisplayMetrics().density);
+        b.setShadowLayer(3, 0, 2, Color.argb(0x88, 0, 0, 0));
+        b.setContentDescription("立即答题");
+        if (onClick != null) b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
+    /** Live-update an existing trigger view (background / text size) without rebuilding it. */
+    public static void applyTriggerStyle(TextView b, Style style, int brandRgb) {
+        if (b == null) return;
+        Context c = b.getContext();
+        int size = (int) (TriggerStyle.clampSize(style.sizeDp)
+                * c.getResources().getDisplayMetrics().density);
+        GradientDrawable bg = new GradientDrawable();
+        if (TriggerStyle.SHAPE_ROUNDED.equals(TriggerStyle.normaliseShape(style.shape))) {
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(size * 0.28f);
+        } else {
+            bg.setShape(GradientDrawable.OVAL);
+        }
+        bg.setColor(TriggerStyle.argb(style.colorMode, brandRgb, style.alpha));
+        bg.setStroke((int) (2 * c.getResources().getDisplayMetrics().density),
+                Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
+        b.setBackground(bg);
+        int textSp = Math.round(18f * TriggerStyle.clampSize(style.sizeDp)
+                / TriggerStyle.SIZE_DEFAULT);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(13, Math.min(textSp, 26)));
     }
 
     /**
@@ -108,7 +194,7 @@ public final class OverlayPreview {
                                           String hintText, String bodyText,
                                           boolean interactive,
                                           Runnable onToggle, Runnable onClose,
-                                          View.OnTouchListener drag) {
+                                          View.OnTouchListener drag, int buttonTextSp) {
         float density = c.getResources().getDisplayMetrics().density;
         int dp14 = (int) (14 * density), dp10 = (int) (10 * density);
         int dp8 = (int) (8 * density);
@@ -152,19 +238,20 @@ public final class OverlayPreview {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp8, 0, 0);
         // Same button row as the real answer card, plus a length switch in the real preview.
-        row.addView(button(c, "复制", null, interactive));
-        row.addView(button(c, "重答", null, interactive));
-        row.addView(button(c, "历史", null, interactive));
+        int ts = TriggerStyle.clampCardText(buttonTextSp);
+        row.addView(button(c, "复制", null, interactive, ts));
+        row.addView(button(c, "重答", null, interactive, ts));
+        row.addView(button(c, "历史", null, interactive, ts));
         if (interactive) {
-            row.addView(button(c, "短/长", onToggle, true));
-            row.addView(button(c, "关闭预览", onClose, true));
+            row.addView(button(c, "短/长", onToggle, true, ts));
+            row.addView(button(c, "关闭预览", onClose, true, ts));
         } else {
-            row.addView(button(c, "设置", null, false));
+            row.addView(button(c, "设置", null, false, ts));
         }
         View spacer = new View(c);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
-        row.addView(button(c, "×", interactive ? onClose : null, interactive));
+        row.addView(button(c, "×", interactive ? onClose : null, interactive, ts));
         card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         return card;
@@ -181,21 +268,22 @@ public final class OverlayPreview {
 
     /** Embedded card: no permission, no window, just a View for the settings page. */
     public static LinearLayout buildEmbedded(Context c, int alpha, int seconds,
-                                             boolean longText) {
+                                             boolean longText, int buttonTextSp) {
         return createCard(c, alpha,
                 OverlayStyle.CARD_TITLE_PREVIEW,
                 OverlayStyle.dismissLabel(seconds) + " · 按钮为示意，正式答题时可点",
                 OverlayStyle.sampleAnswer(longText),
-                false, null, null, null);
+                false, null, null, null, buttonTextSp);
     }
 
     // ---------------------------------------------------------------- real overlay preview
 
-    public void show(int alpha, int seconds, boolean longText, Runnable onGone) {
+    public void show(int alpha, int seconds, boolean longText, Style style, Runnable onGone) {
         // Hide any previous window FIRST; hide() consumes the old onGone callback.
         hide();
         this.onGone = onGone;
         this.longText = longText;
+        this.style = style == null ? new Style() : style;
         if (!canDraw()) return;
 
         int margin = dp(12);
@@ -211,7 +299,8 @@ public final class OverlayPreview {
                 true,
                 () -> toggleLength(seconds),
                 this::hide,
-                drag);
+                drag,
+                style.cardTextSp);
 
         // Locate the body/scroller by position: title(0), hint(1), scroll(2), row(3).
         scroller = (ScrollView) card.getChildAt(2);
@@ -255,26 +344,17 @@ public final class OverlayPreview {
     }
 
     private void buildTrigger() {
-        int size = dp(56);
+        int sizePx = (int) (TriggerStyle.clampSize(style.sizeDp)
+                * ctx.getResources().getDisplayMetrics().density);
         int brand = ThemeColors.resolve(ctx).center;
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(Color.argb(0xCC, Color.red(brand), Color.green(brand), Color.blue(brand)));
-        bg.setStroke(dp(2), Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
 
-        TextView b = new TextView(ctx);
-        b.setText("答");
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(bg);
-        b.setElevation(dp(6));
+        TextView b = createTrigger(ctx, style, brand,
+                () -> toast("这是预览：正式答题时点它会读取前台界面"));
         b.setContentDescription("预览用的触发按钮示意");
-        b.setOnClickListener(v -> toast("这是预览：正式答题时点它会读取前台界面"));
 
         triggerDefaultY = navBar() + dp(12);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                size, size,
+                sizePx, sizePx,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -351,6 +431,32 @@ public final class OverlayPreview {
     public void updateAlpha(int alpha) {
         if (card == null) return;
         applyAlpha(card, alpha);
+    }
+
+    /** Live update from the trigger-style controls while the real preview is open. */
+    public void updateStyle(Style s) {
+        this.style = s;
+        if (trigger instanceof TextView) {
+            int brand = ThemeColors.resolve(ctx).center;
+            applyTriggerStyle((TextView) trigger, s, brand);
+            int px = (int) (TriggerStyle.clampSize(s.sizeDp)
+                    * ctx.getResources().getDisplayMetrics().density);
+            if (triggerParams != null && (triggerParams.width != px || triggerParams.height != px)) {
+                triggerParams.width = px;
+                triggerParams.height = px;
+                try { wm.updateViewLayout(trigger, triggerParams); } catch (Throwable ignored) {}
+            }
+            liftTriggerAboveCard();
+        }
+        // Card action buttons: change text size in place, no window rebuild needed.
+        if (card != null && card.getChildCount() >= 4 && card.getChildAt(3) instanceof LinearLayout) {
+            LinearLayout row = (LinearLayout) card.getChildAt(3);
+            int ts = TriggerStyle.clampCardText(s.cardTextSp);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View v = row.getChildAt(i);
+                if (v instanceof TextView) ((TextView) v).setTextSize(TypedValue.COMPLEX_UNIT_SP, ts);
+            }
+        }
     }
 
     private void scheduleDismiss(int seconds) {
