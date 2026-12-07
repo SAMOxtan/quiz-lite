@@ -90,6 +90,13 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.save).setOnClickListener(v -> save());
         findViewById(R.id.test).setOnClickListener(v -> testConnection());
+        findViewById(R.id.history).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(this, HistoryActivity.class));
+            } catch (Exception e) {
+                toast("无法打开历史问答");
+            }
+        });
         findViewById(R.id.open_a11y).setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

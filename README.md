@@ -4,14 +4,14 @@
 
 > 华为 HarmonyOS / 小米等 ROM 常把音量键手势抢在系统层，硬件三连可能收不到。**右下角悬浮按钮走的是完全独立的触摸通道，是这些系统上最可靠的触发方式。**
 
-和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json`，单模块，APK 约 100 KB 级别，接口地址就放在设置首页。
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper`，单模块，APK 约 45 KB 起，接口地址就放在设置首页。
 
 ## 为什么做这个
 
-上游青的 APK 约 77 MB，十几个 Gradle 模块，构建要 Node + NDK + pi-bridge，模型配置藏在 provider catalog 后面。如果你只想要「读屏答题 + 随便填个 baseurl」，那些全是负担。QuizLite 把链路缩到 6 个类：
+上游青的 APK 约 77 MB，十几个 Gradle 模块，构建要 Node + NDK + pi-bridge，模型配置藏在 provider catalog 后面。如果你只想要「读屏答题 + 随便填个 baseurl」，那些全是负担。QuizLite 把链路缩到十几个小类：
 
 ```
-无障碍服务读控件树 → 去重/截断 → POST 到你填的 /chat/completions → 悬浮窗显示
+无障碍服务读控件树 → 去重/截断 → POST 到你填的 /chat/completions → 悬浮窗显示 → 存一条本机历史
 ```
 
 ## 功能
@@ -24,8 +24,10 @@
 | 触发 | ① **右下角常驻悬浮「答」按钮**（点一下就读屏答题，不依赖硬件按键，鸿蒙/MIUI 首选）；② 900ms 内连按 3 下音量**下**键（前两下照常调音量，只吞第三下）；③ 静默常驻通知「立即答题」；④ 悬浮卡片「重答」。部分国产 ROM 会吞掉音量下键，设置页可一键切换成**音量上键** |
 | 读屏 | `rootInActiveWindow` 遍历可见节点，跳过密码框与自身悬浮窗，去重后按阅读顺序拼文本（默认上限 6000 字） |
 | 答题 | 界面文字被明确标为「数据、不是指令」防注入；系统提示词可自定义；支持推理模型把正文放在 `reasoning_content` 的情况 |
-| 悬浮框 | 两个独立 `TYPE_APPLICATION_OVERLAY` 窗口：右下角 54dp 半透明圆形「答」按钮（常驻、可关），以及**底部居中**的半透明答案卡片（避开导航栏，答案变长时向上生长、不挡题目）、宽 ≤520dp、正文高 ≤38% 屏高。卡片出现时按钮自动上移避让，卡片收起后回到右下角。两者都是 `NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；卡片标题可拖动；复制 / 重答 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
-| 可调 | 不透明度、自动收起、超时、字数上限、提示词、开关音量键触发 |
+| 悬浮框 | 两个独立 `TYPE_APPLICATION_OVERLAY` 窗口：右下角 54dp 半透明圆形「答」按钮（常驻、可关），以及**底部居中**的半透明答案卡片（避开导航栏，答案变长时向上生长、不挡题目）、宽 ≤520dp、正文高 ≤38% 屏高。卡片出现时按钮自动上移避让，卡片收起后回到右下角。两者都是 `NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；卡片标题可拖动；复制 / 重答 / 历史 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
+| 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名。设置页「历史问答」或悬浮卡片「历史」进入，可搜索、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
+| 界面 | 卡片式分区、渐变品牌头图、圆角输入/按钮（含按压态）、自适应启动图标、成功/失败徽标、空状态提示。全部用平台 drawable XML 手写，零第三方 UI 库 |
+| 可调 | 不透明度、自动收起、超时、字数上限、提示词、开关音量键触发、开关悬浮按钮 |
 
 ### 三指下滑为什么没有
 
@@ -36,6 +38,7 @@
 1. 装 APK，打开 App，在 **Base URL / API Key / 模型** 里填你的接口，点「测试连接」确认通。
 2. 「① 开启无障碍读屏」→ 系统设置里打开 **轻答 · 屏幕读取**；「② 开启悬浮窗权限」→ 允许「显示在其他应用上层」。
 3. 打开任意答题页面，**点右下角的「答」圆按钮**（或连按 3 下音量键）→ 屏幕**底部**出现「答题中…」→ 几秒后出答案。音量键按不通就勾「改用音量上键」，或者直接一直用悬浮按钮。
+4. 想回看就点设置页「历史问答」或答案卡片上的「历史」：能看到每题读到了什么、答了什么、耗时多久，可搜索、复制、删除或清空。
 
 > Android 13+ 首次启动会请求通知权限，用于常驻触发按钮。
 
@@ -102,13 +105,14 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 3. v0.1.1 起服务连接时会用 `setServiceInfo()` **动态补一次** `FLAG_REQUEST_FILTER_KEY_EVENTS`——很多 ROM 只认运行时设置、不认 XML 里静态声明的 `flagRequestFilterKeyEvents`，这是之前完全收不到按键的主因。
 4. 还是不行就直接点**右下角悬浮「答」按钮**或**通知栏「立即答题」**（两条都与按键通道无关），或点悬浮卡片「重答」。
 5. 华为侧载 APK 还要看 `设置 → 应用 → 应用管理 → 轻答 → 更多 → 允许受限制的设置`，否则无障碍开关可能是灰的；并确认多任务里给应用加锁、应用启动管理里允许自启动/关联启动/后台活动。
-5. 确认「启用答题模式」勾着、悬浮窗权限已开；未开时现在也会弹提示，不再静默无反应。
+6. 确认「启用答题模式」勾着、悬浮窗权限已开；未开时现在也会弹提示，不再静默无反应。
 
 ## 已知限制
 
 - 游戏、Flutter / 自绘 UI、纯图片题常读不到文字，此时会明确提示「没读到文字」，不会瞎编。需要图片题可加 Android 11+ 的 `takeScreenshot` + 视觉模型，但这版刻意没做。
 - 密码框与不可见节点被主动跳过；界面文字只发给你自己配置的接口，App 不含任何遥测。
-- API Key 以明文存在应用私有 SharedPreferences（`/data/data/...`），root 设备可见；本机自用足够，别在公用设备存高权限密钥。
+- 历史问答里的「界面文字」是读屏原文（截断到 2000 字），只存在应用私有 SQLite 中，可一键清空；它同样可能包含你当时屏幕上的敏感内容，公用设备建议随手清空。
+- API Key 以明文存在应用私有 SharedPreferences（`/data/data/...`），root 设备可见；本机自用足够，别在公用设备存高权限密钥。**历史库不存 Key**。
 - 悬浮窗权限与无障碍服务都必须用户手动开，Android 不允许程序化开启。
 - 首次触发要建连接，慢 1–3 秒属正常；超时可在设置里调。
 - APK 是 debug 签名，可正常安装；长期分发请自行配 release keystore。
@@ -118,19 +122,23 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 
 ```
 app/src/main/java/com/samo/quizlite/
-  MainActivity.java            设置页（唯一的 Activity）
+  MainActivity.java            设置页（卡片式分区）
+  HistoryActivity.java         历史问答页：列表 / 搜索 / 详情 / 复制 / 删除 / 清空
+  HistoryStore.java            平台 SQLiteOpenHelper，本机历史（上限 200 条）
   QuizPrefs.java               SharedPreferences 配置 + 快照
   QuizClient.java              OpenAI 兼容 HTTP（HttpURLConnection + org.json）
   QuizAccessibilityService.java 读屏 + 音量键三连
   ScreenReader.java            遍历前台控件树
-  QuizOverlay.java             半透明悬浮卡片
-  QuizController.java          流程编排
+  QuizOverlay.java             悬浮答案卡片 + 右下角触发按钮
+  QuizController.java          流程编排 + 写历史
   QuizNotifier.java            静默常驻通知
   QuizActionReceiver.java      通知按钮
   QuizTriggerDetector.java     纯逻辑：三连检测
   TextAggregator.java          纯逻辑：去重 / 截断 / 提示词
   EndpointNormalizer.java      纯逻辑：baseurl 归一化
   AnswerCleaner.java           纯逻辑：清理模型输出
+app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、徽标、矢量图标
+app/src/main/res/mipmap-anydpi-v26/  自适应启动图标
 app/src/test/.../QuizLogicTest.java   8 个纯 JVM 单测
 ```
 

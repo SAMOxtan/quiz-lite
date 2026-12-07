@@ -76,6 +76,7 @@ public final class QuizController {
     }
 
     private static void runOnce(Context app) {
+        final long started = System.currentTimeMillis();
         QuizPrefs.Snapshot p = prefs.snapshot();
         QuizOverlay card = overlay;
         if (!p.enabled) {
@@ -100,12 +101,16 @@ public final class QuizController {
         try {
             screen = ScreenReader.read(s, p.maxChars, app.getPackageName());
         } catch (Throwable t) {
-            card.show("读屏失败：" + t.getMessage(), false, p, actions(app));
+            String reason = "读屏失败：" + t.getMessage();
+            card.show(reason, false, p, actions(app));
+            record(app, p, "", "", "", false, reason, started);
             return;
         }
         if (screen.text.isEmpty()) {
-            card.show("这块屏幕没读到文字：可能是游戏 / 自绘界面 / 纯图片题，或该 App 屏蔽了无障碍读取。"
-                    + "换个页面再试。", false, p, actions(app));
+            String reason = "这块屏幕没读到文字：可能是游戏 / 自绘界面 / 纯图片题，或该 App 屏蔽了无障碍读取。"
+                    + "换个页面再试。";
+            card.show(reason, false, p, actions(app));
+            record(app, p, screen.packageName, "", "", false, "未读到界面文字", started);
             return;
         }
 
@@ -117,6 +122,7 @@ public final class QuizController {
             String answer = AnswerCleaner.clean(raw);
             if (answer.isEmpty()) answer = "模型返回为空，请检查模型名称与接口地址。";
             card.update(answer, false);
+            record(app, p, screen.packageName, screen.text, answer, true, "", started);
         } catch (Throwable t) {
             String reason = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             StringBuilder diagnosis = new StringBuilder("答题失败：").append(reason);
@@ -135,7 +141,35 @@ public final class QuizController {
                         .append("\n\n若「测试连接」成功而这里 401，多半是改完没点「保存」——"
                                 + "测试用的是表单当前值，答题用的是已落盘的值。");
             }
-            card.update(diagnosis.toString(), false);
+            String finalText = diagnosis.toString();
+            card.update(finalText, false);
+            record(app, p, screen.packageName, screen.text, "", false, finalText, started);
+        }
+    }
+
+    /** Write one local history row. Never stores the API key. */
+    private static void record(Context app, QuizPrefs.Snapshot p, String pkg,
+                               String question, String answer, boolean ok,
+                               String error, long started) {
+        HistoryStore store = null;
+        try {
+            HistoryStore.Entry e = new HistoryStore.Entry();
+            e.ts = System.currentTimeMillis();
+            e.pkg = pkg == null ? "" : pkg;
+            e.question = question == null ? "" : question;
+            e.answer = answer == null ? "" : answer;
+            e.ok = ok;
+            e.error = error == null ? "" : error;
+            e.elapsedMs = System.currentTimeMillis() - started;
+            e.model = p.model == null ? "" : p.model;
+            store = new HistoryStore(app);
+            store.add(e);
+        } catch (Throwable t) {
+            Log.w(TAG, "history write failed: " + t);
+        } finally {
+            if (store != null) {
+                try { store.close(); } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -157,6 +191,11 @@ public final class QuizController {
             }
             @Override public void onSettings() {
                 Intent i = new Intent(app, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { app.startActivity(i); } catch (Throwable ignored) {}
+            }
+            @Override public void onHistory() {
+                Intent i = new Intent(app, HistoryActivity.class);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try { app.startActivity(i); } catch (Throwable ignored) {}
             }

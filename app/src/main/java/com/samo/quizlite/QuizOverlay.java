@@ -37,6 +37,7 @@ public class QuizOverlay {
         void onClose();
         void onToggle();
         void onSettings();
+        void onHistory();
         void onPermission();
     }
 
@@ -338,6 +339,7 @@ public class QuizOverlay {
         row.setPadding(0, dp(8), 0, 0);
         row.addView(button("复制", () -> { if (actions != null) actions.onCopy(currentText()); }));
         row.addView(button("重答", () -> { if (actions != null) actions.onRetry(); }));
+        row.addView(button("历史", () -> { if (actions != null) actions.onHistory(); }));
         View spacer = new View(context);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
