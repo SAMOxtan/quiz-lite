@@ -113,17 +113,21 @@ public class QuizOverlay {
                 toast("需要「显示在其他应用上层」权限才能显示悬浮按钮");
                 return;
             }
-            if (triggerRoot == null) buildTriggerWindow();
+            if (triggerRoot == null) {
+                buildTriggerWindow();
+                Motion.appear(triggerRoot);   // FAB-style scale + fade
+            }
             if (root != null) liftTriggerAboveCard();
             else resetTriggerPosition();
         });
     }
 
     private void buildTriggerWindow() {
-        int size = dp(54);
+        int size = dp(56);
+        int brand = ThemeColors.resolve(context).center;
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(Color.argb(0xCC, 0x3D, 0x5A, 0xFE));
+        bg.setColor(Color.argb(0xCC, Color.red(brand), Color.green(brand), Color.blue(brand)));
         bg.setStroke(dp(2), Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
 
         TextView button = new TextView(context);
@@ -135,6 +139,7 @@ public class QuizOverlay {
         button.setElevation(dp(6));
         button.setShadowLayer(3, 0, 2, Color.argb(0x88, 0, 0, 0));
         button.setOnClickListener(v -> {
+            Motion.press(v);
             if (onTriggerClick != null) onTriggerClick.run();
         });
         button.setContentDescription("立即答题");
@@ -199,13 +204,15 @@ public class QuizOverlay {
         this.autoDismissSeconds = prefs.autoDismissSeconds;
         main.post(() -> {
             cancelAutoDismiss();
-            if (root == null) buildWindow();
+            boolean justBuilt = root == null;
+            if (justBuilt) buildWindow();
             if (permissionButton != null) {
                 permissionButton.setVisibility(canDraw() ? View.GONE : View.VISIBLE);
             }
             if (body != null) body.setText(text);
             if (title != null) title.setText(loading ? "轻答 · 答题中…" : "轻答 · 答题模式");
             fitBodyHeight();
+            if (justBuilt && root != null) Motion.popIn(root, 0);
             if (triggerEnabled) liftTriggerAboveCard();
             scheduleAutoDismiss(loading);
         });

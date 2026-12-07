@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@drawable/bg_card"
+        android:background="@drawable/bg_card_ripple"
         android:padding="14dp">
 
         <LinearLayout
@@ -24,23 +24,20 @@
                 android:id="@+id/badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingTop="3dp"
-                android:paddingBottom="3dp"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#9AA1B4"
+                android:textColor="@color/text_hint"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -49,7 +46,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:textColor="#8B93AA"
+            android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:maxLines="1"
             android:ellipsize="end" />
@@ -59,7 +56,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#1B2033"
+            android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:textStyle="bold"
             android:maxLines="2"
@@ -71,7 +68,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#4B5375"
+            android:textColor="@color/text_on_variant"
             android:textSize="13sp"
             android:maxLines="3"
             android:ellipsize="end"
@@ -82,7 +79,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:textColor="#9AA1B4"
+            android:textColor="@color/text_hint"
             android:textSize="11sp" />
 
     </LinearLayout>

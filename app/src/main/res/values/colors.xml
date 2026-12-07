@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M3-style color roles. All drawables/styles reference these, so values-night can
+     swap the whole scheme without touching a single layout. -->
+<resources>
+    <color name="bg">#F4F6FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_variant">#F3F5FF</color>
+    <color name="surface_container">#EEF1FA</color>
+    <color name="outline">#E5E9F2</color>
+    <color name="card_stroke">#E9ECF5</color>
+
+    <color name="text_primary">#1B2033</color>
+    <color name="text_secondary">#6B7288</color>
+    <color name="text_hint">#9AA1B4</color>
+    <color name="text_on_variant">#4B5375</color>
+
+    <color name="field_bg">#F7F8FC</color>
+    <color name="field_stroke">#E5E9F2</color>
+
+    <color name="brand_start">#7280FF</color>
+    <color name="brand_center">#4A5BF9</color>
+    <color name="brand_end">#3340C4</color>
+    <color name="accent">#4A5BF9</color>
+    <color name="accent_soft">#E8EBFF</color>
+    <color name="on_brand">#FFFFFF</color>
+    <color name="header_sub">#DEE3FF</color>
+    <color name="icon_tint">#7A83A0</color>
+
+    <color name="chip_bg">#F3F5FF</color>
+    <color name="chip_stroke">#E4E8FF</color>
+
+    <color name="success_bg">#E4F7F0</color>
+    <color name="success_stroke">#B9E9D5</color>
+    <color name="success_text">#12805F</color>
+    <color name="fail_bg">#FDECEE</color>
+    <color name="fail_stroke">#F6CBD0</color>
+    <color name="fail_text">#C93B46</color>
+
+    <color name="ripple">#334A5BF9</color>
+    <color name="segment_selected">#E8EBFF</color>
+    <color name="segment_unselected">#FFFFFF</color>
+    <color name="segment_stroke">#DDE2F5</color>
+    <color name="divider">#EDF0F7</color>
+</resources>

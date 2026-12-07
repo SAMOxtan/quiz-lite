@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +17,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -24,7 +27,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** The entire UI of the app: one settings screen. */
+/** The settings screen. All chrome is platform-only: no Material Components dependency. */
 public class MainActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
 
@@ -32,7 +35,7 @@ public class MainActivity extends Activity {
     private Spinner preset;
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
     private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
-    private TextView result, status;
+    private TextView result, status, accentText, tabSettings, tabHistory;
     private boolean spinnerReady = false;
 
     @Override
@@ -58,6 +61,15 @@ public class MainActivity extends Activity {
         floatingTrigger = findViewById(R.id.floating_trigger);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
+        accentText = findViewById(R.id.accent_text);
+        tabSettings = findViewById(R.id.tab_settings);
+        tabHistory = findViewById(R.id.tab_history);
+
+        ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
+        applyEdgeToEdge();
+        buildThemeDots();
+        buildTabs();
+        animateCards();
 
         List<String> names = new ArrayList<>();
         for (String[] p : QuizPrefs.PRESETS) names.add(p[0]);
@@ -70,7 +82,6 @@ public class MainActivity extends Activity {
                                                  int position, long id) {
                 if (!spinnerReady) return;
                 String[] p = QuizPrefs.PRESETS[position];
-                // The last entry ("自定义") leaves the current values alone.
                 if (!p[1].isEmpty()) {
                     baseUrl.setText(p[1]);
                     model.setText(p[2]);
@@ -88,22 +99,19 @@ public class MainActivity extends Activity {
                         ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                         : InputType.TYPE_TEXT_VARIATION_PASSWORD)));
 
-        findViewById(R.id.save).setOnClickListener(v -> save());
-        findViewById(R.id.test).setOnClickListener(v -> testConnection());
-        findViewById(R.id.history).setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(this, HistoryActivity.class));
-            } catch (Exception e) {
-                toast("无法打开历史问答");
-            }
+        findViewById(R.id.save).setOnClickListener(v -> {
+            Motion.press(v);
+            save();
+        });
+        findViewById(R.id.test).setOnClickListener(v -> {
+            Motion.press(v);
+            testConnection();
         });
         findViewById(R.id.open_a11y).setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception e) {
-                toast("无法打开无障碍设置");
-            }
+            } catch (Exception e) { toast("无法打开无障碍设置"); }
         });
         findViewById(R.id.open_overlay).setOnClickListener(v -> {
             try {
@@ -111,9 +119,7 @@ public class MainActivity extends Activity {
                         Uri.parse("package:" + getPackageName()));
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
-            } catch (Exception e) {
-                toast("无法打开悬浮窗设置");
-            }
+            } catch (Exception e) { toast("无法打开悬浮窗设置"); }
         });
 
         if (Build.VERSION.SDK_INT >= 33
@@ -125,10 +131,109 @@ public class MainActivity extends Activity {
         updateStatus();
     }
 
+    // ---------------------------------------------------------------- modernisation
+
+    /** Edge-to-edge: gradients reach the system bars, interactive content stays clear. */
+    private void applyEdgeToEdge() {
+        ThemeColors.applySystemBarAppearance(getWindow(), ThemeColors.isDark(this));
+        View header = findViewById(R.id.header);
+        header.setPadding(header.getPaddingLeft(),
+                header.getPaddingTop() + ThemeColors.statusBarHeight(this),
+                header.getPaddingRight(), header.getPaddingBottom());
+        View contentRoot = findViewById(R.id.content_root);
+        contentRoot.setPadding(0, 0, 0, ThemeColors.navigationBarHeight(this));
+    }
+
+    private void animateCards() {
+        ArrayList<View> cards = new ArrayList<>();
+        int[] ids = {R.id.card_status, R.id.card_theme, R.id.card_endpoint,
+                R.id.card_behaviour, R.id.card_overlay, R.id.card_actions};
+        for (int id : ids) {
+            View v = findViewById(id);
+            if (v != null) cards.add(v);
+        }
+        Motion.stagger(cards);
+        Motion.popIn(findViewById(R.id.tab_group), 0);
+    }
+
+    private void buildTabs() {
+        selectTab(true);
+        tabSettings.setOnClickListener(v -> { Motion.press(v); selectTab(true); });
+        tabHistory.setOnClickListener(v -> {
+            Motion.press(v);
+            selectTab(false);
+            try { startActivity(new Intent(this, HistoryActivity.class)); }
+            catch (Exception e) { toast("无法打开历史问答"); }
+        });
+    }
+
+    private void selectTab(boolean settings) {
+        ThemeColors.Brand b = ThemeColors.resolve(this);
+        GradientDrawable selected = new GradientDrawable();
+        selected.setColor(b.accentSoft);
+        selected.setCornerRadius(dp(16));
+        tabSettings.setBackground(settings ? selected : null);
+        tabHistory.setBackground(settings ? null : selected);
+        tabSettings.setTextColor(settings ? b.accent : getColorCompat(R.color.text_secondary));
+        tabHistory.setTextColor(settings ? getColorCompat(R.color.text_secondary) : b.accent);
+    }
+
+    /** Five colour dots = a pick-one control with shape contrast, M3 Expressive style. */
+    private void buildThemeDots() {
+        LinearLayout row = findViewById(R.id.theme_dots);
+        row.removeAllViews();
+        String current = prefs.getThemeMode();
+        for (int i = 0; i < ThemeColors.MODES.length; i++) {
+            final int index = i;
+            TextView dot = new TextView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            lp.setMargins(0, 0, dp(10), 0);
+            dot.setLayoutParams(lp);
+            dot.setGravity(android.view.Gravity.CENTER);
+            dot.setTextSize(17f);
+            dot.setTextColor(Color.WHITE);
+            dot.setContentDescription(ThemeColors.LABELS[i]);
+            boolean on = ThemeColors.MODES[i].equals(current);
+            dot.setText(on ? "✓" : "");
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(ThemeColors.DOT_COLORS[i]);
+            g.setStroke(dp(on ? 3 : 0), on ? Color.WHITE : Color.TRANSPARENT);
+            dot.setBackground(g);
+            dot.setOnClickListener(v -> {
+                Motion.press(v);
+                if (ThemeColors.MODES[index].equals(prefs.getThemeMode())) return;
+                prefs.setThemeMode(ThemeColors.MODES[index]);
+                recreate();   // instant theme change, no restart needed
+            });
+            row.addView(dot);
+        }
+        accentText.setText("当前：" + labelOf(current));
+    }
+
+    private String labelOf(String mode) {
+        for (int i = 0; i < ThemeColors.MODES.length; i++) {
+            if (ThemeColors.MODES[i].equals(mode)) return ThemeColors.LABELS[i];
+        }
+        return ThemeColors.LABELS[0];
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    private int getColorCompat(int res) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) return getColor(res);
+        return getResources().getColor(res);
+    }
+
+    // ---------------------------------------------------------------- settings
+
     @Override
     protected void onResume() {
         super.onResume();
         updateStatus();
+        selectTab(true);
     }
 
     private void load() {
@@ -145,9 +250,6 @@ public class MainActivity extends Activity {
         maxChars.setText(String.valueOf(prefs.getMaxChars()));
         alpha.setText(String.valueOf(prefs.getOverlayAlpha()));
         autoDismiss.setText(String.valueOf(prefs.getAutoDismissSeconds()));
-        // Keep the spinner consistent with what is actually saved. Otherwise reopening the
-        // app shows "DeepSeek" at position 0 while the saved URL is a custom gateway, and
-        // an accidental tap on the spinner silently rewrites the endpoint (classic 401).
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
     }
 
@@ -168,11 +270,10 @@ public class MainActivity extends Activity {
         prefs.setAutoDismissSeconds(intOf(autoDismiss, 20));
         QuizController.onSettingsChanged(this);
         updateStatus();
-        result.setText("已保存。现在可以连按 3 下音量下键，或点通知栏「立即答题」。");
+        setResultText("已保存。现在可以点右下角「答」按钮或连按 3 下音量键。", true);
         toast("设置已保存");
     }
 
-    /** Builds a snapshot from the *form* (not necessarily saved yet) for the test button. */
     private QuizPrefs.Snapshot formSnapshot() {
         QuizPrefs.Snapshot s = prefs.snapshot();
         s.baseUrl = text(baseUrl);
@@ -187,43 +288,50 @@ public class MainActivity extends Activity {
 
     private void testConnection() {
         QuizPrefs.Snapshot s = formSnapshot();
-        result.setText("正在测试：" + safeEndpoint(s));
+        setResultText("正在测试：" + safeEndpoint(s), true);
         Button test = findViewById(R.id.test);
         test.setEnabled(false);
         network.execute(() -> {
             String message;
+            boolean ok;
             try {
-                String reply = QuizClient.test(s);
-                message = "✅ 连接成功，模型回复：" + AnswerCleaner.clean(reply);
+                message = "✅ 连接成功，模型回复：" + AnswerCleaner.clean(QuizClient.test(s));
+                ok = true;
             } catch (Throwable t) {
                 message = "❌ 失败：" + (t.getMessage() == null
                         ? t.getClass().getSimpleName() : t.getMessage());
+                ok = false;
             }
             final String out = message;
+            final boolean good = ok;
             runOnUiThread(() -> {
-                result.setText(out);
+                setResultText(out, good);
                 test.setEnabled(true);
             });
         });
     }
 
+    private void setResultText(String s, boolean ok) {
+        result.setText(s);
+        result.setBackgroundResource(ok ? R.drawable.bg_chip : R.drawable.bg_badge_fail);
+        result.setTextColor(getColorCompat(ok ? R.color.text_on_variant : R.color.fail_text));
+    }
+
     private String safeEndpoint(QuizPrefs.Snapshot s) {
-        try {
-            return EndpointNormalizer.normalize(s.baseUrl, s.fullEndpoint);
-        } catch (Exception e) {
-            return "(地址不合法：" + e.getMessage() + ")";
-        }
+        try { return EndpointNormalizer.normalize(s.baseUrl, s.fullEndpoint); }
+        catch (Exception e) { return "(地址不合法：" + e.getMessage() + ")"; }
     }
 
     private void updateStatus() {
         boolean a11y = accessibilityEnabled();
         boolean overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || Settings.canDrawOverlays(this);
-        StringBuilder b = new StringBuilder("权限状态：\n");
-        b.append(a11y ? "✓ 无障碍读屏已开启" : "✗ 无障碍读屏未开启").append('\n');
-        b.append(overlay ? "✓ 悬浮窗权限已开启" : "✗ 悬浮窗权限未开启").append('\n');
-        b.append("请求端点：").append(safeEndpoint(prefs.snapshot()));
-        b.append("\n当前模式：").append(prefs.isEnabled() ? "启用" : "停用");
+        StringBuilder b = new StringBuilder();
+        b.append(a11y ? "● 无障碍读屏已开启" : "○ 无障碍读屏未开启").append('\n');
+        b.append(overlay ? "● 悬浮窗权限已开启" : "○ 悬浮窗权限未开启").append('\n');
+        b.append("请求端点：").append(safeEndpoint(prefs.snapshot())).append('\n');
+        b.append("当前模式：").append(prefs.isEnabled() ? "启用" : "停用")
+                .append("   ·   外观：").append(labelOf(prefs.getThemeMode()));
         status.setText(b.toString());
     }
 
@@ -236,9 +344,7 @@ public class MainActivity extends Activity {
             return list.contains(cn.flattenToString())
                     || list.contains(cn.flattenToShortString())
                     || list.contains(getPackageName() + "/.QuizAccessibilityService");
-        } catch (Exception e) {
-            return false;
-        }
+        } catch (Exception e) { return false; }
     }
 
     private static String text(EditText e) {
@@ -246,16 +352,10 @@ public class MainActivity extends Activity {
     }
 
     private static int intOf(EditText e, int fallback) {
-        try {
-            return Integer.parseInt(text(e));
-        } catch (Exception ex) {
-            return fallback;
-        }
+        try { return Integer.parseInt(text(e)); } catch (Exception ex) { return fallback; }
     }
 
-    private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     @Override
     protected void onDestroy() {

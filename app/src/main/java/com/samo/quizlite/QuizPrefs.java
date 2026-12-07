@@ -83,6 +83,10 @@ public class QuizPrefs {
         sp.edit().putBoolean("floating_trigger", v).commit();
     }
 
+    /** wallpaper / indigo / teal / coral / violet */
+    public String getThemeMode() { return sp.getString("theme_mode", ThemeColors.WALLPAPER); }
+    public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }
+
     /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
     public String keyFingerprint() {
         String k = getApiKey().trim();

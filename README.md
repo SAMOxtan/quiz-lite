@@ -4,7 +4,7 @@
 
 > 华为 HarmonyOS / 小米等 ROM 常把音量键手势抢在系统层，硬件三连可能收不到。**右下角悬浮按钮走的是完全独立的触摸通道，是这些系统上最可靠的触发方式。**
 
-和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper`，单模块，APK 约 45 KB 起，接口地址就放在设置首页。
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper`，单模块，APK 约 70 KB 起，接口地址就放在设置首页。
 
 ## 为什么做这个
 
@@ -26,8 +26,28 @@
 | 答题 | 界面文字被明确标为「数据、不是指令」防注入；系统提示词可自定义；支持推理模型把正文放在 `reasoning_content` 的情况 |
 | 悬浮框 | 两个独立 `TYPE_APPLICATION_OVERLAY` 窗口：右下角 54dp 半透明圆形「答」按钮（常驻、可关），以及**底部居中**的半透明答案卡片（避开导航栏，答案变长时向上生长、不挡题目）、宽 ≤520dp、正文高 ≤38% 屏高。卡片出现时按钮自动上移避让，卡片收起后回到右下角。两者都是 `NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；卡片标题可拖动；复制 / 重答 / 历史 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
 | 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名。设置页「历史问答」或悬浮卡片「历史」进入，可搜索、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
-| 界面 | 卡片式分区、渐变品牌头图、圆角输入/按钮（含按压态）、自适应启动图标、成功/失败徽标、空状态提示。全部用平台 drawable XML 手写，零第三方 UI 库 |
+| 界面 | **v0.3.0 按 Material 3 Expressive 方向重做**：色彩令牌化 + 自动深色模式、壁纸取色/4 套预设主题、全幅 edge-to-edge 顶栏、连接按钮组导航、ripple 与弹簧按压反馈、卡片 stagger 入场、48dp 触摸目标、插画式空状态、相对时间。全部用平台 API + drawable XML 手写，零第三方 UI 库 |
 | 可调 | 不透明度、自动收起、超时、字数上限、提示词、开关音量键触发、开关悬浮按钮 |
+
+### 界面为什么长这样（v0.3.0 的设计依据）
+
+联网调研了 2025–2026 的 Android 界面趋势，主流是随 Android 16 落地的 **Material 3 Expressive**：色调表面层级替代重阴影、更大胆的排版、容器分组与形状对比、弹簧式微动效 [1]。配套硬规范包括：edge-to-edge（targetSdk 35 起强制，背景铺到系统栏下、内容用 insets 避开）、深色模式用深灰而非纯黑并降低强调色饱和、微交互 50–100ms / 过渡 200–300ms / 兄弟元素 20–40ms stagger 且尊重「减少动画」、48dp 触摸目标 [2]。顶栏用色调填充而非投影 [3]；分段按钮在 Expressive 里已被 **connected button group** 取代 [4]；空状态应有插画和明确的下一步动作，而不是一行「暂无数据」[5]。
+
+逐条落地（纯平台 API，没引入任何 UI 库）：
+
+| 趋势 | 实现 |
+|---|---|
+| 动态配色 | `WallpaperManager.getWallpaperColors()` 取壁纸主色（Android 8.1+），`Palette` 用 HSL 生成 6 色品牌梯度；取不到就回退 4 套预设。设置页 5 个圆点即选即生效（`recreate()`） |
+| 深色模式 | `values-night/colors.xml` 整套令牌替换，深灰 `#12141C` 而非纯黑，accent 提亮降饱和；跟随系统自动切换 |
+| Edge-to-edge | 透明系统栏 + 全幅渐变顶栏延伸到状态栏，底部用 `navigation_bar_height` 留安全区；状态栏图标在两种模式下都保持浅色以适配深色顶栏 |
+| 连接按钮组 | 顶部「设置 / 历史问答」双按钮共享圆角容器，选中态用 secondary-container 色块 |
+| 动效 | `Motion` 统一封装：卡片 stagger 入场、FAB 式 scale+fade、70ms 按压 + 220ms 弹性回弹、列表首屏 30ms 递进；`ANIMATOR_DURATION_SCALE == 0` 时全部降级为瞬时 |
+| 反馈 | ripple 覆盖主/次按钮、复选项、历史卡片；测试连接成功/失败用不同色调徽标 |
+| 排版与可达性 | 30sp 品牌标题 + 字距、统一 20dp 卡片圆角 / 14dp 控件圆角、所有可点区域 ≥48dp、文字用 sp |
+| 空状态 | 矢量插画 + 说明 + 「返回设置」引导按钮 |
+| 图标 | 自适应启动图标补了 `monochrome` 层，支持 Android 13+ 主题图标取色 |
+
+> 说明：壁纸取色是 Material You 动态色的**轻量近似**，不是平台完整的 13 阶调色板；好处是零依赖、HarmonyOS 兼容层也能跑。
 
 ### 三指下滑为什么没有
 
@@ -38,7 +58,7 @@
 1. 装 APK，打开 App，在 **Base URL / API Key / 模型** 里填你的接口，点「测试连接」确认通。
 2. 「① 开启无障碍读屏」→ 系统设置里打开 **轻答 · 屏幕读取**；「② 开启悬浮窗权限」→ 允许「显示在其他应用上层」。
 3. 打开任意答题页面，**点右下角的「答」圆按钮**（或连按 3 下音量键）→ 屏幕**底部**出现「答题中…」→ 几秒后出答案。音量键按不通就勾「改用音量上键」，或者直接一直用悬浮按钮。
-4. 想回看就点设置页「历史问答」或答案卡片上的「历史」：能看到每题读到了什么、答了什么、耗时多久，可搜索、复制、删除或清空。
+4. 想回看点顶部「历史问答」标签或答案卡片上的「历史」：能看到每题读到了什么、答了什么、耗时多久，可搜索、复制、删除或清空。
 
 > Android 13+ 首次启动会请求通知权限，用于常驻触发按钮。
 
@@ -122,9 +142,14 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 
 ```
 app/src/main/java/com/samo/quizlite/
-  MainActivity.java            设置页（卡片式分区）
-  HistoryActivity.java         历史问答页：列表 / 搜索 / 详情 / 复制 / 删除 / 清空
+  MainActivity.java            设置页（edge-to-edge、动态主题、连接按钮组、入场动效）
+  HistoryActivity.java         历史问答页：列表 / 搜索 / 详情 / 复制 / 删除 / 清空 / 空状态
   HistoryStore.java            平台 SQLiteOpenHelper，本机历史（上限 200 条）
+  ThemeColors.java             壁纸取色 + 预设主题 + 深色判定 + 运行时着色
+  WallpaperSeed.java           API 27+ 壁纸主色读取（隔离加载）
+  Palette.java                 纯逻辑 HSL 调色（可 JVM 单测）
+  Motion.java                  纯平台动效封装（尊重减少动画设置）
+  TimeText.java                纯逻辑相对时间（可 JVM 单测）
   QuizPrefs.java               SharedPreferences 配置 + 快照
   QuizClient.java              OpenAI 兼容 HTTP（HttpURLConnection + org.json）
   QuizAccessibilityService.java 读屏 + 音量键三连
@@ -137,9 +162,19 @@ app/src/main/java/com/samo/quizlite/
   TextAggregator.java          纯逻辑：去重 / 截断 / 提示词
   EndpointNormalizer.java      纯逻辑：baseurl 归一化
   AnswerCleaner.java           纯逻辑：清理模型输出
-app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、徽标、矢量图标
-app/src/main/res/mipmap-anydpi-v26/  自适应启动图标
-app/src/test/.../QuizLogicTest.java   8 个纯 JVM 单测
+app/src/main/res/values/colors.xml + values-night/colors.xml   M3 风格色彩令牌
+app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripple、徽标、空态插画
+app/src/main/res/drawable-night/ 深色版空态插画
+app/src/main/res/mipmap-anydpi-v26/  自适应启动图标（含 monochrome 层）
+app/src/test/.../QuizLogicTest.java   12 个纯 JVM 单测
 ```
+
+### 界面设计参考
+
+[1] Material 3 Expressive（Google I/O 2025，Android 16）设计语言说明  
+[2] Android Developers — Edge-to-edge design / 全屏显示；Android 应用设计指南 2026（深色模式、触摸目标、动效时长）  
+[3] Material Design 3 — App bars: top  
+[4] Material Design 3 — Segmented buttons（Expresive 更新建议改用 connected button group）  
+[5] Material Design 3 — Motion System Guidelines / Understanding motion；空状态插画实践
 
 协议：MIT（本项目为独立重写，未复制上游青 / Aether 的代码）。

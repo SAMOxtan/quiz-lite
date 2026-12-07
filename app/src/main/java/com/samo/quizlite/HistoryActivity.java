@@ -5,7 +5,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -48,9 +48,12 @@ public class HistoryActivity extends Activity {
         store = new HistoryStore(this);
 
         ListView list = findViewById(R.id.list);
-        TextView empty = findViewById(R.id.empty);
-        stats = findViewById(R.id.stats);
+        View empty = findViewById(R.id.empty);
+        stats = findViewById(R.id.header_sub);
         search = findViewById(R.id.search);
+
+        ThemeColors.apply(this, 0);
+        applyEdgeToEdge();
 
         adapter = new HistoryAdapter();
         list.setAdapter(adapter);
@@ -68,8 +71,22 @@ public class HistoryActivity extends Activity {
             }
         });
 
-        findViewById(R.id.back).setOnClickListener(v -> finish());
-        findViewById(R.id.clear).setOnClickListener(v -> confirmClear());
+        findViewById(R.id.back).setOnClickListener(v -> { Motion.press(v); finish(); });
+        findViewById(R.id.clear).setOnClickListener(v -> { Motion.press(v); confirmClear(); });
+        findViewById(R.id.empty_action).setOnClickListener(v -> { Motion.press(v); finish(); });
+        Motion.popIn(findViewById(R.id.search), 60);
+    }
+
+    private void applyEdgeToEdge() {
+        ThemeColors.applySystemBarAppearance(getWindow(), ThemeColors.isDark(this));
+        View header = findViewById(R.id.header);
+        header.setPadding(header.getPaddingLeft(),
+                header.getPaddingTop() + ThemeColors.statusBarHeight(this),
+                header.getPaddingRight(), header.getPaddingBottom());
+        ListView list = findViewById(R.id.list);
+        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(),
+                list.getPaddingRight(),
+                list.getPaddingBottom() + ThemeColors.navigationBarHeight(this));
     }
 
     @Override
@@ -101,14 +118,13 @@ public class HistoryActivity extends Activity {
             final List<HistoryStore.Entry> result = rows;
             final int count = total;
             runOnUiThread(() -> {
-                if (seq != requestSeq) return;   // a newer query already won
+                if (seq != requestSeq) return;
                 data.clear();
                 data.addAll(result);
                 adapter.notifyDataSetChanged();
-                String label = kw.trim().isEmpty()
+                stats.setText(kw.trim().isEmpty()
                         ? "共 " + count + " 条 · 仅存本机 · 最多保留 " + HistoryStore.MAX_ROWS + " 条"
-                        : "匹配 " + result.size() + " 条 / 共 " + count + " 条";
-                stats.setText(label);
+                        : "匹配 " + result.size() + " 条 / 共 " + count + " 条");
             });
         });
     }
@@ -120,10 +136,7 @@ public class HistoryActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清空", (d, w) -> io.execute(() -> {
                     store.clear();
-                    runOnUiThread(() -> {
-                        reload();
-                        toast("历史已清空");
-                    });
+                    runOnUiThread(() -> { reload(); toast("历史已清空"); });
                 }))
                 .show();
     }
@@ -134,7 +147,7 @@ public class HistoryActivity extends Activity {
         body.setText(buildDetail(e));
         body.setTextIsSelectable(true);
         body.setTextSize(14f);
-        body.setTextColor(Color.parseColor("#333A4D"));
+        body.setTextColor(color(R.color.text_primary));
         body.setLineSpacing(6f, 1f);
         int pad = (int) (18 * getResources().getDisplayMetrics().density);
         body.setPadding(pad, pad / 2, pad, pad);
@@ -150,12 +163,8 @@ public class HistoryActivity extends Activity {
                 }))
                 .setPositiveButton("复制答案", (d, w) -> {
                     String text = e.ok ? e.answer : e.error;
-                    if (text == null || text.trim().isEmpty()) {
-                        toast("这条没有可复制的内容");
-                        return;
-                    }
-                    ClipboardManager cm =
-                            (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (text == null || text.trim().isEmpty()) { toast("这条没有可复制的内容"); return; }
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("轻答答案", text));
                     toast("已复制");
                 })
@@ -173,17 +182,17 @@ public class HistoryActivity extends Activity {
         b.append("── 界面文字 ──\n");
         b.append(e.question.isEmpty() ? "（未读到文字）" : e.question).append("\n\n");
         b.append("── 答案 ──\n");
-        if (e.ok) {
-            b.append(e.answer.isEmpty() ? "（模型返回为空）" : e.answer);
-        } else {
-            b.append("失败原因：").append(e.error.isEmpty() ? "未知" : e.error);
-        }
+        if (e.ok) b.append(e.answer.isEmpty() ? "（模型返回为空）" : e.answer);
+        else b.append("失败原因：").append(e.error.isEmpty() ? "未知" : e.error);
         return b.toString();
     }
 
-    private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    private int color(int res) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) return getColor(res);
+        return getResources().getColor(res);
     }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     private class HistoryAdapter extends BaseAdapter {
         private final LayoutInflater inflater = LayoutInflater.from(HistoryActivity.this);
@@ -194,10 +203,10 @@ public class HistoryActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            View v = convertView;
+            boolean fresh = convertView == null;
+            View v = fresh ? inflater.inflate(R.layout.item_history, parent, false) : convertView;
             Holder h;
-            if (v == null) {
-                v = inflater.inflate(R.layout.item_history, parent, false);
+            if (fresh) {
                 h = new Holder();
                 h.badge = v.findViewById(R.id.badge);
                 h.time = v.findViewById(R.id.time);
@@ -214,19 +223,24 @@ public class HistoryActivity extends Activity {
             if (e.ok) {
                 h.badge.setText("✓ 已回答");
                 h.badge.setBackgroundResource(R.drawable.bg_badge_ok);
-                h.badge.setTextColor(Color.parseColor("#12805F"));
+                h.badge.setTextColor(color(R.color.success_text));
             } else {
                 h.badge.setText("! 未成功");
                 h.badge.setBackgroundResource(R.drawable.bg_badge_fail);
-                h.badge.setTextColor(Color.parseColor("#C93B46"));
+                h.badge.setTextColor(color(R.color.fail_text));
             }
-            h.time.setText(fmt.format(new Date(e.ts)));
+            h.time.setText(TimeText.relative(e.ts, System.currentTimeMillis()));
             h.pkg.setText("前台：" + (e.pkg.isEmpty() ? "未知" : e.pkg));
             h.question.setText(e.questionPreview().isEmpty()
                     ? "（这次没有读到界面文字）" : e.questionPreview());
             h.answer.setText(e.answerPreview());
             h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s",
                     e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model));
+
+            // 20-40ms stagger for the first screenful of cards; skipped when reduced motion.
+            if (fresh && position < 8 && !Motion.reduced(HistoryActivity.this)) {
+                Motion.popIn(v, Math.min(position * 30, 180));
+            }
             return v;
         }
     }
