@@ -17,11 +17,11 @@ final class WallpaperSeed {
             if (wc == null) return 0;
             Color primary = wc.getPrimaryColor();
             if (primary == null) return 0;
-            // getRed()/getGreen()/getBlue() are public since API 26 (sRGB 0..1).
-            return Color.argb(255,
-                    (int) (primary.getRed() * 255f + 0.5f),
-                    (int) (primary.getGreen() * 255f + 0.5f),
-                    (int) (primary.getBlue() * 255f + 0.5f));
+            // Different platform revisions expose different component accessors on Color.
+            // Reflection keeps this compileable everywhere; failure simply falls back to a preset.
+            Object value = primary.getClass().getMethod("toArgb").invoke(primary);
+            if (!(value instanceof Integer)) return 0;
+            return ((Integer) value) | 0xFF000000;
         } catch (Throwable ignored) {
             // Some ROMs require READ_WALLPAPER or simply return nothing. Fall back quietly.
             return 0;
