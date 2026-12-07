@@ -1,0 +1,190 @@
+name: Build QuizLite APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：发布到指定 tag（如 v0.2.0）；留空则更新 lite-nightly 滚动版'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quizlite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unit tests + debug APK + Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK packages
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          sdkmanager --list_installed | grep -E 'android-36|build-tools;36' || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: enhanced
+          cache-read-only: false
+
+      - name: Make Gradle executable
+        run: chmod +x ./gradlew
+
+      - name: Unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuizLite-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Gradle logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuizLite-gradle-logs-${{ github.sha }}
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # push main -> rolling `lite-nightly`; push v* tag or manual release_tag -> immutable release.
+      - name: Publish to Release
+        if: ${{ success() && github.event_name != 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag || '' }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          if [ -z "$APK" ]; then
+            echo "::error::未找到 debug APK，取消发布"
+            exit 1
+          fi
+
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 单模块零依赖 APK，配置任意 OpenAI 兼容 Base URL 即可用。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
+            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL")
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            PRERELEASE=false
+            TITLE="轻答 QuizLite $TAG"
+            OUT="QuizLite-$TAG.apk"
+          elif [ -n "$RELEASE_TAG_INPUT" ]; then
+            TAG="$RELEASE_TAG_INPUT"
+            PRERELEASE=false
+            TITLE="轻答 QuizLite $TAG"
+            OUT="QuizLite-$TAG.apk"
+          else
+            TAG="lite-nightly"
+            PRERELEASE=true
+            TITLE="轻答 QuizLite · 滚动构建"
+            OUT="QuizLite-debug.apk"
+          fi
+
+          cp "$APK" "$OUT"
+          echo "发布目标: tag=$TAG prerelease=$PRERELEASE file=$OUT size=$(stat -c%s "$OUT") bytes"
+
+          if [ "$TAG" = "lite-nightly" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            EXTRA=()
+            if [ "$PRERELEASE" = "true" ]; then EXTRA+=(--prerelease); fi
+            gh release create "$TAG" "$OUT" \
+              --title "$TITLE" --notes "$NOTES" \
+              ${EXTRA[@]+"${EXTRA[@]}"}
+          fi
+
+          RELEASE_URL=$(gh release view "$TAG" --json url -q .url)
+          echo "RELEASE_URL=$RELEASE_URL"
+          {
+            echo "### 已发布 Release"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- APK: \`$OUT\`"
+            echo "- 地址: $RELEASE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish failure log
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          root = os.environ['RUNNER_TEMP']
+          lines = []
+          for name in ('unit-tests.log', 'assemble.log'):
+              path = os.path.join(root, name)
+              if os.path.isfile(path):
+                  with open(path, encoding='utf-8', errors='ignore') as f:
+                      lines.extend(f.read().splitlines())
+          tail = '\n'.join(lines[-400:])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('### CI failure log (auto)\n```text\n' + tail[-40000:] + '\n```\n')
+          pat = re.compile(r'(error:|FAILURE:|What went wrong|Execution failed|'
+                           r'No tests found|Caused by:|Unresolved|Compilation failed|'
+                           r'Could not resolve|Test failed|e: )', re.I)
+          hits = [l for l in lines if pat.search(l)][:10]
+          for line in hits:
+              safe = line[:800].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error::' + safe)
+          body = ('### CI failure log (auto)\nRun: ' + os.environ.get('GITHUB_SERVER_URL', '') +
+                  '/' + os.environ.get('GITHUB_REPOSITORY', '') + '/actions/runs/' +
+                  os.environ.get('GITHUB_RUN_ID', '') + '\n```text\n' + tail[-40000:] + '\n```\n')
+          with open(os.path.join(root, 'comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': body}, f, ensure_ascii=False)
+          print('diagnostic lines:', len(lines), 'error lines:', len(hits))
+          PY
+          gh api -X POST \
+            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            --input "$RUNNER_TEMP/comment.json" 2>&1 || echo "commit comment failed (non-fatal)"

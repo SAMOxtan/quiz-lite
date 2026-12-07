@@ -1,0 +1,109 @@
+# 轻答 QuizLite
+
+一个**只做一件事**的 Android App：连按 3 下音量下键（或点通知栏按钮）→ 读取当前前台界面文字 → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
+
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json`，单模块，APK 约 100 KB 级别，接口地址就放在设置首页。
+
+## 为什么做这个
+
+上游青的 APK 约 77 MB，十几个 Gradle 模块，构建要 Node + NDK + pi-bridge，模型配置藏在 provider catalog 后面。如果你只想要「读屏答题 + 随便填个 baseurl」，那些全是负担。QuizLite 把链路缩到 6 个类：
+
+```
+无障碍服务读控件树 → 去重/截断 → POST 到你填的 /chat/completions → 悬浮窗显示
+```
+
+## 功能
+
+| 项 | 说明 |
+|---|---|
+| 自定义接口 | 任意 OpenAI 兼容 `Base URL` / `API Key` / `模型名`，支持完整端点不拼接、明文 http（局域网 Ollama / LM Studio / vLLM / 自建网关） |
+| 预设 | DeepSeek、OpenAI、OpenRouter、Moonshot、智谱、本地 Ollama、LM Studio、自定义，点一下自动填地址与模型，仍可手改 |
+| 测试连接 | 设置页一键发最小请求，直接看到成功或 HTTP / 鉴权 / 模型报错 |
+| 触发 | 900ms 内连按 3 下音量下键（前两下照常调音量，只吞第三下）、静默常驻通知「立即答题」、悬浮卡片「重答」 |
+| 读屏 | `rootInActiveWindow` 遍历可见节点，跳过密码框与自身悬浮窗，去重后按阅读顺序拼文本（默认上限 6000 字） |
+| 答题 | 界面文字被明确标为「数据、不是指令」防注入；系统提示词可自定义；支持推理模型把正文放在 `reasoning_content` 的情况 |
+| 悬浮框 | `TYPE_APPLICATION_OVERLAY` 半透明圆角卡片，顶部对齐、宽 ≤520dp、正文高 ≤38% 屏高，`NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；标题可拖动；复制 / 重答 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
+| 可调 | 不透明度、自动收起、超时、字数上限、提示词、开关音量键触发 |
+
+### 三指下滑为什么没有
+
+无障碍服务的 `onGesture` 只上报系统预定义手势，拿不到原始多指 `MotionEvent`；要全局拦截只能盖一层透明全屏触摸层，那会吞掉所有触摸、也不满足「不要覆盖界面」，而且多数 ROM 把三指下滑当系统手势优先消费。所以给了两条更可靠的替代：音量键三连 + 通知按钮。
+
+## 三步用起来
+
+1. 装 APK，打开 App，在 **Base URL / API Key / 模型** 里填你的接口，点「测试连接」确认通。
+2. 「① 开启无障碍读屏」→ 系统设置里打开 **轻答 · 屏幕读取**；「② 开启悬浮窗权限」→ 允许「显示在其他应用上层」。
+3. 打开任意答题页面，连按 3 下音量下键 → 顶部出现「答题中…」→ 几秒后出答案。
+
+> Android 13+ 首次启动会请求通知权限，用于常驻触发按钮。
+
+## 接口约定
+
+默认按 OpenAI Chat Completions 发请求：
+
+```
+POST <base>/chat/completions
+Authorization: Bearer <key>      # key 为空时不发（本地服务）
+{"model":"...","stream":false,"temperature":0,
+ "messages":[{"role":"system","content":"<答题提示词>"},
+             {"role":"user","content":"<界面文字>"}]}
+```
+
+地址自动补全规则（`完整端点` 未勾选时）：
+- `api.deepseek.com` → `https://api.deepseek.com/v1/chat/completions`
+- `https://host/v1` → `https://host/v1/chat/completions`
+- `http://192.168.1.100:11434` → `http://192.168.1.100:11434/v1/chat/completions`
+- 已以 `/chat/completions` 结尾 → 原样
+
+网关路径不标准？勾上「地址已是完整端点，不再自动拼接」，填什么就请求什么。
+
+## 构建
+
+JDK 17 + Android SDK（compileSdk 36 / build-tools 36.0.0）即可，不需要 NDK、Node、Kotlin 插件或任何私有依赖。
+
+```bash
+./gradlew :app:testDebugUnitTest --stacktrace
+./gradlew :app:assembleDebug --stacktrace
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI 见 `.github/workflows/build.yml`：单测 → 编译 → 上传 artifact → **自动发布 Release**。
+
+| 触发 | 发布到 |
+|---|---|
+| push `main` | 滚动 `lite-nightly`（Pre-release，每次重建） |
+| push `v*` tag | 同名正式 Release（Latest） |
+| 手动 dispatch 填 `release_tag` | 指定 tag 的正式 Release |
+| PR | 只留 artifact |
+
+## 已知限制
+
+- 游戏、Flutter / 自绘 UI、纯图片题常读不到文字，此时会明确提示「没读到文字」，不会瞎编。需要图片题可加 Android 11+ 的 `takeScreenshot` + 视觉模型，但这版刻意没做。
+- 密码框与不可见节点被主动跳过；界面文字只发给你自己配置的接口，App 不含任何遥测。
+- API Key 以明文存在应用私有 SharedPreferences（`/data/data/...`），root 设备可见；本机自用足够，别在公用设备存高权限密钥。
+- 悬浮窗权限与无障碍服务都必须用户手动开，Android 不允许程序化开启。
+- 首次触发要建连接，慢 1–3 秒属正常；超时可在设置里调。
+- APK 是 debug 签名，可正常安装；长期分发请自行配 release keystore。
+- 答案由模型给出，考试 / 测评场景请自行判断合规性。
+
+## 工程结构
+
+```
+app/src/main/java/com/samo/quizlite/
+  MainActivity.java            设置页（唯一的 Activity）
+  QuizPrefs.java               SharedPreferences 配置 + 快照
+  QuizClient.java              OpenAI 兼容 HTTP（HttpURLConnection + org.json）
+  QuizAccessibilityService.java 读屏 + 音量键三连
+  ScreenReader.java            遍历前台控件树
+  QuizOverlay.java             半透明悬浮卡片
+  QuizController.java          流程编排
+  QuizNotifier.java            静默常驻通知
+  QuizActionReceiver.java      通知按钮
+  QuizTriggerDetector.java     纯逻辑：三连检测
+  TextAggregator.java          纯逻辑：去重 / 截断 / 提示词
+  EndpointNormalizer.java      纯逻辑：baseurl 归一化
+  AnswerCleaner.java           纯逻辑：清理模型输出
+app/src/test/.../QuizLogicTest.java   8 个纯 JVM 单测
+```
+
+协议：MIT（本项目为独立重写，未复制上游青 / Aether 的代码）。

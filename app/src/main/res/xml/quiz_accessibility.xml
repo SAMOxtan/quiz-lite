@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  flagRequestFilterKeyEvents is what makes the "press VOLUME_DOWN 3x" shortcut possible:
+  without it Android never delivers hardware key events to an accessibility service.
+  No touch exploration, no screenshot, no gesture dispatch. This app only reads and displays.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="false"
+    android:description="@string/a11y_desc"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.samo.quizlite.MainActivity"
+    android:summary="@string/a11y_summary" />
