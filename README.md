@@ -4,7 +4,7 @@
 
 > 华为 HarmonyOS / 小米等 ROM 常把音量键手势抢在系统层，硬件三连可能收不到。**右下角悬浮按钮走的是完全独立的触摸通道，是这些系统上最可靠的触发方式。**
 
-和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper` + JDK `java.util.zip`，单模块，APK 约 145 KB 级（v0.6.0 为 148,525 字节），接口地址就放在设置首页。
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper` + JDK `java.util.zip`，单模块，APK 约 167 KB 级（v0.7.0 为 170,633 字节），接口地址就放在设置首页。
 
 ## 为什么做这个
 
@@ -109,7 +109,7 @@ docx/xlsx 是 zip。现在限制**条目数 ≤256 / 单部件解压 ≤4MB / �
 **⑤ 导入体验**
 SAF 全程 `ContentResolver.openInputStream()`（不碰 `uri.getPath()`、不申请持久授权），解析放 IO 线程、带进度与取消按钮，读取即快照。
 
-明确**没做**的：端侧 OCR 模型、版面/跨页表格、1B 级 VLM。调研结论是这些必须做成按需下载的独立扩展包（ML Kit 中文 bundled 约 4 MB/ABI 或 RapidOCR INT8 约 10–12 MB），把它们塞进主 APK 会把 145 KB 的包直接推到 4–12 MB，毁掉这个项目的定位。当前这版是端侧路线里最小可验证的第一步。
+明确**没做**的：端侧 OCR 模型、版面/跨页表格、1B 级 VLM。调研结论是这些必须做成按需下载的独立扩展包（ML Kit 中文 bundled 约 4 MB/ABI 或 RapidOCR INT8 约 10–12 MB），把它们塞进主 APK 会把 167 KB 的包直接推到 4–12 MB，毁掉这个项目的定位。当前这版是端侧路线里最小可验证的第一步。
 
 ### 界面为什么长这样（v0.3.0 的设计依据）
 
