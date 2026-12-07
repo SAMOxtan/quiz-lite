@@ -137,8 +137,12 @@ public final class DocumentParser {
         }
         if (r.text.trim().isEmpty()) {
             r.quality = Quality.FAILED;
-            r.note = "没能从这个文件里提取出文字。建议用 Office / WPS 另存为 docx / xlsx / txt 后再导入。"
-                    + "\n" + r.metrics.shortLine();
+            String generic = "没能从这个文件里提取出文字。建议用 Office / WPS 另存为 docx / xlsx / txt 后再导入。";
+            // Keep the concrete diagnostic (e.g. "zip 条目超限" / "乱码过多") instead of
+            // overwriting it -- the user needs to know WHY the file was refused.
+            if (r.note == null || r.note.trim().isEmpty()) r.note = generic;
+            else if (!r.note.contains(generic)) r.note = r.note + "\n\n" + generic;
+            r.note = r.note + "\n" + r.metrics.shortLine();
         }
         return r;
     }

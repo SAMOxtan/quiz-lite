@@ -379,7 +379,15 @@ public class KnowledgeActivity extends Activity {
             if (isPdfBytes(bytes)) {
                 int chars = parsed.text == null ? 0 : parsed.text.trim().length();
                 scan = PdfScanProbe.probe(KnowledgeActivity.this, bytes, chars);
-                if (scan.verdict == PdfScanProbe.Verdict.LIKELY_SCAN) {
+                // A garbled text layer is NOT a scan: the quality gate already refused it.
+                // Reporting it as "no text layer" would send the user to OCR when the real
+                // fix is re-saving / re-exporting the file.
+                if (parsed.metrics.verdict == ExtractionQuality.Verdict.GARBLED) {
+                    scan.verdict = PdfScanProbe.Verdict.UNREADABLE;
+                    scan.message = "检测到文字层但乱码过多，已由质量闸门拒绝入库；"
+                            + "这不是扫描件，无需 OCR。";
+                    recycleScanPreview(scan);
+                } else if (scan.verdict == PdfScanProbe.Verdict.LIKELY_SCAN) {
                     prefs.bumpScanDetection();
                     parsed.metrics.markNoTextLayer();
                 }
