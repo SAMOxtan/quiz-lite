@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/scan_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/fail_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/scan_detail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:lineSpacingExtra="3dp"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <ImageView
+            android:id="@+id/scan_preview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="PDF 首页预览"
+            android:maxHeight="220dp"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/scan_deep"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_btn_primary_ripple"
+            android:gravity="center"
+            android:text="深度识别（端侧 OCR）"
+            android:textColor="@color/on_brand"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/scan_hint"
+            style="@style/HintText"
+            android:layout_marginTop="10dp"
+            android:text="当前版本未内置 OCR 模型。点击会记录一次需求；本次请把文件另存为 txt / docx，或用系统/第三方 OCR 转成文字后再导入。" />
+    </LinearLayout>
+</ScrollView>

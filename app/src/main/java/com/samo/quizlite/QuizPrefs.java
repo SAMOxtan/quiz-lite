@@ -102,6 +102,19 @@ public class QuizPrefs {
         sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
     }
 
+    /** Local-only counters: how often users hit a scan, and how often they ask for OCR.
+     *  No network, no analytics SDK -- just a decision signal for shipping an optional
+     *  on-device OCR pack later. */
+    public int getScanDetections() { return Math.max(0, sp.getInt("scan_detections", 0)); }
+    public void bumpScanDetection() {
+        sp.edit().putInt("scan_detections", getScanDetections() + 1).commit();
+    }
+
+    public int getScanDeepTaps() { return Math.max(0, sp.getInt("scan_deep_taps", 0)); }
+    public void bumpScanDeepTap() {
+        sp.edit().putInt("scan_deep_taps", getScanDeepTaps() + 1).commit();
+    }
+
     /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
     public String keyFingerprint() {
         String k = getApiKey().trim();

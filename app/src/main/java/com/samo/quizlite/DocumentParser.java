@@ -15,16 +15,22 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Zero-dependency document text extraction. Pure JDK (java.util.zip + regex), so it runs
- * unchanged on Android AND can be unit-tested on the JVM. No Apache POI, no PdfBox.
+ * Zero-dependency document text extraction. Pure JDK (java.util.zip + platform XML parser
+ * injected through XmlEvents), so it runs unchanged on Android and is unit-testable on the
+ * JVM. No Apache POI, no PdfBox, no Commons CSV -- nothing enters the APK.
+ *
+ * v0.4.1 changes:
+ *  - OOXML is parsed with a real streaming XML parser instead of regex (CDATA, numeric
+ *    character references, namespaces, DOCTYPE rejection / XXE defence).
+ *  - Three hard ZIP limits (entry count / per-entry bytes / compression ratio) against
+ *    zip bombs; parts are read into memory only, never extracted to disk.
+ *  - Every extracted text goes through ExtractionQuality: garbled PDF / OLE2 output is
+ *    REFUSED rather than silently stored in a knowledge base.
  *
  * Quality tiers:
- *   GOOD        -- txt / md / csv / docx / xlsx: structure is parsed properly.
- *   BEST_EFFORT -- xls / doc / pdf: legacy binary formats are scanned for readable strings;
- *                  Chinese and layout may be lost. The UI tells the user to re-save the file
- *                  as docx/xlsx/txt when that happens.
- *
- * Everything is capped so a large file cannot bloat the database or the prompt.
+ *   GOOD        -- txt / md / csv / docx / xlsx: structure parsed properly.
+ *   BEST_EFFORT -- xls / doc / pdf: quality gate must still pass to be usable.
+ *   FAILED      -- empty, no text layer, garbled, or malformed.
  */
 public final class DocumentParser {
     private DocumentParser() {}
@@ -34,6 +40,17 @@ public final class DocumentParser {
     public static final int MAX_OUTPUT_CHARS = 8000;
     public static final int MAX_FILE_BYTES = 12 * 1024 * 1024;
 
+    /** ZIP hardening. These are real byte counters, not the forgeable ZipEntry.size field. */
+    public static final int MAX_ZIP_ENTRIES = 256;
+    public static final int MAX_PART_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_UNCOMPRESSED_TOTAL = 12 * 1024 * 1024;
+    public static final long MAX_COMPRESSION_RATIO = 200L;
+
+    private static volatile XmlEvents.Factory sFactory;
+
+    /** Called once at app start (QuizApp). JVM tests pass a factory explicitly instead. */
+    public static void installFactory(XmlEvents.Factory f) { sFactory = f; }
+
     public enum Quality { GOOD, BEST_EFFORT, FAILED }
 
     public static class Result {
@@ -41,6 +58,8 @@ public final class DocumentParser {
         public String text = "";
         public String note = "";
         public String detected = "";
+        /** Populated for every parse: the UI shows this so quality is never implicit. */
+        public ExtractionQuality.Metrics metrics = ExtractionQuality.of("");
 
         public boolean usable() {
             return quality != Quality.FAILED && !text.trim().isEmpty();
@@ -52,7 +71,14 @@ public final class DocumentParser {
 
     // ------------------------------------------------------------------ dispatch
 
+    /** Android entry point: uses the factory installed by QuizApp. */
     public static Result parse(String fileName, byte[] bytes) {
+        return parse(fileName, bytes, sFactory);
+    }
+
+    /** Explicit factory: used by JVM unit tests (StAX) and by any caller that wants to
+     *  control which real XML parser is used. */
+    public static Result parse(String fileName, byte[] bytes, XmlEvents.Factory factory) {
         Result r = new Result();
         if (bytes == null || bytes.length == 0) {
             r.note = "文件为空或读取失败";
@@ -71,7 +97,7 @@ public final class DocumentParser {
                     parseDelimited(ext, bytes, r);
                     break;
                 case "docx": case "xlsx":
-                    parseOoxml(ext, bytes, r);
+                    parseOoxml(ext, bytes, r, factory);
                     break;
                 case "xls": case "doc":
                     parseLegacyOle(ext, bytes, r);
@@ -81,7 +107,7 @@ public final class DocumentParser {
                     break;
                 default:
                     // Unknown extension: sniff the magic bytes before giving up.
-                    if (isZip(bytes)) { parseOoxml(guessOoxml(bytes), bytes, r); }
+                    if (isZip(bytes)) { parseOoxml(guessOoxml(bytes), bytes, r, factory); }
                     else if (isPdf(bytes)) { parsePdf(bytes, r); }
                     else if (isOle(bytes)) { parseLegacyOle("doc", bytes, r); }
                     else { parseDelimited("txt", bytes, r); }
@@ -95,9 +121,24 @@ public final class DocumentParser {
             return r;
         }
         r.text = cap(r.text);
+        r.metrics = ExtractionQuality.of(r.text);
+
+        // Hard gate on best-effort formats: never let garbled binary/PDF noise reach the model.
+        if (r.quality == Quality.BEST_EFFORT && !r.metrics.usable()) {
+            r.quality = Quality.FAILED;
+            r.text = "";
+            r.note = r.metrics.verdictLabel() + "\n" + r.metrics.advice()
+                    + "\n\n原始检测：" + r.metrics.shortLine() + "\n" + r.note;
+            return r;
+        }
+        if (r.quality == Quality.GOOD && r.metrics.verdict == ExtractionQuality.Verdict.GARBLED) {
+            r.note += "\n⚠ 检测到疑似乱码（" + r.metrics.shortLine()
+                    + "），请核对内容后再保存。";
+        }
         if (r.text.trim().isEmpty()) {
             r.quality = Quality.FAILED;
-            r.note = "没能从这个文件里提取出文字。建议用 Office / WPS 另存为 docx / xlsx / txt 后再导入。";
+            r.note = "没能从这个文件里提取出文字。建议用 Office / WPS 另存为 docx / xlsx / txt 后再导入。"
+                    + "\n" + r.metrics.shortLine();
         }
         return r;
     }
@@ -120,6 +161,12 @@ public final class DocumentParser {
             r.text = csvToText(raw, sep);
             r.quality = Quality.GOOD;
             r.note = "表格已转成「表头: 值」逐行文本，便于模型核对。";
+            int ragged = csvRaggedCount(raw, sep);
+            if (ragged > 0) {
+                r.note += "\n⚠ 有 " + ragged
+                        + " 行的字段数与表头不一致（RFC 4180 要求每行字段数一致）："
+                        + "缺列留空、多列按「列N」保留，未静默丢弃，请核对原表。";
+            }
         } else {
             r.text = raw.replace("\r\n", "\n").replace('\r', '\n');
             r.quality = Quality.GOOD;
@@ -164,8 +211,10 @@ public final class DocumentParser {
             StringBuilder line = new StringBuilder();
             line.append("第 ").append(i).append(" 行：");
             for (int c = 0; c < row.size(); c++) {
-                String v = row.get(c).trim();
-                if (v.isEmpty()) continue;
+                // RFC 4180: spaces are part of the field. Only trim to test emptiness,
+                // never to change the value that is handed to the model.
+                String v = row.get(c);
+                if (v.trim().isEmpty()) continue;
                 blank = false;
                 String col = c < header.size() && !header.get(c).trim().isEmpty()
                         ? header.get(c).trim() : ("列" + (c + 1));
@@ -178,6 +227,23 @@ public final class DocumentParser {
             return "表头：" + String.join("、", header);
         }
         return out.toString().trim();
+    }
+
+    /** Number of records whose field count differs from the header (RFC 4180 §2.4). */
+    static int csvRaggedCount(String raw, char sep) {
+        List<List<String>> rows = parseCsvRows(raw, sep);
+        if (rows.size() < 2) return 0;
+        int expected = rows.get(0).size();
+        int bad = 0;
+        for (int i = 1; i < rows.size(); i++) {
+            List<String> row = rows.get(i);
+            // A single trailing empty field from a final newline is not a real record.
+            boolean onlyEmpty = true;
+            for (String s : row) if (s != null && !s.trim().isEmpty()) { onlyEmpty = false; break; }
+            if (onlyEmpty) continue;
+            if (row.size() != expected) bad++;
+        }
+        return bad;
     }
 
     private static List<List<String>> parseCsvRows(String raw, char sep) {
@@ -213,22 +279,29 @@ public final class DocumentParser {
 
     // ------------------------------------------------------------------ OOXML (docx / xlsx)
 
-    private static void parseOoxml(String kind, byte[] bytes, Result r) {
+    private static void parseOoxml(String kind, byte[] bytes, Result r,
+                                   XmlEvents.Factory factory) throws Exception {
+        if (factory == null) {
+            r.quality = Quality.FAILED;
+            r.note = "XML 解析引擎未初始化，无法读取 docx/xlsx。请重启应用后重试。";
+            return;
+        }
         Map<String, byte[]> parts = unzip(bytes);
         if (parts.isEmpty()) {
             r.quality = Quality.FAILED;
-            r.note = "这个文件不是有效的 docx/xlsx（zip 结构读取失败）";
+            r.note = "这个文件不是有效的 docx/xlsx（zip 结构读取失败、条目超限或包内无所需部件）";
             return;
         }
         if ("xlsx".equals(kind)) {
-            r.text = xlsxToText(parts);
+            r.text = OoxmlReader.xlsxToText(parts, factory);
             r.quality = Quality.GOOD;
-            r.note = "工作表已转成「表头: 值」逐行文本；多表按文件名顺序合并。";
+            r.note = "工作表已转成「表头: 值」逐行文本；使用工作簿里的真实表名，"
+                    + "并按 ECMA-376 单元格类型区分共享字符串 / 内联文本 / 布尔 / 错误 / 日期 / 公式缓存。";
         } else {
             byte[] doc = find(parts, "word/document.xml");
-            r.text = doc == null ? "" : docxToText(decode(doc));
+            r.text = doc == null ? "" : OoxmlReader.docxToText(doc, factory);
             r.quality = Quality.GOOD;
-            r.note = "Word 正文按段落提取（图片与复杂表格结构不保留）。";
+            r.note = "Word 正文按段落提取（真 XML 解析器处理 CDATA 与字符引用；图片与复杂表格结构不保留）。";
         }
     }
 
@@ -237,30 +310,57 @@ public final class DocumentParser {
         return find(parts, "xl/workbook.xml") != null ? "xlsx" : "docx";
     }
 
+    /** Whitelist-only, in-memory ZIP read. Three independent caps against zip bombs:
+     *  entry count, per-entry inflated bytes, and total inflated bytes, plus an early
+     *  compression-ratio warning. No part is ever written to disk, so Zip Slip cannot apply. */
     private static Map<String, byte[]> unzip(byte[] bytes) {
         Map<String, byte[]> out = new LinkedHashMap<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry e;
-            int total = 0;
+            int entries = 0;
+            long total = 0;
             while ((e = zis.getNextEntry()) != null) {
+                if (++entries > MAX_ZIP_ENTRIES) break;
                 String name = e.getName();
-                // Only the parts we actually need; cap memory on malicious archives.
+                if (name == null || name.startsWith("/") || name.contains("..")
+                        || name.indexOf('\0') >= 0) {
+                    zis.closeEntry();
+                    continue;
+                }
                 boolean wanted = name.equals("word/document.xml")
                         || name.equals("xl/sharedStrings.xml")
                         || name.equals("xl/workbook.xml")
+                        || name.equals("xl/_rels/workbook.xml.rels")
                         || (name.startsWith("xl/worksheets/") && name.endsWith(".xml"));
                 if (!wanted || e.isDirectory()) { zis.closeEntry(); continue; }
+
+                // ZipEntry metadata is forgeable, so it is only an early warning;
+                // the real limits below count actual inflated bytes.
+                long declared = e.getSize();
+                long compressed = e.getCompressedSize();
+                if (declared > 1024 * 1024 && compressed > 0
+                        && declared / Math.max(1L, compressed) > MAX_COMPRESSION_RATIO) {
+                    zis.closeEntry();
+                    continue;
+                }
+
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
                 int n;
+                long part = 0;
+                boolean overflow = false;
                 while ((n = zis.read(buf)) > 0) {
+                    part += n;
                     total += n;
-                    if (total > MAX_FILE_BYTES) break;
+                    if (part > MAX_PART_BYTES || total > MAX_UNCOMPRESSED_TOTAL) {
+                        overflow = true;
+                        break;
+                    }
                     bos.write(buf, 0, n);
                 }
-                out.put(name, bos.toByteArray());
                 zis.closeEntry();
-                if (total > MAX_FILE_BYTES) break;
+                if (overflow) break;
+                out.put(name, bos.toByteArray());
             }
         } catch (Throwable ignored) {}
         return out;
@@ -270,91 +370,8 @@ public final class DocumentParser {
         return parts.get(exact);
     }
 
-    /** docx: paragraph breaks + tabs, strip every other tag, decode XML entities. */
-    static String docxToText(String xml) {
-        String s = xml;
-        s = s.replaceAll("<w:tab[^>]*/>", "\t");
-        s = s.replaceAll("<w:br[^>]*/>", "\n");
-        s = s.replaceAll("</w:p>", "\n");
-        s = s.replaceAll("<w:tc[^>]*>", "\t");
-        s = s.replaceAll("<[^>]+>", "");
-        s = unescape(s);
-        s = s.replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n");
-        return s.trim();
-    }
-
-    /** xlsx: shared strings + sheet cells -> "表头: 值" rows. */
-    static String xlsxToText(Map<String, byte[]> parts) {
-        List<String> shared = new ArrayList<>();
-        byte[] ss = find(parts, "xl/sharedStrings.xml");
-        if (ss != null) {
-            Matcher si = Pattern.compile("<si\\b[^>/]*>(.*?)</si>", Pattern.DOTALL)
-                    .matcher(decode(ss));
-            while (si.find()) {
-                StringBuilder cell = new StringBuilder();
-                Matcher t = Pattern.compile("<t\\b[^>]*>(.*?)</t>", Pattern.DOTALL)
-                        .matcher(si.group(1));
-                while (t.find()) cell.append(unescape(stripTags(t.group(1))));
-                shared.add(cell.toString());
-            }
-        }
-
-        List<String> sheetNames = new ArrayList<>();
-        for (String k : parts.keySet()) {
-            if (k.startsWith("xl/worksheets/") && k.endsWith(".xml")) sheetNames.add(k);
-        }
-        java.util.Collections.sort(sheetNames);
-
-        StringBuilder out = new StringBuilder();
-        for (String sheet : sheetNames) {
-            String xml = decode(parts.get(sheet));
-            List<List<String>> rows = new ArrayList<>();
-            Matcher rowM = Pattern.compile("<row\\b[^>/]*>(.*?)</row>", Pattern.DOTALL)
-                    .matcher(xml);
-            while (rowM.find()) {
-                List<String> cells = new ArrayList<>();
-                // Self-closing cells must not be swallowed by the first branch: forbid '/'
-                // in its attribute run so "<c r=\"A1\"/>" falls through to the second branch.
-                Matcher cM = Pattern.compile("<c\\b([^>/]*)>(.*?)</c>|<c\\b([^>]*)/>",
-                        Pattern.DOTALL).matcher(rowM.group(1));
-                while (cM.find()) {
-                    String attrs = cM.group(1) != null ? cM.group(1) : cM.group(3);
-                    String body = cM.group(2) == null ? "" : cM.group(2);
-                    String type = attr(attrs, "t");
-                    String ref = attr(attrs, "r");
-                    int col = colIndex(ref);
-                    while (cells.size() < col) cells.add("");
-                    String value = "";
-                    if ("inlineStr".equals(type)) {
-                        Matcher t = Pattern.compile("<t\\b[^>]*>(.*?)</t>", Pattern.DOTALL)
-                                .matcher(body);
-                        StringBuilder sb = new StringBuilder();
-                        while (t.find()) sb.append(unescape(stripTags(t.group(1))));
-                        value = sb.toString();
-                    } else {
-                        Matcher v = Pattern.compile("<v\\b[^>]*>(.*?)</v>", Pattern.DOTALL)
-                                .matcher(body);
-                        String raw = v.find() ? unescape(stripTags(v.group(1))) : "";
-                        if ("s".equals(type)) {
-                            try { value = shared.get(Integer.parseInt(raw.trim())); }
-                            catch (Exception e) { value = raw; }
-                        } else if ("b".equals(type)) {
-                            value = "1".equals(raw.trim()) ? "TRUE" : "FALSE";
-                        } else {
-                            value = raw;
-                        }
-                    }
-                    if (col < cells.size()) cells.set(col, value);
-                    else cells.add(value);
-                }
-                if (!cells.isEmpty()) rows.add(cells);
-            }
-            if (rows.isEmpty()) continue;
-            if (sheetNames.size() > 1) out.append("【工作表 ").append(sheet).append("】\n");
-            out.append(cellsToText(rows)).append('\n');
-        }
-        return out.toString().trim();
-    }
+    // docx / xlsx extraction now lives in OoxmlReader: a real streaming XML parser
+    // (Android XmlPullParser in the app, StAX in JVM tests) instead of regex.
 
     static String cellsToText(List<List<String>> rows) {
         if (rows.isEmpty()) return "";
@@ -378,12 +395,6 @@ public final class DocumentParser {
         }
         if (out.length() == 0) return "表头：" + String.join("、", header);
         return out.toString().trim();
-    }
-
-    private static String attr(String attrs, String key) {
-        if (attrs == null) return "";
-        Matcher m = Pattern.compile("\\b" + key + "=\"([^\"]*)\"").matcher(attrs);
-        return m.find() ? m.group(1) : "";
     }
 
     /** "C12" -> 2 (zero-based). Returns 0 when absent. */
@@ -562,10 +573,6 @@ public final class DocumentParser {
     private static boolean isOle(byte[] b) {
         return b.length >= 8 && (b[0] & 0xFF) == 0xD0 && (b[1] & 0xFF) == 0xCF
                 && (b[2] & 0xFF) == 0x11 && (b[3] & 0xFF) == 0xE0;
-    }
-
-    private static String stripTags(String s) {
-        return s.replaceAll("<[^>]+>", "");
     }
 
     static String unescape(String s) {

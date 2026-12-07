@@ -37,8 +37,8 @@
 
 | 档 | 格式 | 做法 | 质量 |
 |---|---|---|---|
-| **完整解析** | `txt` `md` `csv`（含 `csx` / `tsv`） `docx` `xlsx` | 纯 JDK：编码嗅探（UTF-8 BOM / UTF-16 / GB18030）、CSV 引号转义；OOXML 用 `java.util.zip` 读 `word/document.xml`、`xl/sharedStrings.xml`、`xl/worksheets/*.xml`，处理共享字符串、inlineStr、数字、布尔、空单元格 | 结构完整，中文不乱码 |
-| **尽力解析** | `xls` `doc` `pdf` | `xls/doc` 是 OLE2 二进制，扫 UTF-16LE / ASCII 可读串；PDF 做 `FlateDecode` 解压后抽 `(...)Tj` / `[...]TJ` 文本操作符 | **中文常乱码、表格结构会丢**；导入对话框直接建议「用 WPS / Office 另存为 docx / xlsx / txt 后重新导入」 |
+| **完整解析** | `txt` `md` `csv`（含 `csx` / `tsv`） `docx` `xlsx` | 纯 JDK：编码嗅探（UTF-8 BOM / UTF-16 / GB18030）、RFC 4180 CSV 引号与空格保留；OOXML 用 `java.util.zip` 取白名单部件，再交给**平台自带的流式 XML 解析器**（Android `XmlPullParser`，单测用 JDK StAX） | 结构完整，中文不乱码 |
+| **尽力解析** | `xls` `doc` `pdf` | `xls/doc` 是 OLE2 二进制，扫 UTF-16LE / ASCII 可读串；PDF 做 `FlateDecode` 解压后抽 `(...)Tj` / `[...]TJ` 文本操作符。**抽取结果必须通过乱码闸门，否则直接拒绝入库** | **中文常乱码、表格结构会丢**；导入对话框直接建议「用 WPS / Office 另存为 docx / xlsx / txt 后重新导入」 |
 
 为什么不做全格式完整解析：Apache POI + PdfBox 会让 APK 从 82 KB 涨到 10–20 MB，且 POI 在 Android 上有 `javax/xml` 兼容坑，等于放弃这个项目「零依赖单模块」的定位。PDF 用 CID / 嵌入字体时连桌面工具都常抽错，扫描件更是纯图片、本来就没有文字。
 
@@ -48,6 +48,27 @@
 - **优先级不叠加**：精确匹配的库命中后，全局兜底库**不会**一起塞进去，避免专用资料被通用资料稀释。
 - **导入即快照**：提取出的文字存进本机 SQLite，之后与原文件无关；不需要常驻 URI 授权，文件被移动/删除也不影响，可在 App 内直接编辑。
 - 单库上限 8000 字，注入上限设置页可调（500–12000），最多 30 个库；历史库只存**命中的库名**，不存知识库原文，也不存 API Key。
+
+### v0.4.1：解析质量闸门（端侧 L0 极薄层）
+
+联网调研过 Android 文档解析的最佳实践后，这一版修掉最大的正确性硬伤，并加上「不把垃圾写进知识库」的三道闸。**APK 仍然零第三方依赖，主包只多了几 KB 代码。**
+
+**① 不再用正则解析 XML**
+v0.4.0 的 docx/xlsx 是正则抽标签，处理不了 CDATA、数值字符引用 `&#xA0;`、注释里的假标签、属性值带 `>`。现在改成 Android 官方推荐的 `Xml.newPullParser()`（流式、常量内存、平台自带、零体积）；为了保持纯 JDK 可测，通过 `XmlEvents` 接口注入，JVM 单测用 JDK 自带 StAX。两边都**显式拒绝 DOCTYPE 与外部实体**，这就是不可信文件的 XXE 边界。顺带补齐：共享字符串的富文本 run 拼接、跳过拼音 `rPh`、`inlineStr`、布尔、错误、`t="d"` ISO 日期、**公式缓存值标注为「未重算」**、以及从 `workbook.xml` + rels 读取真实中文表名。数字不再被瞎猜成日期。
+
+**② ZIP 三道硬闸**
+docx/xlsx 是 zip。现在限制**条目数 ≤256 / 单部件解压 ≤4MB / 总解压 ≤12MB**，并对压缩比作早期预警；限制都用真实膨胀字节计数，不信可伪造的 `ZipEntry.size`。只把白名单部件读进内存、**绝不落盘解压**，所以 Zip Slip 根本不适用。
+
+**③ 乱码检测 + 拒绝入库**
+`ExtractionQuality` 统计 U+FFFD 替换符、私用区字形、方块、控制字符，以及「锟斤拷 / 锘」这类 GBK 误解码标记；坏字符超过 **0.5%** 或可读率过低，PDF / xls / doc 的抽取结果直接判 FAILED、清空文本，不会静默塞进知识库误导模型。导入对话框会显示质量指标、结论和建议。CSV 也按 RFC 4180 保留字段内空格，并对「字段数与表头不一致」的行给出提示，不静默丢数据。
+
+**④ 扫描件识别（系统 `PdfRenderer`，零依赖）**
+导入 PDF 时用系统渲染器画前 3 页低分辨率图，算墨迹占比，再结合实际抽到的字符数判断是不是扫描件 / 图片型 PDF。判定时**不做硬解**，而是弹出原页预览 + 「深度识别（端侧 OCR）」按钮，明确告诉你当前版本没内置 OCR、请另存为 txt/docx。点击只记一次**本机计数**（设置页可见「扫描件探测 N 次 · 深度识别需求 M 次」），不联网、不上传，用来决定以后要不要做可选 OCR 包。
+
+**⑤ 导入体验**
+SAF 全程 `ContentResolver.openInputStream()`（不碰 `uri.getPath()`、不申请持久授权），解析放 IO 线程、带进度与取消按钮，读取即快照。
+
+明确**没做**的：端侧 OCR 模型、版面/跨页表格、1B 级 VLM。调研结论是这些必须做成按需下载的独立扩展包（ML Kit 中文 bundled 约 4 MB/ABI 或 RapidOCR INT8 约 10–12 MB），把它们塞进主 APK 会毁掉 112 KB 的定位。当前这版是端侧路线里最小可验证的第一步。
 
 ### 界面为什么长这样（v0.3.0 的设计依据）
 
@@ -154,7 +175,7 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 - 密码框与不可见节点被主动跳过；界面文字只发给你自己配置的接口，App 不含任何遥测。
 - 历史问答里的「界面文字」是读屏原文（截断到 2000 字），只存在应用私有 SQLite 中，可一键清空；它同样可能包含你当时屏幕上的敏感内容，公用设备建议随手清空。
 - 知识库原文只在本机 SQLite，但每次答题会把**命中那部分**发给你自己填的模型接口——这是功能本身所需，不要在公用设备存敏感资料。
-- `xls` / `doc` / PDF 为尽力解析，中文与表格结构不保证；扫描版 PDF（纯图片）提取不到文字。需要可靠结果请另存为 `docx` / `xlsx` / `txt`。
+- `xls` / `doc` / PDF 为尽力解析，中文与表格结构不保证；乱码结果会被质量闸门**拒绝入库**而不是静默写入。扫描版 PDF 由系统 `PdfRenderer` 判定并弹原页预览，但**当前没有端侧 OCR**，需要可靠结果仍请另存为 `docx` / `xlsx` / `txt`。跨页表格与多栏阅读顺序端侧不做。
 - 知识库按**前台包名**匹配，不是按页面内容匹配；同一个 App 里不同科目要靠内容本身让模型区分，或建多个库用 `*` 兜底。
 - API Key 以明文存在应用私有 SharedPreferences（`/data/data/...`），root 设备可见；本机自用足够，别在公用设备存高权限密钥。**历史库不存 Key**。
 - 悬浮窗权限与无障碍服务都必须用户手动开，Android 不允许程序化开启。
@@ -172,7 +193,13 @@ app/src/main/java/com/samo/quizlite/
   KnowledgeActivity.java       知识库管理：列表 / 新建 / 编辑 / 8 格式导入 / 包名选择 / 清空
   KnowledgeStore.java          平台 SQLiteOpenHelper，本机知识库（上限 30 个 / 8000 字）
   KnowledgeMatcher.java        纯逻辑：按包名精确/前缀/全局匹配 + 注入块（可 JVM 单测）
-  DocumentParser.java          纯 JDK 文档解析：txt/md/csv/docx/xlsx/xls/doc/pdf（可 JVM 单测）
+  DocumentParser.java          纯 JDK 文档解析：8 格式分派 / ZIP 三道闸 / 质量闸门（可 JVM 单测）
+  OoxmlReader.java             真流式 XML 解析 docx/xlsx：ECMA-376 单元格类型 + 真实表名
+  XmlEvents.java               纯 JDK 事件接口，隔离平台解析器与 JVM 单测
+  AndroidXmlEvents.java        android.util.Xml 适配器（拒绝 DOCTYPE / 外部实体）
+  ExtractionQuality.java       纯逻辑：乱码比例 / 可读率 / 文字层判定（可 JVM 单测）
+  PdfScanProbe.java            PdfRenderer 前 3 页墨迹探测 + 首页预览（零依赖）
+  QuizApp.java                 启动时注入平台 XML 解析引擎
   ThemeColors.java             壁纸取色 + 预设主题 + 深色判定 + 运行时着色
   WallpaperSeed.java           API 27+ 壁纸主色读取（隔离加载）
   Palette.java                 纯逻辑 HSL 调色（可 JVM 单测）
@@ -191,11 +218,12 @@ app/src/main/java/com/samo/quizlite/
   EndpointNormalizer.java      纯逻辑：baseurl 归一化
   AnswerCleaner.java           纯逻辑：清理模型输出
 app/src/main/res/values/colors.xml + values-night/colors.xml   M3 风格色彩令牌
-app/src/main/res/layout/activity_knowledge.xml + item_knowledge.xml + dialog_knowledge.xml
+app/src/main/res/layout/activity_knowledge.xml + item_knowledge.xml + dialog_knowledge.xml + dialog_scan.xml
 app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripple、徽标、两套空态插画
 app/src/main/res/drawable-night/ 深色版空态插画
 app/src/main/res/mipmap-anydpi-v26/  自适应启动图标（含 monochrome 层）
-app/src/test/.../QuizLogicTest.java   28 个纯 JVM 单测
+app/src/test/.../QuizLogicTest.java   37 个纯 JVM 单测
+app/src/test/.../StaxXmlEvents.java   JDK StAX 测试适配器（零测试依赖，不进 APK）
 ```
 
 ### 界面设计参考

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +16,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Create / edit / import knowledge bases bound to foreground app packages. */
 public class KnowledgeActivity extends Activity {
@@ -36,6 +39,9 @@ public class KnowledgeActivity extends Activity {
     private KnowledgeStore store;
     private KnowledgeAdapter adapter;
     private TextView stats;
+    private QuizPrefs prefs;
+    private Bitmap activePreview;
+    private AlertDialog progressDialog;
     private volatile boolean alive = true;
 
     @Override
@@ -43,6 +49,7 @@ public class KnowledgeActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_knowledge);
         store = new KnowledgeStore(this);
+        prefs = new QuizPrefs(this);
 
         ListView list = findViewById(R.id.list);
         View empty = findViewById(R.id.empty);
@@ -75,8 +82,20 @@ public class KnowledgeActivity extends Activity {
     protected void onDestroy() {
         alive = false;
         io.shutdownNow();
+        releasePreview();
+        if (progressDialog != null && progressDialog.isShowing()) {
+            try { progressDialog.dismiss(); } catch (Throwable ignored) {}
+            progressDialog = null;
+        }
         if (store != null) store.close();
         super.onDestroy();
+    }
+
+    private void releasePreview() {
+        if (activePreview != null && !activePreview.isRecycled()) {
+            try { activePreview.recycle(); } catch (Throwable ignored) {}
+        }
+        activePreview = null;
     }
 
     private void applyEdgeToEdge() {
@@ -130,15 +149,22 @@ public class KnowledgeActivity extends Activity {
     // ------------------------------------------------------------------ editor
 
     private void openEditor(KnowledgeStore.Entry existing) {
-        openEditor(existing, null, null);
+        openEditor(existing, null, null, null);
+    }
+
+    private void openEditor(KnowledgeStore.Entry existing,
+                            DocumentParser.Result imported, String fileName) {
+        openEditor(existing, imported, fileName, null);
     }
 
     /**
      * @param imported when non-null the dialog is pre-filled from a parsed file and shows
-     *                 an extraction-quality note above the content.
+     *                 an explicit extraction-quality card (metrics, scan preview, OCR demand).
+     * @param scan     platform rendering probe result, only for PDF imports.
      */
     private void openEditor(KnowledgeStore.Entry existing,
-                            DocumentParser.Result imported, String fileName) {
+                            DocumentParser.Result imported, String fileName,
+                            PdfScanProbe.Result scan) {
         View v = LayoutInflater.from(this).inflate(R.layout.dialog_knowledge, null);
         EditText name = v.findViewById(R.id.k_name);
         EditText packages = v.findViewById(R.id.k_packages);
@@ -169,6 +195,44 @@ public class KnowledgeActivity extends Activity {
         } else {
             enabled.setChecked(true);
             delete.setVisibility(View.GONE);
+        }
+
+        View qualityBox = v.findViewById(R.id.k_quality_box);
+        TextView qualityTitle = v.findViewById(R.id.k_quality);
+        TextView qualityDetail = v.findViewById(R.id.k_quality_detail);
+        ImageView preview = v.findViewById(R.id.k_preview);
+        TextView deep = v.findViewById(R.id.k_deep);
+
+        if (imported != null) {
+            qualityBox.setVisibility(View.VISIBLE);
+            boolean scanLike = scan != null
+                    && scan.verdict == PdfScanProbe.Verdict.LIKELY_SCAN;
+            boolean ok = !scanLike && imported.metrics.usable()
+                    && imported.quality == DocumentParser.Quality.GOOD;
+            qualityTitle.setText(scanLike ? "✗ 疑似扫描件（无可用文字层）"
+                    : imported.metrics.verdictLabel());
+            qualityTitle.setTextColor(color(ok ? R.color.success_text : R.color.fail_text));
+
+            StringBuilder detail = new StringBuilder();
+            detail.append(imported.metrics.shortLine());
+            if (scan != null) detail.append('\n').append(scan.message);
+            detail.append('\n').append(imported.metrics.advice());
+            qualityDetail.setText(detail.toString());
+
+            if (scan != null && scan.preview != null) {
+                releasePreview();
+                activePreview = scan.preview;
+                preview.setImageBitmap(activePreview);
+                preview.setVisibility(View.VISIBLE);
+            }
+            if (scan != null && scan.verdict != PdfScanProbe.Verdict.TEXT_OK) {
+                deep.setVisibility(View.VISIBLE);
+                deep.setOnClickListener(btn -> {
+                    Motion.press(btn);
+                    prefs.bumpScanDeepTap();
+                    toast("已记录需求。端侧 OCR 包尚未内置，当前请另存为 txt / docx 后导入");
+                });
+            }
         }
 
         pick.setOnClickListener(btn -> {
@@ -295,24 +359,128 @@ public class KnowledgeActivity extends Activity {
         Uri uri = data.getData();
         if (uri == null) return;
         final String name = displayName(uri);
-        toast("正在解析 " + name + " …");
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        progressDialog = new AlertDialog.Builder(this)
+                .setTitle("正在导入")
+                .setMessage(name + "\n读取文件 → 解析文字 → 检查质量…")
+                .setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> cancelled.set(true))
+                .show();
+
         io.execute(() -> {
+            // SAF: always via ContentResolver.openInputStream, never uri.getPath().
+            // The bytes are a snapshot -- we never keep the URI or take a persistent grant.
             byte[] bytes = readAll(uri);
+            if (cancelled.get() || !alive) { finishImport(); return; }
+
             DocumentParser.Result parsed = DocumentParser.parse(name, bytes);
+            PdfScanProbe.Result scan = null;
+            if (isPdfBytes(bytes)) {
+                int chars = parsed.text == null ? 0 : parsed.text.trim().length();
+                scan = PdfScanProbe.probe(KnowledgeActivity.this, bytes, chars);
+                if (scan.verdict == PdfScanProbe.Verdict.LIKELY_SCAN) {
+                    prefs.bumpScanDetection();
+                    parsed.metrics.markNoTextLayer();
+                }
+            }
+            if (cancelled.get() || !alive) {
+                recycleScanPreview(scan);
+                finishImport();
+                return;
+            }
+
+            final DocumentParser.Result p = parsed;
+            final PdfScanProbe.Result s = scan;
             runOnUiThread(() -> {
-                if (!alive) return;
-                if (!parsed.usable()) {
-                    new AlertDialog.Builder(this)
-                            .setTitle("导入失败")
-                            .setMessage(name + "\n\n" + parsed.note
-                                    + "\n\n支持格式：" + DocumentParser.SUPPORTED)
-                            .setPositiveButton("知道了", null)
-                            .show();
+                if (!alive) { recycleScanPreview(s); return; }
+                dismissProgress();
+                if (s != null && s.verdict == PdfScanProbe.Verdict.LIKELY_SCAN) {
+                    showScanDialog(name, p, s);
                     return;
                 }
-                openEditor(null, parsed, name);
+                if (!p.usable()) {
+                    recycleScanPreview(s);
+                    showImportFailure(name, p, s);
+                    return;
+                }
+                openEditor(null, p, name, s);
             });
         });
+    }
+
+    private static boolean isPdfBytes(byte[] b) {
+        return b != null && b.length >= 5
+                && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F';
+    }
+
+    private static void recycleScanPreview(PdfScanProbe.Result s) {
+        if (s != null && s.preview != null && !s.preview.isRecycled()) {
+            try { s.preview.recycle(); } catch (Throwable ignored) {}
+            s.preview = null;
+        }
+    }
+
+    private void finishImport() { runOnUiThread(this::dismissProgress); }
+
+    private void dismissProgress() {
+        if (progressDialog != null) {
+            try { progressDialog.dismiss(); } catch (Throwable ignored) {}
+            progressDialog = null;
+        }
+    }
+
+    private void showImportFailure(String name, DocumentParser.Result p,
+                                   PdfScanProbe.Result s) {
+        StringBuilder msg = new StringBuilder();
+        msg.append(name).append("\n\n").append(p.note);
+        if (s != null) msg.append("\n\n").append(s.message);
+        msg.append("\n\n").append(p.metrics.shortLine())
+                .append("\n\n支持格式：").append(DocumentParser.SUPPORTED);
+        new AlertDialog.Builder(this)
+                .setTitle("导入失败 · 未写入知识库")
+                .setMessage(msg.toString())
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    /** Explicit scan failure: show the rendered first page + a "deep recognition" button.
+     *  No OCR is performed; the tap only records local demand for a future optional pack. */
+    private void showScanDialog(String name, DocumentParser.Result p,
+                                PdfScanProbe.Result s) {
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_scan, null);
+        TextView title = v.findViewById(R.id.scan_title);
+        TextView detail = v.findViewById(R.id.scan_detail);
+        ImageView preview = v.findViewById(R.id.scan_preview);
+        TextView deep = v.findViewById(R.id.scan_deep);
+
+        title.setText("✗ 疑似扫描件 / 无文字层：" + name);
+        detail.setText(s.message
+                + "\n\n" + p.metrics.shortLine()
+                + "\n" + p.metrics.advice()
+                + "\n\n为了不把乱码塞进知识库，本次没有写入任何内容。");
+
+        if (s.preview != null) {
+            releasePreview();
+            activePreview = s.preview;
+            s.preview = null;
+            preview.setImageBitmap(activePreview);
+        } else {
+            preview.setVisibility(View.GONE);
+        }
+
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setView(v)
+                .setPositiveButton("关闭", null)
+                .create();
+
+        deep.setOnClickListener(btn -> {
+            Motion.press(btn);
+            prefs.bumpScanDeepTap();
+            toast("已记录一次端侧 OCR 需求（本地计数，不联网）");
+            deep.setText("✓ 需求已记录（" + prefs.getScanDeepTaps() + " 次）");
+        });
+        d.show();
     }
 
     private String displayName(Uri uri) {

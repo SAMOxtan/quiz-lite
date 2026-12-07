@@ -237,16 +237,56 @@ public class QuizLogicTest {
         assertTrue(out.contains("答案: 9"));
     }
 
+    private static final String W_NS =
+            " xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    private static final String R_NS =
+            " xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+
+    private static byte[] utf8(String s) {
+        return s.getBytes(Charset.forName("UTF-8"));
+    }
+
     @Test
-    public void docxParagraphsAndEntities() {
-        String xml = "<w:document><w:body>"
+    public void docxParagraphsAndEntities() throws Exception {
+        String xml = "<w:document" + W_NS + "><w:body>"
                 + "<w:p><w:r><w:t>第一章</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>A &amp; B</w:t></w:r></w:p>"
                 + "<w:p><w:r><w:t>公式</w:t></w:r></w:p></w:body></w:document>";
-        String out = DocumentParser.docxToText(xml);
+        String out = OoxmlReader.docxToText(utf8(xml), StaxXmlEvents.FACTORY);
         assertTrue(out.contains("第一章"));
-        assertTrue(out.contains("A & B"));
+        assertTrue(out.contains("A & B"));       // entity decoded by the real parser
+        assertTrue(out.contains("\t"));           // w:tab
         assertTrue(out.contains("公式"));
-        assertTrue(out.contains("\n"));
+        assertTrue(out.contains("\n"));           // paragraph break
+    }
+
+    @Test
+    public void realXmlParserHandlesCdataNumericRefsAndFakeTags() throws Exception {
+        String xml = "<w:document" + W_NS + "><w:body><w:p>"
+                + "<w:t><![CDATA[含 <标签> & 符号]]></w:t>"
+                + "<w:t>空格&#160;与&#xA0;不换行</w:t>"
+                + "</w:p>"
+                + "<!-- 注释里 <w:t>假标签</w:t> 不应被当成正文 -->"
+                + "<w:p><w:t xml:space=\"preserve\">  保留前导空格 </w:t></w:p>"
+                + "</w:body></w:document>";
+        String out = OoxmlReader.docxToText(utf8(xml), StaxXmlEvents.FACTORY);
+        assertTrue(out.contains("含 <标签> & 符号"));          // CDATA preserved verbatim
+        assertTrue(out.contains("空格\u00A0与\u00A0不换行"));  // numeric refs decoded
+        assertFalse(out.contains("假标签"));                    // comment not mis-parsed
+        assertTrue(out.contains("保留前导空格"));
+    }
+
+    @Test
+    public void doctypeIsRejectedForUntrustedOoxml() throws Exception {
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("word/document.xml",
+                "<?xml version=\"1.0\"?>"
+                        + "<!DOCTYPE document [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>"
+                        + "<document><body><p><t>&xxe;</t></p></body></document>");
+        DocumentParser.Result r = DocumentParser.parse("evil.docx", zip(parts),
+                StaxXmlEvents.FACTORY);
+        assertFalse(r.usable());
+        String n = r.note.toLowerCase();
+        assertTrue(n.contains("doctype") || n.contains("解析出错") || n.contains("dtd"));
     }
 
     @Test
@@ -266,32 +306,100 @@ public class QuizLogicTest {
         parts.put("xl/worksheets/sheet1.xml", "<worksheet><sheetData>"
                 + "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>"
                 + "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>2</v></c><c r=\"B2\" t=\"s\"><v>3</v></c></row>"
+                + "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>内联</t></is></c><c r=\"B3\"/></row>"
                 + "</sheetData></worksheet>");
-        DocumentParser.Result r = DocumentParser.parse("题库.xlsx", zip(parts));
-        assertTrue(r.usable());
+        DocumentParser.Result r = DocumentParser.parse("题库.xlsx", zip(parts),
+                StaxXmlEvents.FACTORY);
+        assertTrue("note=" + r.note, r.usable());
         assertEquals(DocumentParser.Quality.GOOD, r.quality);
         assertTrue(r.text.contains("题目: 1+1=?"));
         assertTrue(r.text.contains("答案: 2"));
+        assertTrue(r.text.contains("内联"));            // inlineStr
+    }
+
+    @Test
+    public void xlsxCellTypesAreNotGuessed() {
+        List<String> shared = Arrays.asList("题目", "答案");
+        assertEquals("题目", OoxmlReader.resolve("s", "0", "", shared));
+        assertEquals("TRUE", OoxmlReader.resolve("b", "1", "", shared));
+        assertEquals("FALSE", OoxmlReader.resolve("b", "0", "", shared));
+        assertTrue(OoxmlReader.resolve("e", "#DIV/0!", "", shared).contains("错误"));
+        assertTrue(OoxmlReader.resolve("d", "2026-12-07", "", shared).contains("ISO8601"));
+        assertEquals("42", OoxmlReader.resolve("n", "42", "", shared)); // never a guessed date
+        assertTrue(OoxmlReader.resolve("str", "", "SUM(A1:A2)", shared)
+                .contains("公式未缓存"));
+        assertEquals("结果文本", OoxmlReader.resolve("str", "结果文本", "", shared));
+    }
+
+    @Test
+    public void realSheetNamesComeFromWorkbookAndRels() throws Exception {
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("xl/workbook.xml", "<workbook" + R_NS + "><sheets>"
+                + "<sheet name=\"高数题库\" sheetId=\"1\" r:id=\"rId1\"/>"
+                + "<sheet name=\"英语词汇\" sheetId=\"2\" r:id=\"rId2\"/>"
+                + "</sheets></workbook>");
+        parts.put("xl/_rels/workbook.xml.rels",
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                        + "<Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/>"
+                        + "<Relationship Id=\"rId2\" Target=\"worksheets/sheet2.xml\"/>"
+                        + "</Relationships>");
+        parts.put("xl/worksheets/sheet1.xml", "<worksheet><sheetData>"
+                + "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>题目</t></is></c></row>"
+                + "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>1+1=?</t></is></c></row>"
+                + "</sheetData></worksheet>");
+        parts.put("xl/worksheets/sheet2.xml", "<worksheet><sheetData>"
+                + "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>word</t></is></c></row>"
+                + "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>apple</t></is></c></row>"
+                + "</sheetData></worksheet>");
+        DocumentParser.Result r = DocumentParser.parse("多表.xlsx", zip(parts),
+                StaxXmlEvents.FACTORY);
+        assertTrue("note=" + r.note, r.usable());
+        assertTrue(r.text.contains("【工作表 高数题库】"));
+        assertTrue(r.text.contains("【工作表 英语词汇】"));
+    }
+
+    @Test
+    public void zipWithTooManyEntriesIsRejected() throws Exception {
+        Map<String, String> parts = new LinkedHashMap<>();
+        for (int i = 0; i < 300; i++) parts.put("junk/file" + i + ".xml", "<x/>");
+        parts.put("word/document.xml",
+                "<document><body><p><t>本该被读到</t></p></body></document>");
+        DocumentParser.Result r = DocumentParser.parse("bomb.docx", zip(parts),
+                StaxXmlEvents.FACTORY);
+        assertFalse(r.usable());
+        assertTrue(r.note.contains("zip") || r.note.contains("部件"));
     }
 
     @Test
     public void docxFileDispatch() throws Exception {
         Map<String, String> parts = new LinkedHashMap<>();
-        parts.put("word/document.xml", "<w:document><w:p><w:t>知识点一</w:t></w:p></w:document>");
-        DocumentParser.Result r = DocumentParser.parse("notes.docx", zip(parts));
-        assertTrue(r.usable());
+        parts.put("word/document.xml", "<w:document" + W_NS
+                + "><w:body><w:p><w:t>知识点一</w:t></w:p></w:body></w:document>");
+        DocumentParser.Result r = DocumentParser.parse("notes.docx", zip(parts),
+                StaxXmlEvents.FACTORY);
+        assertTrue("note=" + r.note, r.usable());
         assertTrue(r.text.contains("知识点一"));
     }
 
     @Test
     public void txtAndMarkdownImport() {
         DocumentParser.Result t = DocumentParser.parse("note.txt",
-                "第一行\n第二行".getBytes(Charset.forName("UTF-8")));
+                utf8("第一行\n第二行"));
         assertEquals(DocumentParser.Quality.GOOD, t.quality);
         assertTrue(t.text.contains("第一行"));
         DocumentParser.Result m = DocumentParser.parse("readme.md",
-                "# 标题\n- 条目".getBytes(Charset.forName("UTF-8")));
+                utf8("# 标题\n- 条目"));
         assertTrue(m.text.contains("# 标题"));
+    }
+
+    @Test
+    public void csvKeepsSpacesAndReportsRaggedRows() {
+        String csv = "题目,答案\n  1+1  ,  2  \n3*3\n";
+        String out = DocumentParser.csvToText(csv, ',');
+        assertTrue(out.contains("  2  "));               // RFC 4180: spaces are field content
+        assertEquals(1, DocumentParser.csvRaggedCount(csv, ','));
+        DocumentParser.Result r = DocumentParser.parse("ragged.csv", utf8(csv));
+        assertTrue(r.note.contains("字段数"));
     }
 
     @Test
@@ -301,12 +409,39 @@ public class QuizLogicTest {
         byte[] magic = {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0,
                 (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1};
         b.write(magic, 0, magic.length);
-        byte[] utf16 = "高数公式表".getBytes(Charset.forName("UTF-16LE"));
-        b.write(utf16, 0, utf16.length);
+        byte[] u16 = "高数公式表".getBytes(Charset.forName("UTF-16LE"));
+        b.write(u16, 0, u16.length);
         DocumentParser.Result x = DocumentParser.parse("old.xls", b.toByteArray());
-        assertEquals(DocumentParser.Quality.BEST_EFFORT, x.quality);
+        assertEquals("note=" + x.note, DocumentParser.Quality.BEST_EFFORT, x.quality);
         assertTrue(x.note.contains("另存为"));
         assertTrue(x.text.contains("高数公式表"));
+    }
+
+    @Test
+    public void qualityModelClassifiesText() {
+        assertEquals(ExtractionQuality.Verdict.CLEAN,
+                ExtractionQuality.of("第一章 高数公式 1+1=2").verdict);
+        assertEquals(ExtractionQuality.Verdict.CLEAN,
+                ExtractionQuality.of("短文本").verdict);           // short is valid
+        assertEquals(ExtractionQuality.Verdict.EMPTY,
+                ExtractionQuality.of("   \n  ").verdict);
+        assertEquals(ExtractionQuality.Verdict.GARBLED,
+                ExtractionQuality.of("Hello \uFFFD\uFFFD World").verdict);
+        assertEquals(ExtractionQuality.Verdict.GARBLED,
+                ExtractionQuality.of("锟斤拷锘乱码").verdict);
+        assertTrue(ExtractionQuality.of("正常内容").shortLine().contains("乱码"));
+    }
+
+    @Test
+    public void garbledPdfIsRefusedInsteadOfStored() {
+        // CID/control bytes: the extractor produces text, but it is unusable noise.
+        String pdf = "%PDF-1.4\nstream\n(\u0001\u0002\u0003\u0004\u0005) Tj\nendstream\n%%EOF";
+        DocumentParser.Result r = DocumentParser.parse("bad.pdf",
+                pdf.getBytes(Charset.forName("ISO-8859-1")));
+        assertFalse(r.usable());
+        assertEquals(DocumentParser.Quality.FAILED, r.quality);
+        assertTrue(r.text.isEmpty());
+        assertTrue(r.note.contains("乱码") || r.note.contains("拦截"));
     }
 
     @Test
@@ -325,8 +460,7 @@ public class QuizLogicTest {
         assertEquals(DocumentParser.Quality.FAILED, e.quality);
         assertTrue(!e.note.isEmpty());
         // Unknown extension with plain bytes is sniffed as text.
-        DocumentParser.Result u = DocumentParser.parse("noext",
-                "plain content here".getBytes(Charset.forName("UTF-8")));
+        DocumentParser.Result u = DocumentParser.parse("noext", utf8("plain content here"));
         assertTrue(u.usable());
     }
 

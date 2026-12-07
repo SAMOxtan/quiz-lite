@@ -370,8 +370,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateKnowledgeStatus() {
-        knowledgeStatus.setText("支持导入：" + DocumentParser.SUPPORTED
-                + "\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
+        renderKnowledgeStatus(0, 0);
         network.execute(() -> {
             KnowledgeStore ks = null;
             int total = 0, on = 0;
@@ -384,12 +383,23 @@ public class MainActivity extends Activity {
                 if (ks != null) { try { ks.close(); } catch (Throwable ignored) {} }
             }
             final int t = total, e = on;
-            runOnUiThread(() -> {
-                knowledgeStatus.setText("已建 " + t + " 个 · 启用 " + e + " 个　|　支持导入："
-                        + DocumentParser.SUPPORTED
-                        + "\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
-            });
+            runOnUiThread(() -> renderKnowledgeStatus(t, e));
         });
+    }
+
+    private void renderKnowledgeStatus(int total, int enabled) {
+        int scans = prefs.getScanDetections();
+        int ocrDemands = prefs.getScanDeepTaps();
+        StringBuilder s = new StringBuilder();
+        s.append("已建 ").append(total).append(" 个 · 启用 ").append(enabled)
+                .append(" 个　|　支持导入：").append(DocumentParser.SUPPORTED)
+                .append("\n解析：真 XML 解析器（防 XXE）＋ 乱码拦截；乱码内容不会入库。");
+        if (scans > 0 || ocrDemands > 0) {
+            s.append("\n扫描件探测 ").append(scans).append(" 次 · 深度识别需求 ")
+                    .append(ocrDemands).append(" 次（用于决定是否做端侧 OCR 包）");
+        }
+        s.append("\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
+        knowledgeStatus.setText(s.toString());
     }
 
     private boolean accessibilityEnabled() {
