@@ -11,13 +11,16 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -40,6 +43,14 @@ public class MainActivity extends Activity {
     private TextView result, status, accentText, tabSettings, tabKnowledge, tabHistory;
     private TextView knowledgeStatus;
     private boolean spinnerReady = false;
+
+    // Live answer-card style preview
+    private SeekBar alphaSeek;
+    private TextView alphaPercent, previewLength, previewDismissLabel;
+    private Button previewFloat;
+    private LinearLayout previewHost;
+    private OverlayPreview overlayPreview;
+    private boolean previewLong = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,6 +83,13 @@ public class MainActivity extends Activity {
         tabKnowledge = findViewById(R.id.tab_knowledge);
         tabHistory = findViewById(R.id.tab_history);
 
+        alphaSeek = findViewById(R.id.alpha_seek);
+        alphaPercent = findViewById(R.id.alpha_percent);
+        previewLength = findViewById(R.id.preview_length);
+        previewDismissLabel = findViewById(R.id.preview_dismiss_label);
+        previewFloat = findViewById(R.id.preview_float);
+        previewHost = findViewById(R.id.preview_host);
+
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
         applyEdgeToEdge();
         buildThemeDots();
@@ -100,6 +118,10 @@ public class MainActivity extends Activity {
 
         load();
         spinnerReady = true;
+
+        overlayPreview = new OverlayPreview(this);
+        alphaSeek.setProgress(OverlayStyle.alphaToSeek(prefs.getOverlayAlpha()));
+        setupPreview();
 
         showKey.setOnCheckedChangeListener((button, checked) -> apiKey.setInputType(
                 InputType.TYPE_CLASS_TEXT | (checked
@@ -261,6 +283,16 @@ public class MainActivity extends Activity {
         updateStatus();
         updateKnowledgeStatus();
         selectTab(0);
+        updatePreviewButton();
+        refreshPreview();
+    }
+
+    @Override
+    protected void onPause() {
+        // Never leave a demo window hanging over other apps when the user leaves Settings.
+        if (overlayPreview != null) overlayPreview.hide();
+        updatePreviewButton();
+        super.onPause();
     }
 
     private void load() {
@@ -280,6 +312,104 @@ public class MainActivity extends Activity {
         knowledgeEnabled.setChecked(prefs.isKnowledgeEnabled());
         knowledgeMaxChars.setText(String.valueOf(prefs.getKnowledgeMaxChars()));
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
+    }
+
+    // ---------------------------------------------------------------- answer-card preview
+
+    private void setupPreview() {
+        alphaSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                int a = OverlayStyle.seekToAlpha(progress);
+                // fromUser guard + idempotent check: programmatic setProgress from the
+                // EditText watcher must never bounce back into another setText.
+                if (fromUser && a != formAlpha()) alpha.setText(String.valueOf(a));
+                refreshPreview();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+
+        alpha.addTextChangedListener(simpleWatcher(() -> {
+            int want = OverlayStyle.alphaToSeek(formAlpha());
+            if (alphaSeek.getProgress() != want) alphaSeek.setProgress(want);
+            refreshPreview();
+        }));
+        autoDismiss.addTextChangedListener(simpleWatcher(this::refreshPreview));
+
+        previewLength.setOnClickListener(v -> {
+            Motion.press(v);
+            previewLong = !previewLong;
+            previewLength.setText(previewLong ? "切换短答案" : "切换长答案");
+            refreshPreview();
+            toast(previewLong ? "长答案：卡片向上生长、正文内部滚动"
+                    : "短答案：卡片保持最小高度");
+        });
+
+        previewFloat.setOnClickListener(v -> {
+            Motion.press(v);
+            toggleRealPreview();
+        });
+
+        refreshPreview();
+    }
+
+    private TextWatcher simpleWatcher(Runnable after) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { after.run(); }
+        };
+    }
+
+    private int formAlpha() {
+        return OverlayStyle.clampAlpha(intOf(alpha, OverlayStyle.ALPHA_DEFAULT));
+    }
+
+    private int formDismiss() {
+        return Math.max(0, Math.min(300, intOf(autoDismiss, 20)));
+    }
+
+    /** Rebuild the embedded card from the CURRENT form values (not the saved prefs),
+     *  so the user sees the effect before pressing 保存. */
+    private void refreshPreview() {
+        if (previewHost == null) return;
+        int a = formAlpha();
+        int s = formDismiss();
+        alphaPercent.setText("当前不透明度 " + OverlayStyle.alphaPercent(a)
+                + "%（" + a + "/255）");
+        previewDismissLabel.setText(OverlayStyle.dismissLabel(s)
+                + " · 正式答题时右下角「答」按钮会自动上移到卡片上方。");
+        previewHost.removeAllViews();
+        previewHost.addView(OverlayPreview.buildEmbedded(this, a, s, previewLong));
+        if (overlayPreview != null && overlayPreview.isShowing()) overlayPreview.updateAlpha(a);
+    }
+
+    private void toggleRealPreview() {
+        if (overlayPreview == null) return;
+        if (overlayPreview.isShowing()) {
+            overlayPreview.hide();
+            updatePreviewButton();
+            return;
+        }
+        if (!overlayPreview.canDraw()) {
+            toast("需要「显示在其他应用上层」权限才能看真实悬浮效果");
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) { toast("无法打开悬浮窗设置"); }
+            return;
+        }
+        overlayPreview.show(formAlpha(), formDismiss(), previewLong, this::updatePreviewButton);
+        updatePreviewButton();
+        toast("真实悬浮预览已显示：拖动标题栏可移动，框外仍可操作其它 App");
+    }
+
+    private void updatePreviewButton() {
+        if (previewFloat == null) return;
+        previewFloat.setText(overlayPreview != null && overlayPreview.isShowing()
+                ? "关闭悬浮预览" : "查看真实悬浮效果");
     }
 
     private void save() {
@@ -303,6 +433,7 @@ public class MainActivity extends Activity {
         QuizController.onSettingsChanged(this);
         updateStatus();
         updateKnowledgeStatus();
+        refreshPreview();
         setResultText("已保存。现在可以点右下角「答」按钮或连按 3 下音量键。", true);
         toast("设置已保存");
     }
@@ -426,6 +557,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (overlayPreview != null) overlayPreview.hide();
         network.shutdownNow();
         super.onDestroy();
     }

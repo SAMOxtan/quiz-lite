@@ -256,10 +256,90 @@
                     <TextView style="@style/RowLabel" android:text="不透明度 96–242（越小越透）" />
                     <EditText android:id="@+id/alpha" style="@style/RowInput" />
                 </LinearLayout>
+
+                <SeekBar
+                    android:id="@+id/alpha_seek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="100"
+                    android:minHeight="36dp"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent" />
+
                 <LinearLayout style="@style/Row">
                     <TextView style="@style/RowLabel" android:text="自动收起（秒，0=常驻）" />
                     <EditText android:id="@+id/auto_dismiss" style="@style/RowInput" />
                 </LinearLayout>
+
+                <TextView
+                    style="@style/FieldLabel"
+                    android:layout_marginTop="14dp"
+                    android:text="样式预览（改上面的数值会实时更新）" />
+
+                <FrameLayout
+                    android:id="@+id/preview_stage"
+                    android:layout_width="match_parent"
+                    android:layout_height="220dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_input"
+                    android:padding="10dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top"
+                        android:lineSpacingExtra="3dp"
+                        android:text="① 前台 App 的题目区域\n\n预览卡片固定在底部，答案变长时向上生长，不会盖住上半屏。"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/preview_host"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|center_horizontal"
+                        android:orientation="vertical" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/alpha_percent"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/preview_length"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_btn_ghost_ripple"
+                        android:gravity="center"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="切换长答案"
+                        android:textColor="@color/accent"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/preview_dismiss_label"
+                    style="@style/HintText"
+                    android:layout_marginTop="4dp" />
+
+                <Button
+                    android:id="@+id/preview_float"
+                    style="@style/GhostButton"
+                    android:layout_marginTop="10dp"
+                    android:text="查看真实悬浮效果" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/card_actions" style="@style/Card">

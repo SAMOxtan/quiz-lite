@@ -475,4 +475,60 @@ public class QuizLogicTest {
         zos.close();
         return bos.toByteArray();
     }
+
+    // ------------------------------------------------------------ overlay style preview
+
+    @Test
+    public void alphaClampsToQuizPrefsRange() {
+        assertEquals(OverlayStyle.ALPHA_MIN, OverlayStyle.clampAlpha(0));
+        assertEquals(OverlayStyle.ALPHA_MIN, OverlayStyle.clampAlpha(95));
+        assertEquals(0xD9, OverlayStyle.clampAlpha(0xD9));
+        assertEquals(OverlayStyle.ALPHA_MAX, OverlayStyle.clampAlpha(243));
+        assertEquals(OverlayStyle.ALPHA_MAX, OverlayStyle.clampAlpha(9999));
+        // Keep in sync with QuizPrefs.getOverlayAlpha().
+        assertEquals(0x60, OverlayStyle.ALPHA_MIN);
+        assertEquals(0xF2, OverlayStyle.ALPHA_MAX);
+    }
+
+    @Test
+    public void seekBarRoundTripsWithinRange() {
+        assertEquals(OverlayStyle.ALPHA_MIN, OverlayStyle.seekToAlpha(0));
+        assertEquals(OverlayStyle.ALPHA_MAX, OverlayStyle.seekToAlpha(100));
+        assertEquals(0, OverlayStyle.alphaToSeek(OverlayStyle.ALPHA_MIN));
+        assertEquals(100, OverlayStyle.alphaToSeek(OverlayStyle.ALPHA_MAX));
+        assertEquals(0, OverlayStyle.alphaToSeek(-5));
+        assertEquals(100, OverlayStyle.alphaToSeek(300));
+        for (int p = 0; p <= 100; p++) {
+            int a = OverlayStyle.seekToAlpha(p);
+            assertTrue(a >= OverlayStyle.ALPHA_MIN && a <= OverlayStyle.ALPHA_MAX);
+            // Converting back must never jump more than one seek step.
+            assertTrue(Math.abs(OverlayStyle.alphaToSeek(a) - p) <= 1);
+        }
+    }
+
+    @Test
+    public void alphaPercentIsReadable() {
+        assertEquals(38, OverlayStyle.alphaPercent(0x60));
+        assertEquals(85, OverlayStyle.alphaPercent(0xD9));
+        assertEquals(95, OverlayStyle.alphaPercent(0xF2));
+    }
+
+    @Test
+    public void dismissLabelCoversZeroAndBounds() {
+        assertEquals("常驻不收起", OverlayStyle.dismissLabel(0));
+        assertEquals("20 秒后自动收起", OverlayStyle.dismissLabel(20));
+        assertEquals("300 秒后自动收起", OverlayStyle.dismissLabel(999));
+        assertTrue(OverlayStyle.dismissLabel(-1).contains("常驻"));
+    }
+
+    @Test
+    public void sampleAnswersShowBothCardHeights() {
+        String shortText = OverlayStyle.sampleAnswer(false);
+        String longText = OverlayStyle.sampleAnswer(true);
+        assertTrue(shortText.contains("答案"));
+        assertTrue(longText.contains("答案"));
+        assertTrue(longText.length() > shortText.length() * 3);
+        assertTrue(longText.contains("滚动"));
+        assertTrue(OverlayStyle.CARD_TITLE_PREVIEW.contains("预览"));
+    }
 }
