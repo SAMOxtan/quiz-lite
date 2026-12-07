@@ -76,6 +76,13 @@ public class QuizPrefs {
     public boolean isVolumeUpTrigger() { return sp.getBoolean("volume_up_trigger", false); }
     public void setVolumeUpTrigger(boolean v) { sp.edit().putBoolean("volume_up_trigger", v).commit(); }
 
+    /** Persistent bottom-right "answer now" bubble. On by default: it is the most reliable
+     *  trigger on HarmonyOS / MIUI, where hardware key events are often swallowed. */
+    public boolean isFloatingTriggerEnabled() { return sp.getBoolean("floating_trigger", true); }
+    public void setFloatingTriggerEnabled(boolean v) {
+        sp.edit().putBoolean("floating_trigger", v).commit();
+    }
+
     /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
     public String keyFingerprint() {
         String k = getApiKey().trim();
@@ -109,6 +116,7 @@ public class QuizPrefs {
         public int autoDismissSeconds;
         public boolean volumeTrigger;
         public boolean volumeUpTrigger;
+        public boolean floatingTrigger;
         public String keyFingerprint;
     }
 
@@ -126,6 +134,7 @@ public class QuizPrefs {
         s.autoDismissSeconds = getAutoDismissSeconds();
         s.volumeTrigger = isVolumeTriggerEnabled();
         s.volumeUpTrigger = isVolumeUpTrigger();
+        s.floatingTrigger = isFloatingTriggerEnabled();
         s.keyFingerprint = keyFingerprint();
         return s;
     }

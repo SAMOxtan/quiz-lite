@@ -29,18 +29,31 @@ public final class QuizController {
         if (overlay == null) overlay = new QuizOverlay(app);
         if (prefs == null) prefs = new QuizPrefs(app);
         QuizNotifier.refresh(app, prefs.isEnabled());
+        applyTriggerButton(app);
+    }
+
+    /** Bottom-right bubble lives in the app process, so it survives ROMs that silently
+     *  unbind the accessibility service: tapping it then explains what needs re-enabling. */
+    private static void applyTriggerButton(Context app) {
+        if (overlay == null) overlay = new QuizOverlay(app);
+        if (prefs == null) prefs = new QuizPrefs(app);
+        boolean visible = prefs.isEnabled() && prefs.isFloatingTriggerEnabled();
+        overlay.setTriggerButton(visible, () -> QuizController.trigger(app, "floating_button"));
     }
 
     static void detach(QuizAccessibilityService s) {
         if (service == s) service = null;
     }
 
-    /** Called once the accessibility binding is live; keeps the notification in sync. */
+    /** Called once the accessibility binding is live; keeps notification + bubble in sync. */
     public static void onServiceReady(Context context) {
         Context app = context.getApplicationContext();
         if (prefs == null) prefs = new QuizPrefs(app);
         QuizNotifier.refresh(app, prefs.isEnabled());
-        Log.i(TAG, "accessibility service ready, volumeTrigger=" + prefs.isVolumeTriggerEnabled());
+        applyTriggerButton(app);
+        Log.i(TAG, "accessibility service ready, volumeTrigger="
+                + prefs.isVolumeTriggerEnabled() + ", floatingTrigger="
+                + prefs.isFloatingTriggerEnabled());
     }
 
     public static void trigger(Context context, String source) {
@@ -139,7 +152,7 @@ public final class QuizController {
             @Override public void onClose() { dismiss(); }
             @Override public void onToggle() {
                 prefs.setEnabled(false);
-                QuizNotifier.refresh(app, false);
+                onSettingsChanged(app);
                 dismiss();
             }
             @Override public void onSettings() {
@@ -153,10 +166,11 @@ public final class QuizController {
         };
     }
 
-    /** Called by MainActivity after saving settings. */
+    /** Called by MainActivity / notification toggle after saving or changing settings. */
     public static void onSettingsChanged(Context context) {
         Context app = context.getApplicationContext();
         if (prefs == null) prefs = new QuizPrefs(app);
         QuizNotifier.refresh(app, prefs.isEnabled());
+        applyTriggerButton(app);
     }
 }

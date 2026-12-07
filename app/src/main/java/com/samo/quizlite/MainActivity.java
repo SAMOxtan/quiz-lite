@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
     private QuizPrefs prefs;
     private Spinner preset;
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
-    private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp;
+    private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
     private TextView result, status;
     private boolean spinnerReady = false;
 
@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
         enabled = findViewById(R.id.enabled);
         volumeTrigger = findViewById(R.id.volume_trigger);
         volumeUp = findViewById(R.id.volume_up);
+        floatingTrigger = findViewById(R.id.floating_trigger);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
 
@@ -132,6 +133,7 @@ public class MainActivity extends Activity {
         enabled.setChecked(prefs.isEnabled());
         volumeTrigger.setChecked(prefs.isVolumeTriggerEnabled());
         volumeUp.setChecked(prefs.isVolumeUpTrigger());
+        floatingTrigger.setChecked(prefs.isFloatingTriggerEnabled());
         timeout.setText(String.valueOf(prefs.getTimeoutSeconds()));
         maxChars.setText(String.valueOf(prefs.getMaxChars()));
         alpha.setText(String.valueOf(prefs.getOverlayAlpha()));
@@ -152,6 +154,7 @@ public class MainActivity extends Activity {
         prefs.setEnabled(enabled.isChecked());
         prefs.setVolumeTriggerEnabled(volumeTrigger.isChecked());
         prefs.setVolumeUpTrigger(volumeUp.isChecked());
+        prefs.setFloatingTriggerEnabled(floatingTrigger.isChecked());
         prefs.setTimeoutSeconds(intOf(timeout, 30));
         prefs.setMaxChars(intOf(maxChars, TextAggregator.DEFAULT_MAX_CHARS));
         prefs.setOverlayAlpha(intOf(alpha, 0xD9));

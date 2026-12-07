@@ -21,7 +21,7 @@ public class QuizActionReceiver extends BroadcastReceiver {
             QuizPrefs prefs = new QuizPrefs(app);
             boolean next = !prefs.isEnabled();
             prefs.setEnabled(next);
-            QuizNotifier.refresh(app, next);
+            QuizController.onSettingsChanged(app);
             if (!next) QuizController.dismiss();
         }
     }

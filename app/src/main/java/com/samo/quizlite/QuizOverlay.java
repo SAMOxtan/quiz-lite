@@ -21,11 +21,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * A small translucent card pinned near the top of the screen.
+ * Two independent overlay windows, both small and both NOT_TOUCH_MODAL:
  *
- * It deliberately does NOT cover the whole UI: capped width, capped body height,
- * FLAG_NOT_FOCUSABLE (no keyboard steal) and FLAG_NOT_TOUCH_MODAL (taps outside still
- * reach the app underneath).
+ *  1. A persistent round trigger button in the bottom-right corner (tap = answer now).
+ *  2. The translucent answer card, bottom-centred. While the card is visible the trigger
+ *     button is lifted above it so the two never overlap.
+ *
+ * Neither covers the whole UI; taps outside them still reach the app underneath and
+ * FLAG_NOT_FOCUSABLE means the keyboard is never stolen.
  */
 public class QuizOverlay {
     public interface Actions {
@@ -59,6 +62,13 @@ public class QuizOverlay {
     private int screenH;
     private boolean anchoredBottom = true;
 
+    // Persistent bottom-right trigger ("answer now"), independent of the answer card.
+    private View triggerRoot;
+    private WindowManager.LayoutParams triggerParams;
+    private boolean triggerEnabled = false;
+    private Runnable onTriggerClick;
+    private int triggerDefaultY = -1;
+
     public QuizOverlay(Context context) {
         this.context = context.getApplicationContext();
         this.wm = (WindowManager) this.context.getSystemService(Context.WINDOW_SERVICE);
@@ -86,6 +96,102 @@ public class QuizOverlay {
         main.post(() -> Toast.makeText(context, message, Toast.LENGTH_LONG).show());
     }
 
+    /**
+     * Show/hide the persistent bottom-right trigger button. It stays on screen even when
+     * no answer card is open, so it works on ROMs that swallow hardware volume keys.
+     */
+    public void setTriggerButton(boolean enabled, Runnable onClick) {
+        this.onTriggerClick = onClick;
+        main.post(() -> {
+            triggerEnabled = enabled;
+            if (!enabled) {
+                removeTrigger();
+                return;
+            }
+            if (!canDraw()) {
+                toast("需要「显示在其他应用上层」权限才能显示悬浮按钮");
+                return;
+            }
+            if (triggerRoot == null) buildTriggerWindow();
+            if (root != null) liftTriggerAboveCard();
+            else resetTriggerPosition();
+        });
+    }
+
+    private void buildTriggerWindow() {
+        int size = dp(54);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(Color.argb(0xCC, 0x3D, 0x5A, 0xFE));
+        bg.setStroke(dp(2), Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
+
+        TextView button = new TextView(context);
+        button.setText("答");
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(bg);
+        button.setElevation(dp(6));
+        button.setShadowLayer(3, 0, 2, Color.argb(0x88, 0, 0, 0));
+        button.setOnClickListener(v -> {
+            if (onTriggerClick != null) onTriggerClick.run();
+        });
+        button.setContentDescription("立即答题");
+
+        triggerDefaultY = navigationBarHeight() + dp(12);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                size,
+                size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.x = dp(12);
+        lp.y = triggerDefaultY;
+
+        try {
+            wm.addView(button, lp);
+            triggerRoot = button;
+            triggerParams = lp;
+        } catch (Throwable t) {
+            toast("悬浮按钮添加失败：请检查「显示在其他应用上层」权限");
+        }
+    }
+
+    private void removeTrigger() {
+        if (triggerRoot != null) {
+            try { wm.removeViewImmediate(triggerRoot); } catch (Throwable ignored) {}
+        }
+        triggerRoot = null;
+        triggerParams = null;
+    }
+
+    /** Keep the round button above the answer card instead of overlapping it. */
+    private void liftTriggerAboveCard() {
+        if (triggerRoot == null || root == null || params == null || triggerParams == null) return;
+        root.post(() -> {
+            if (triggerRoot == null || root == null || triggerParams == null
+                    || params == null) return;
+            int height = root.getHeight();
+            if (height <= 0) height = root.getMeasuredHeight();
+            int target = params.y + height + dp(8);
+            if (triggerParams.y != target) {
+                triggerParams.y = target;
+                try { wm.updateViewLayout(triggerRoot, triggerParams); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private void resetTriggerPosition() {
+        if (triggerRoot == null || triggerParams == null) return;
+        if (triggerDefaultY < 0) triggerDefaultY = navigationBarHeight() + dp(12);
+        if (triggerParams.y != triggerDefaultY) {
+            triggerParams.y = triggerDefaultY;
+            try { wm.updateViewLayout(triggerRoot, triggerParams); } catch (Throwable ignored) {}
+        }
+    }
+
     public void show(String text, boolean loading, QuizPrefs.Snapshot prefs, Actions a) {
         this.actions = a;
         this.alpha = prefs.overlayAlpha;
@@ -99,6 +205,7 @@ public class QuizOverlay {
             if (body != null) body.setText(text);
             if (title != null) title.setText(loading ? "轻答 · 答题中…" : "轻答 · 答题模式");
             fitBodyHeight();
+            if (triggerEnabled) liftTriggerAboveCard();
             scheduleAutoDismiss(loading);
         });
     }
@@ -109,6 +216,7 @@ public class QuizOverlay {
             if (body != null) body.setText(text);
             if (title != null) title.setText(loading ? "轻答 · 答题中…" : "轻答 · 答题模式");
             fitBodyHeight();
+            if (triggerEnabled) liftTriggerAboveCard();
             scheduleAutoDismiss(loading);
         });
     }
@@ -116,6 +224,7 @@ public class QuizOverlay {
     public void hide() {
         main.post(() -> {
             cancelAutoDismiss();
+            resetTriggerPosition();
             if (root != null) {
                 try { wm.removeViewImmediate(root); } catch (Throwable ignored) {}
             }
