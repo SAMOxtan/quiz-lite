@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -103,26 +105,31 @@ public final class QuizController {
         } catch (Throwable t) {
             String reason = "读屏失败：" + t.getMessage();
             card.show(reason, false, p, actions(app));
-            record(app, p, "", "", "", false, reason, started);
+            record(app, p, "", "", "", false, reason, "", started);
             return;
         }
         if (screen.text.isEmpty()) {
             String reason = "这块屏幕没读到文字：可能是游戏 / 自绘界面 / 纯图片题，或该 App 屏蔽了无障碍读取。"
                     + "换个页面再试。";
             card.show(reason, false, p, actions(app));
-            record(app, p, screen.packageName, "", "", false, "未读到界面文字", started);
+            record(app, p, screen.packageName, "", "", false, "未读到界面文字", "", started);
             return;
         }
 
-        card.show("已读取 " + screen.nodeCount + " 条界面文字，正在识别题目…", true, p, actions(app));
+        final KnowledgeMatcher.Result kb = resolveKnowledge(app, p, screen.packageName);
+        String loading = "已读取 " + screen.nodeCount + " 条界面文字";
+        if (kb.matched) loading += " · 命中知识库「" + kb.names + "」";
+        else if (p.knowledgeEnabled) loading += " · 未命中知识库";
+        card.show(loading + "，正在识别题目…", true, p, actions(app));
+
         final String userPrompt = TextAggregator.buildUserPrompt(
-                screen.text, screen.packageName, screen.nodeCount, screen.truncated);
+                screen.text, screen.packageName, screen.nodeCount, screen.truncated, kb.block);
         try {
             String raw = QuizClient.ask(p, userPrompt);
             String answer = AnswerCleaner.clean(raw);
             if (answer.isEmpty()) answer = "模型返回为空，请检查模型名称与接口地址。";
             card.update(answer, false);
-            record(app, p, screen.packageName, screen.text, answer, true, "", started);
+            record(app, p, screen.packageName, screen.text, answer, true, "", kb.names, started);
         } catch (Throwable t) {
             String reason = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             StringBuilder diagnosis = new StringBuilder("答题失败：").append(reason);
@@ -143,14 +150,44 @@ public final class QuizController {
             }
             String finalText = diagnosis.toString();
             card.update(finalText, false);
-            record(app, p, screen.packageName, screen.text, "", false, finalText, started);
+            record(app, p, screen.packageName, screen.text, "", false, finalText,
+                    kb.names, started);
         }
     }
 
-    /** Write one local history row. Never stores the API key. */
+    /** Load enabled libraries for the foreground package. Never throws. */
+    private static KnowledgeMatcher.Result resolveKnowledge(Context app,
+                                                              QuizPrefs.Snapshot p,
+                                                              String foregroundPkg) {
+        KnowledgeMatcher.Result empty = new KnowledgeMatcher.Result();
+        if (!p.knowledgeEnabled) return empty;
+        KnowledgeStore store = null;
+        try {
+            store = new KnowledgeStore(app);
+            List<KnowledgeMatcher.Item> items = new ArrayList<>();
+            for (KnowledgeStore.Entry e : store.listEnabled()) {
+                KnowledgeMatcher.Item i = new KnowledgeMatcher.Item();
+                i.name = e.name;
+                i.packages = e.packages;
+                i.content = e.content;
+                i.enabled = e.enabled;
+                items.add(i);
+            }
+            return KnowledgeMatcher.select(items, foregroundPkg, p.knowledgeMaxChars);
+        } catch (Throwable t) {
+            Log.w(TAG, "knowledge resolve failed: " + t);
+            return empty;
+        } finally {
+            if (store != null) {
+                try { store.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** Write one local history row. Never stores the API key or the knowledge base text. */
     private static void record(Context app, QuizPrefs.Snapshot p, String pkg,
                                String question, String answer, boolean ok,
-                               String error, long started) {
+                               String error, String knowledge, long started) {
         HistoryStore store = null;
         try {
             HistoryStore.Entry e = new HistoryStore.Entry();
@@ -162,6 +199,7 @@ public final class QuizController {
             e.error = error == null ? "" : error;
             e.elapsedMs = System.currentTimeMillis() - started;
             e.model = p.model == null ? "" : p.model;
+            e.knowledge = knowledge == null ? "" : knowledge;
             store = new HistoryStore(app);
             store.add(e);
         } catch (Throwable t) {

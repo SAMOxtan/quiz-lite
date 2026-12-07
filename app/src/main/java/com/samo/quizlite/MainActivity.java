@@ -34,8 +34,11 @@ public class MainActivity extends Activity {
     private QuizPrefs prefs;
     private Spinner preset;
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
+    private EditText knowledgeMaxChars;
     private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
-    private TextView result, status, accentText, tabSettings, tabHistory;
+    private CheckBox knowledgeEnabled;
+    private TextView result, status, accentText, tabSettings, tabKnowledge, tabHistory;
+    private TextView knowledgeStatus;
     private boolean spinnerReady = false;
 
     @Override
@@ -53,16 +56,20 @@ public class MainActivity extends Activity {
         maxChars = findViewById(R.id.max_chars);
         alpha = findViewById(R.id.alpha);
         autoDismiss = findViewById(R.id.auto_dismiss);
+        knowledgeMaxChars = findViewById(R.id.knowledge_max_chars);
         fullEndpoint = findViewById(R.id.full_endpoint);
         showKey = findViewById(R.id.show_key);
         enabled = findViewById(R.id.enabled);
         volumeTrigger = findViewById(R.id.volume_trigger);
         volumeUp = findViewById(R.id.volume_up);
         floatingTrigger = findViewById(R.id.floating_trigger);
+        knowledgeEnabled = findViewById(R.id.knowledge_enabled);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
         accentText = findViewById(R.id.accent_text);
+        knowledgeStatus = findViewById(R.id.knowledge_status);
         tabSettings = findViewById(R.id.tab_settings);
+        tabKnowledge = findViewById(R.id.tab_knowledge);
         tabHistory = findViewById(R.id.tab_history);
 
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
@@ -121,6 +128,11 @@ public class MainActivity extends Activity {
                 startActivity(i);
             } catch (Exception e) { toast("无法打开悬浮窗设置"); }
         });
+        findViewById(R.id.open_knowledge).setOnClickListener(v -> {
+            Motion.press(v);
+            try { startActivity(new Intent(this, KnowledgeActivity.class)); }
+            catch (Exception e) { toast("无法打开知识库"); }
+        });
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -146,8 +158,9 @@ public class MainActivity extends Activity {
 
     private void animateCards() {
         ArrayList<View> cards = new ArrayList<>();
-        int[] ids = {R.id.card_status, R.id.card_theme, R.id.card_endpoint,
-                R.id.card_behaviour, R.id.card_overlay, R.id.card_actions};
+        int[] ids = {R.id.card_status, R.id.card_theme, R.id.card_knowledge,
+                R.id.card_endpoint, R.id.card_behaviour, R.id.card_overlay,
+                R.id.card_actions};
         for (int id : ids) {
             View v = findViewById(id);
             if (v != null) cards.add(v);
@@ -157,25 +170,38 @@ public class MainActivity extends Activity {
     }
 
     private void buildTabs() {
-        selectTab(true);
-        tabSettings.setOnClickListener(v -> { Motion.press(v); selectTab(true); });
+        selectTab(0);
+        tabSettings.setOnClickListener(v -> { Motion.press(v); selectTab(0); });
+        tabKnowledge.setOnClickListener(v -> {
+            Motion.press(v);
+            selectTab(1);
+            try { startActivity(new Intent(this, KnowledgeActivity.class)); }
+            catch (Exception e) { toast("无法打开知识库"); }
+        });
         tabHistory.setOnClickListener(v -> {
             Motion.press(v);
-            selectTab(false);
+            selectTab(2);
             try { startActivity(new Intent(this, HistoryActivity.class)); }
             catch (Exception e) { toast("无法打开历史问答"); }
         });
     }
 
-    private void selectTab(boolean settings) {
+    /** Index 0/1/2 = settings / knowledge / history. */
+    private void selectTab(int index) {
         ThemeColors.Brand b = ThemeColors.resolve(this);
-        GradientDrawable selected = new GradientDrawable();
-        selected.setColor(b.accentSoft);
-        selected.setCornerRadius(dp(16));
-        tabSettings.setBackground(settings ? selected : null);
-        tabHistory.setBackground(settings ? null : selected);
-        tabSettings.setTextColor(settings ? b.accent : getColorCompat(R.color.text_secondary));
-        tabHistory.setTextColor(settings ? getColorCompat(R.color.text_secondary) : b.accent);
+        TextView[] tabs = {tabSettings, tabKnowledge, tabHistory};
+        for (int i = 0; i < tabs.length; i++) {
+            if (i == index) {
+                GradientDrawable g = new GradientDrawable();
+                g.setColor(b.accentSoft);
+                g.setCornerRadius(dp(16));
+                tabs[i].setBackground(g);
+                tabs[i].setTextColor(b.accent);
+            } else {
+                tabs[i].setBackground(null);
+                tabs[i].setTextColor(getColorCompat(R.color.text_secondary));
+            }
+        }
     }
 
     /** Five colour dots = a pick-one control with shape contrast, M3 Expressive style. */
@@ -233,7 +259,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         updateStatus();
-        selectTab(true);
+        updateKnowledgeStatus();
+        selectTab(0);
     }
 
     private void load() {
@@ -250,6 +277,8 @@ public class MainActivity extends Activity {
         maxChars.setText(String.valueOf(prefs.getMaxChars()));
         alpha.setText(String.valueOf(prefs.getOverlayAlpha()));
         autoDismiss.setText(String.valueOf(prefs.getAutoDismissSeconds()));
+        knowledgeEnabled.setChecked(prefs.isKnowledgeEnabled());
+        knowledgeMaxChars.setText(String.valueOf(prefs.getKnowledgeMaxChars()));
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
     }
 
@@ -268,8 +297,12 @@ public class MainActivity extends Activity {
         prefs.setMaxChars(intOf(maxChars, TextAggregator.DEFAULT_MAX_CHARS));
         prefs.setOverlayAlpha(intOf(alpha, 0xD9));
         prefs.setAutoDismissSeconds(intOf(autoDismiss, 20));
+        prefs.setKnowledgeEnabled(knowledgeEnabled.isChecked());
+        prefs.setKnowledgeMaxChars(intOf(knowledgeMaxChars,
+                KnowledgeMatcher.DEFAULT_BLOCK_CHARS));
         QuizController.onSettingsChanged(this);
         updateStatus();
+        updateKnowledgeStatus();
         setResultText("已保存。现在可以点右下角「答」按钮或连按 3 下音量键。", true);
         toast("设置已保存");
     }
@@ -331,8 +364,32 @@ public class MainActivity extends Activity {
         b.append(overlay ? "● 悬浮窗权限已开启" : "○ 悬浮窗权限未开启").append('\n');
         b.append("请求端点：").append(safeEndpoint(prefs.snapshot())).append('\n');
         b.append("当前模式：").append(prefs.isEnabled() ? "启用" : "停用")
+                .append("   ·   知识库：").append(prefs.isKnowledgeEnabled() ? "开" : "关")
                 .append("   ·   外观：").append(labelOf(prefs.getThemeMode()));
         status.setText(b.toString());
+    }
+
+    private void updateKnowledgeStatus() {
+        knowledgeStatus.setText("支持导入：" + DocumentParser.SUPPORTED
+                + "\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
+        network.execute(() -> {
+            KnowledgeStore ks = null;
+            int total = 0, on = 0;
+            try {
+                ks = new KnowledgeStore(this);
+                total = ks.count();
+                on = ks.enabledCount();
+            } catch (Throwable ignored) {
+            } finally {
+                if (ks != null) { try { ks.close(); } catch (Throwable ignored) {} }
+            }
+            final int t = total, e = on;
+            runOnUiThread(() -> {
+                knowledgeStatus.setText("已建 " + t + " 个 · 启用 " + e + " 个　|　支持导入："
+                        + DocumentParser.SUPPORTED
+                        + "\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
+            });
+        });
     }
 
     private boolean accessibilityEnabled() {

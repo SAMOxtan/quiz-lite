@@ -7,4 +7,5 @@
     <string name="channel_name">答题模式</string>
     <string name="channel_desc">静默常驻：点一下答题；也可用右下角悬浮按钮或连按 3 下音量键</string>
     <string name="history_title">历史问答</string>
+    <string name="knowledge_title">知识库</string>
 </resources>

@@ -17,7 +17,7 @@ import java.util.List;
  */
 public class HistoryStore extends SQLiteOpenHelper {
     private static final String DB_NAME = "quiz_lite_history.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;   // v2 adds the "knowledge" column
     private static final String TABLE = "history";
 
     public static final int MAX_ROWS = 200;
@@ -25,7 +25,8 @@ public class HistoryStore extends SQLiteOpenHelper {
     public static final int MAX_ANSWER_CHARS = 4000;
 
     private static final String[] COLS = {
-            "_id", "ts", "pkg", "question", "answer", "ok", "elapsed_ms", "model", "error"
+            "_id", "ts", "pkg", "question", "answer", "ok", "elapsed_ms", "model", "error",
+            "knowledge"
     };
 
     public static class Entry {
@@ -38,6 +39,8 @@ public class HistoryStore extends SQLiteOpenHelper {
         public long elapsedMs;
         public String model = "";
         public String error = "";
+        /** Name(s) of the knowledge base(s) injected for this run; empty = none. */
+        public String knowledge = "";
 
         /** First line(s) of the screen text, flattened, for the list preview. */
         public String questionPreview() {
@@ -67,14 +70,17 @@ public class HistoryStore extends SQLiteOpenHelper {
                 + "ok INTEGER NOT NULL DEFAULT 0, "
                 + "elapsed_ms INTEGER NOT NULL DEFAULT 0, "
                 + "model TEXT, "
-                + "error TEXT)");
+                + "error TEXT, "
+                + "knowledge TEXT)");
         db.execSQL("CREATE INDEX idx_history_ts ON " + TABLE + " (ts DESC)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE);
-        onCreate(db);
+        if (oldVersion < 2) {
+            // Additive migration: never destroy existing Q&A history.
+            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN knowledge TEXT");
+        }
     }
 
     public long add(Entry e) {
@@ -88,6 +94,7 @@ public class HistoryStore extends SQLiteOpenHelper {
         v.put("elapsed_ms", e.elapsedMs);
         v.put("model", safe(e.model, 120));
         v.put("error", cap(e.error, 1000));
+        v.put("knowledge", safe(e.knowledge, 200));
         long id = db.insert(TABLE, null, v);
         // Keep only the newest MAX_ROWS rows; screen text can be long, so do not grow forever.
         db.delete(TABLE,
@@ -101,8 +108,9 @@ public class HistoryStore extends SQLiteOpenHelper {
         String[] args = null;
         if (keyword != null && !keyword.trim().isEmpty()) {
             String like = "%" + keyword.trim() + "%";
-            selection = "question LIKE ? OR answer LIKE ? OR pkg LIKE ? OR model LIKE ? OR error LIKE ?";
-            args = new String[]{like, like, like, like, like};
+            selection = "question LIKE ? OR answer LIKE ? OR pkg LIKE ? OR model LIKE ? "
+                    + "OR error LIKE ? OR knowledge LIKE ?";
+            args = new String[]{like, like, like, like, like, like};
         }
         Cursor c = getReadableDatabase().query(
                 TABLE, COLS, selection, args, null, null,
@@ -140,6 +148,7 @@ public class HistoryStore extends SQLiteOpenHelper {
     private static List<Entry> fromCursor(Cursor c) {
         List<Entry> out = new ArrayList<>();
         if (c == null) return out;
+        int kIdx = c.getColumnIndex("knowledge");
         try {
             while (c.moveToNext()) {
                 Entry e = new Entry();
@@ -152,7 +161,27 @@ public class HistoryStore extends SQLiteOpenHelper {
                 e.elapsedMs = c.getLong(6);
                 e.model = c.getString(7) == null ? "" : c.getString(7);
                 e.error = c.getString(8) == null ? "" : c.getString(8);
+                e.knowledge = kIdx >= 0 && c.getString(kIdx) != null
+                        ? c.getString(kIdx) : "";
                 out.add(e);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** Distinct foreground packages seen in history, newest first. Used by the binding picker. */
+    public List<String> distinctPackages() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg, MAX(ts) AS last FROM " + TABLE
+                        + " WHERE pkg IS NOT NULL AND pkg <> '' GROUP BY pkg"
+                        + " ORDER BY last DESC LIMIT 30", null);
+        List<String> out = new ArrayList<>();
+        try {
+            while (c.moveToNext()) {
+                String p = c.getString(0);
+                if (p != null && !p.trim().isEmpty()) out.add(p.trim());
             }
         } finally {
             c.close();

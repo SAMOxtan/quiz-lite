@@ -83,8 +83,25 @@
                     android:gravity="center"
                     android:text="设置"
                     android:textColor="@color/text_primary"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@color/divider" />
+
+                <TextView
+                    android:id="@+id/tab_knowledge"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="知识库"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
                 <View
                     android:layout_width="1dp"
@@ -99,9 +116,9 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:text="历史问答"
+                    android:text="历史"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/card_status" style="@style/Card">
@@ -145,6 +162,40 @@
                     android:text="当前：跟随壁纸"
                     android:textColor="@color/accent"
                     android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/card_knowledge" style="@style/Card">
+                <TextView style="@style/CardTitle" android:text="按 App 加载知识库" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="给不同前台 App 各存一份资料，答题时按包名自动命中并注入给模型。"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="3dp" />
+
+                <CheckBox
+                    android:id="@+id/knowledge_enabled"
+                    style="@style/Check"
+                    android:text="启用知识库注入" />
+
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/RowLabel" android:text="注入上限（字，500–12000）" />
+                    <EditText android:id="@+id/knowledge_max_chars" style="@style/RowInput" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/open_knowledge"
+                    style="@style/GhostButton"
+                    android:layout_marginTop="14dp"
+                    android:text="管理知识库 / 导入文件" />
+
+                <TextView
+                    android:id="@+id/knowledge_status"
+                    style="@style/HintText"
+                    android:layout_marginTop="10dp"
+                    android:text="支持导入：" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/card_endpoint" style="@style/Card">

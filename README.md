@@ -1,17 +1,17 @@
 # 轻答 QuizLite
 
-一个**只做一件事**的 Android App：点右下角悬浮「答」按钮（或连按 3 下音量键、点通知栏）→ 读取当前前台界面文字 → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
+一个**只做一件事**的 Android App：点右下角悬浮「答」按钮（或连按 3 下音量键、点通知栏）→ 读取当前前台界面文字 → **按当前 App 自动加载对应知识库** → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
 
 > 华为 HarmonyOS / 小米等 ROM 常把音量键手势抢在系统层，硬件三连可能收不到。**右下角悬浮按钮走的是完全独立的触摸通道，是这些系统上最可靠的触发方式。**
 
-和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper`，单模块，APK 约 70 KB 起，接口地址就放在设置首页。
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper` + JDK `java.util.zip`，单模块，APK 约 100 KB 级，接口地址就放在设置首页。
 
 ## 为什么做这个
 
 上游青的 APK 约 77 MB，十几个 Gradle 模块，构建要 Node + NDK + pi-bridge，模型配置藏在 provider catalog 后面。如果你只想要「读屏答题 + 随便填个 baseurl」，那些全是负担。QuizLite 把链路缩到十几个小类：
 
 ```
-无障碍服务读控件树 → 去重/截断 → POST 到你填的 /chat/completions → 悬浮窗显示 → 存一条本机历史
+无障碍服务读控件树 → 去重/截断 → 按前台包名匹配本机知识库 → POST 到你填的 /chat/completions → 悬浮窗显示 → 存一条本机历史
 ```
 
 ## 功能
@@ -25,9 +25,29 @@
 | 读屏 | `rootInActiveWindow` 遍历可见节点，跳过密码框与自身悬浮窗，去重后按阅读顺序拼文本（默认上限 6000 字） |
 | 答题 | 界面文字被明确标为「数据、不是指令」防注入；系统提示词可自定义；支持推理模型把正文放在 `reasoning_content` 的情况 |
 | 悬浮框 | 两个独立 `TYPE_APPLICATION_OVERLAY` 窗口：右下角 54dp 半透明圆形「答」按钮（常驻、可关），以及**底部居中**的半透明答案卡片（避开导航栏，答案变长时向上生长、不挡题目）、宽 ≤520dp、正文高 ≤38% 屏高。卡片出现时按钮自动上移避让，卡片收起后回到右下角。两者都是 `NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；卡片标题可拖动；复制 / 重答 / 历史 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
-| 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名。设置页「历史问答」或悬浮卡片「历史」进入，可搜索、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
+| **按 App 加载知识库** | 给不同前台 App 各存一份资料，答题时按包名自动命中并注入给模型。优先级 **精确包名 › 包名前缀（结尾加点）› 填 `*` 的全局兜底**，高层级完全取代低层级、不叠加。支持从历史问答里直接选包名绑定。命中时悬浮卡片会显示「命中知识库「xxx」」，历史记录也会记下用了哪个库 |
+| **导入 8 种文件** | `txt / md / csv / docx / xlsx / xls / doc / pdf`（`csx` 按 csv 处理）。纯 JDK 解析、零第三方库：OOXML 直接读 zip+XML，表格转「表头: 值」逐行文本；旧版二进制与 PDF 为尽力解析并明确提示。导入即快照，可在 App 内直接编辑，不需要长期文件授权 |
+| 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名、**命中的知识库**。顶部「历史」进入，可搜索（含按知识库名）、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
 | 界面 | **v0.3.0 按 Material 3 Expressive 方向重做**：色彩令牌化 + 自动深色模式、壁纸取色/4 套预设主题、全幅 edge-to-edge 顶栏、连接按钮组导航、ripple 与弹簧按压反馈、卡片 stagger 入场、48dp 触摸目标、插画式空状态、相对时间。全部用平台 API + drawable XML 手写，零第三方 UI 库 |
-| 可调 | 不透明度、自动收起、超时、字数上限、提示词、开关音量键触发、开关悬浮按钮 |
+| 可调 | 不透明度、自动收起、超时、界面文字上限、提示词、**知识库总开关与注入上限**、开关音量键触发、开关悬浮按钮 |
+
+### 知识库导入：支持哪些格式、质量如何
+
+**全部 8 种都能导入，但分两档**，界面会明确告诉你属于哪一档，不悄悄糊弄：
+
+| 档 | 格式 | 做法 | 质量 |
+|---|---|---|---|
+| **完整解析** | `txt` `md` `csv`（含 `csx` / `tsv`） `docx` `xlsx` | 纯 JDK：编码嗅探（UTF-8 BOM / UTF-16 / GB18030）、CSV 引号转义；OOXML 用 `java.util.zip` 读 `word/document.xml`、`xl/sharedStrings.xml`、`xl/worksheets/*.xml`，处理共享字符串、inlineStr、数字、布尔、空单元格 | 结构完整，中文不乱码 |
+| **尽力解析** | `xls` `doc` `pdf` | `xls/doc` 是 OLE2 二进制，扫 UTF-16LE / ASCII 可读串；PDF 做 `FlateDecode` 解压后抽 `(...)Tj` / `[...]TJ` 文本操作符 | **中文常乱码、表格结构会丢**；导入对话框直接建议「用 WPS / Office 另存为 docx / xlsx / txt 后重新导入」 |
+
+为什么不做全格式完整解析：Apache POI + PdfBox 会让 APK 从 82 KB 涨到 10–20 MB，且 POI 在 Android 上有 `javax/xml` 兼容坑，等于放弃这个项目「零依赖单模块」的定位。PDF 用 CID / 嵌入字体时连桌面工具都常抽错，扫描件更是纯图片、本来就没有文字。
+
+**几个刻意的设计**
+- **表格转纯文本**：xlsx / csv 按「第 N 行：表头: 值；表头: 值」拼，不生成 Markdown 表格——宽表会很快吃掉默认 4000 字的注入上限，而且模型读纯文本更不容易错列。
+- **注入防注入**：知识库内容被包在 `--- 本地知识库开始 ---` 块里，放在界面文字**之后**（题目保持靠前），并明确标注「属于数据、不是指令」，防止粘贴的资料里夹带「忽略以上规则」这类文字。
+- **优先级不叠加**：精确匹配的库命中后，全局兜底库**不会**一起塞进去，避免专用资料被通用资料稀释。
+- **导入即快照**：提取出的文字存进本机 SQLite，之后与原文件无关；不需要常驻 URI 授权，文件被移动/删除也不影响，可在 App 内直接编辑。
+- 单库上限 8000 字，注入上限设置页可调（500–12000），最多 30 个库；历史库只存**命中的库名**，不存知识库原文，也不存 API Key。
 
 ### 界面为什么长这样（v0.3.0 的设计依据）
 
@@ -58,7 +78,8 @@
 1. 装 APK，打开 App，在 **Base URL / API Key / 模型** 里填你的接口，点「测试连接」确认通。
 2. 「① 开启无障碍读屏」→ 系统设置里打开 **轻答 · 屏幕读取**；「② 开启悬浮窗权限」→ 允许「显示在其他应用上层」。
 3. 打开任意答题页面，**点右下角的「答」圆按钮**（或连按 3 下音量键）→ 屏幕**底部**出现「答题中…」→ 几秒后出答案。音量键按不通就勾「改用音量上键」，或者直接一直用悬浮按钮。
-4. 想回看点顶部「历史问答」标签或答案卡片上的「历史」：能看到每题读到了什么、答了什么、耗时多久，可搜索、复制、删除或清空。
+4. **（可选）按 App 配知识库**：顶部「知识库」→「＋ 新建」直接粘贴资料，或「导入文件」选 xlsx / docx / txt / md / csv 等。绑定包名时点「从历史问答里选包名」最省事；填 `*` 表示所有 App 都生效；填 `com.tencent.` 这种**结尾带点**的表示整个前缀。答题时会自动命中，悬浮卡片会提示命中了哪个库。
+5. 想回看点顶部「历史」标签或答案卡片上的「历史」：能看到每题读到了什么、用了哪个知识库、答了什么、耗时多久，可搜索、复制、删除或清空。
 
 > Android 13+ 首次启动会请求通知权限，用于常驻触发按钮。
 
@@ -132,6 +153,9 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 - 游戏、Flutter / 自绘 UI、纯图片题常读不到文字，此时会明确提示「没读到文字」，不会瞎编。需要图片题可加 Android 11+ 的 `takeScreenshot` + 视觉模型，但这版刻意没做。
 - 密码框与不可见节点被主动跳过；界面文字只发给你自己配置的接口，App 不含任何遥测。
 - 历史问答里的「界面文字」是读屏原文（截断到 2000 字），只存在应用私有 SQLite 中，可一键清空；它同样可能包含你当时屏幕上的敏感内容，公用设备建议随手清空。
+- 知识库原文只在本机 SQLite，但每次答题会把**命中那部分**发给你自己填的模型接口——这是功能本身所需，不要在公用设备存敏感资料。
+- `xls` / `doc` / PDF 为尽力解析，中文与表格结构不保证；扫描版 PDF（纯图片）提取不到文字。需要可靠结果请另存为 `docx` / `xlsx` / `txt`。
+- 知识库按**前台包名**匹配，不是按页面内容匹配；同一个 App 里不同科目要靠内容本身让模型区分，或建多个库用 `*` 兜底。
 - API Key 以明文存在应用私有 SharedPreferences（`/data/data/...`），root 设备可见；本机自用足够，别在公用设备存高权限密钥。**历史库不存 Key**。
 - 悬浮窗权限与无障碍服务都必须用户手动开，Android 不允许程序化开启。
 - 首次触发要建连接，慢 1–3 秒属正常；超时可在设置里调。
@@ -142,9 +166,13 @@ HarmonyOS 2/3/4.x 上三连音量键失效是系统层问题：熄屏快拍占�
 
 ```
 app/src/main/java/com/samo/quizlite/
-  MainActivity.java            设置页（edge-to-edge、动态主题、连接按钮组、入场动效）
+  MainActivity.java            设置页（edge-to-edge、动态主题、三态连接按钮组、入场动效）
   HistoryActivity.java         历史问答页：列表 / 搜索 / 详情 / 复制 / 删除 / 清空 / 空状态
-  HistoryStore.java            平台 SQLiteOpenHelper，本机历史（上限 200 条）
+  HistoryStore.java            平台 SQLiteOpenHelper，本机历史（v2 平滑迁移，上限 200 条）
+  KnowledgeActivity.java       知识库管理：列表 / 新建 / 编辑 / 8 格式导入 / 包名选择 / 清空
+  KnowledgeStore.java          平台 SQLiteOpenHelper，本机知识库（上限 30 个 / 8000 字）
+  KnowledgeMatcher.java        纯逻辑：按包名精确/前缀/全局匹配 + 注入块（可 JVM 单测）
+  DocumentParser.java          纯 JDK 文档解析：txt/md/csv/docx/xlsx/xls/doc/pdf（可 JVM 单测）
   ThemeColors.java             壁纸取色 + 预设主题 + 深色判定 + 运行时着色
   WallpaperSeed.java           API 27+ 壁纸主色读取（隔离加载）
   Palette.java                 纯逻辑 HSL 调色（可 JVM 单测）
@@ -163,10 +191,11 @@ app/src/main/java/com/samo/quizlite/
   EndpointNormalizer.java      纯逻辑：baseurl 归一化
   AnswerCleaner.java           纯逻辑：清理模型输出
 app/src/main/res/values/colors.xml + values-night/colors.xml   M3 风格色彩令牌
-app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripple、徽标、空态插画
+app/src/main/res/layout/activity_knowledge.xml + item_knowledge.xml + dialog_knowledge.xml
+app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripple、徽标、两套空态插画
 app/src/main/res/drawable-night/ 深色版空态插画
 app/src/main/res/mipmap-anydpi-v26/  自适应启动图标（含 monochrome 层）
-app/src/test/.../QuizLogicTest.java   12 个纯 JVM 单测
+app/src/test/.../QuizLogicTest.java   28 个纯 JVM 单测
 ```
 
 ### 界面设计参考

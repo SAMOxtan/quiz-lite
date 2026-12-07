@@ -178,7 +178,9 @@ public class HistoryActivity extends Activity {
         b.append("模型：").append(e.model.isEmpty() ? "未记录" : e.model).append('\n');
         b.append("耗时：").append(String.format(Locale.getDefault(), "%.1f", e.elapsedMs / 1000f))
                 .append(" 秒\n");
-        b.append("结果：").append(e.ok ? "成功" : "失败").append("\n\n");
+        b.append("结果：").append(e.ok ? "成功" : "失败").append('\n');
+        b.append("知识库：").append(e.knowledge.isEmpty() ? "未命中 / 未启用" : e.knowledge)
+                .append("\n\n");
         b.append("── 界面文字 ──\n");
         b.append(e.question.isEmpty() ? "（未读到文字）" : e.question).append("\n\n");
         b.append("── 答案 ──\n");
@@ -234,8 +236,9 @@ public class HistoryActivity extends Activity {
             h.question.setText(e.questionPreview().isEmpty()
                     ? "（这次没有读到界面文字）" : e.questionPreview());
             h.answer.setText(e.answerPreview());
-            h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s",
-                    e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model));
+            String kb = e.knowledge.isEmpty() ? "无知识库" : "库：" + e.knowledge;
+            h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s · %s",
+                    e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model, kb));
 
             // 20-40ms stagger for the first screenful of cards; skipped when reduced motion.
             if (fresh && position < 8 && !Motion.reduced(HistoryActivity.this)) {

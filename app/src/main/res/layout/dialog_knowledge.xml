@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView style="@style/FieldLabel" android:layout_marginTop="0dp" android:text="名称" />
+        <EditText
+            android:id="@+id/k_name"
+            style="@style/FieldEdit"
+            android:hint="例如：高数公式速查"
+            android:inputType="text" />
+
+        <TextView style="@style/FieldLabel" android:text="绑定前台 App 包名（逗号 / 换行分隔）" />
+        <EditText
+            android:id="@+id/k_packages"
+            style="@style/FieldEdit"
+            android:gravity="top"
+            android:hint="com.example.quiz\n* 表示所有 App\ncom.tencent. 表示前缀匹配"
+            android:inputType="textMultiLine"
+            android:lines="3"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/pick_pkg"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:background="@drawable/bg_btn_ghost_ripple"
+            android:text="从历史问答里选包名"
+            android:textColor="@color/accent"
+            android:textSize="13sp" />
+
+        <TextView style="@style/FieldLabel" android:text="知识库内容（纯文本，注入给模型作参考）" />
+        <EditText
+            android:id="@+id/k_content"
+            style="@style/FieldEdit"
+            android:gravity="top"
+            android:hint="粘贴公式、术语表、题库答案、课程笔记…"
+            android:inputType="textMultiLine"
+            android:lines="8"
+            android:minLines="6"
+            android:textSize="13sp" />
+
+        <CheckBox
+            android:id="@+id/k_enabled"
+            style="@style/Check"
+            android:text="启用这个知识库" />
+
+        <TextView
+            android:id="@+id/k_hint"
+            style="@style/HintText"
+            android:layout_marginTop="6dp"
+            android:text="内容会被明确标注为「数据、不是指令」。单个库最多 8000 字，注入时按设置里的上限截断。" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/k_delete"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:background="@drawable/bg_btn_ghost_ripple"
+                android:text="删除"
+                android:textColor="@color/fail_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/k_save"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="10dp"
+                android:gravity="center"
+                android:background="@drawable/bg_btn_primary_ripple"
+                android:text="保存"
+                android:textColor="@color/on_brand"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

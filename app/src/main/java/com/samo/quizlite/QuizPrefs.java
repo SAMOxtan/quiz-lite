@@ -87,6 +87,21 @@ public class QuizPrefs {
     public String getThemeMode() { return sp.getString("theme_mode", ThemeColors.WALLPAPER); }
     public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }
 
+    /** Master switch for injecting the knowledge base matched to the foreground app. */
+    public boolean isKnowledgeEnabled() { return sp.getBoolean("knowledge_enabled", true); }
+    public void setKnowledgeEnabled(boolean v) {
+        sp.edit().putBoolean("knowledge_enabled", v).commit();
+    }
+
+    /** Cap on the injected knowledge block; protects the context window and the bill. */
+    public int getKnowledgeMaxChars() {
+        return clamp(sp.getInt("knowledge_max_chars", KnowledgeMatcher.DEFAULT_BLOCK_CHARS),
+                500, 12000);
+    }
+    public void setKnowledgeMaxChars(int v) {
+        sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
+    }
+
     /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
     public String keyFingerprint() {
         String k = getApiKey().trim();
@@ -121,6 +136,8 @@ public class QuizPrefs {
         public boolean volumeTrigger;
         public boolean volumeUpTrigger;
         public boolean floatingTrigger;
+        public boolean knowledgeEnabled;
+        public int knowledgeMaxChars;
         public String keyFingerprint;
     }
 
@@ -139,6 +156,8 @@ public class QuizPrefs {
         s.volumeTrigger = isVolumeTriggerEnabled();
         s.volumeUpTrigger = isVolumeUpTrigger();
         s.floatingTrigger = isFloatingTriggerEnabled();
+        s.knowledgeEnabled = isKnowledgeEnabled();
+        s.knowledgeMaxChars = getKnowledgeMaxChars();
         s.keyFingerprint = keyFingerprint();
         return s;
     }
