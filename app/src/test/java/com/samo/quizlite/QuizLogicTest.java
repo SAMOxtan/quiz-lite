@@ -621,4 +621,170 @@ public class QuizLogicTest {
                 .equals(TriggerStyle.key(64, "circle", "brand", 0xCC)));
         assertEquals(80, TriggerStyle.alphaPercent(0xCC));
     }
+
+    // ------------------------------------------------------------ multiple LLM profiles
+
+    @Test
+    public void profileCodecRoundTripsChineseAndKeys() {
+        List<LlmProfile> list = new ArrayList<>();
+        LlmProfile a = LlmProfile.defaults("id-1", "工作用 DeepSeek");
+        a.apiKey = "sk-中文-测试|=";
+        a.model = "deepseek-chat";
+        a.fullEndpoint = true;
+        a.timeoutSeconds = 45;
+        list.add(a);
+        LlmProfile b = LlmProfile.defaults("id-2", "本地 Ollama");
+        b.baseUrl = "http://192.168.1.5:11434/v1";
+        b.model = "qwen2.5:7b";
+        list.add(b);
+
+        List<LlmProfile> back = ProfileCodec.decode(ProfileCodec.encode(list));
+        assertEquals(2, back.size());
+        assertEquals("工作用 DeepSeek", back.get(0).name);
+        assertEquals("sk-中文-测试|=", back.get(0).apiKey);
+        assertTrue(back.get(0).fullEndpoint);
+        assertEquals(45, back.get(0).timeoutSeconds);
+        assertEquals("http://192.168.1.5:11434/v1", back.get(1).baseUrl);
+        assertEquals("qwen2.5:7b", back.get(1).model);
+    }
+
+    @Test
+    public void profileCodecPicksActiveAndSurvivesCorruption() {
+        List<LlmProfile> list = new ArrayList<>();
+        list.add(LlmProfile.defaults("a", "A"));
+        list.add(LlmProfile.defaults("b", "B"));
+        assertEquals("b", ProfileCodec.pickActive(list, "b").id);
+        assertEquals("a", ProfileCodec.pickActive(list, "missing").id);
+        assertEquals("a", ProfileCodec.pickActive(list, null).id);
+        assertEquals(1, ProfileCodec.without(list, "a").size());
+        assertEquals(Arrays.asList("A", "B"), ProfileCodec.names(list));
+        assertTrue(ProfileCodec.decode("ZZZ/not-hex").isEmpty());
+        assertTrue(ProfileCodec.decode("i=4E4243\u0001p=ZZ").size() >= 0);
+        LlmProfile norm = new LlmProfile();
+        norm.timeoutSeconds = 9999;
+        norm.baseUrl = null;
+        assertEquals(LlmProfile.TIMEOUT_MAX, norm.normalise().timeoutSeconds);
+        assertEquals(LlmProfile.DEFAULT_BASE_URL, norm.normalise().baseUrl);
+    }
+
+    // ------------------------------------------------------------ screen filter rules
+
+    private static ScreenNode node(String pkg, String id, String cls, String text) {
+        return ScreenNode.of(pkg, id, cls, text, "");
+    }
+
+    @Test
+    public void filterRuleMatchesAllTypesAndScopes() {
+        ScreenNode n = node("com.foo", "com.foo:id/btn_ad", "android.widget.TextView", "首页");
+
+        assertTrue(FilterRule.create(FilterRule.EXACT_TEXT, "", "首页", "").matches(n, "com.foo"));
+        assertFalse(FilterRule.create(FilterRule.EXACT_TEXT, "", "消息", "").matches(n, "com.foo"));
+        assertTrue(FilterRule.create(FilterRule.TEXT_REGEX, "", "^(首页|消息|我的)$", "")
+                .matches(n, "com.foo"));
+        assertTrue(FilterRule.create(FilterRule.VIEW_ID, "", "btn_ad", "")
+                .matches(n, "com.foo"));
+        assertTrue(FilterRule.create(FilterRule.CLASS_NAME, "", "TextView", "")
+                .matches(n, "com.foo"));
+        assertTrue(FilterRule.create(FilterRule.PACKAGE, "", "^com\\.foo$", "")
+                .matches(n, "com.foo"));
+
+        // Scope: a rule for another app must not touch this node.
+        assertFalse(FilterRule.create(FilterRule.EXACT_TEXT, "com.bar", "首页", "")
+                .matches(n, "com.foo"));
+        assertTrue(FilterRule.create(FilterRule.EXACT_TEXT, "com.foo", "首页", "")
+                .matches(n, "com.foo"));
+
+        FilterRule disabled = FilterRule.create(FilterRule.EXACT_TEXT, "", "首页", "");
+        disabled.enabled = false;
+        assertFalse(disabled.matches(n, "com.foo"));
+    }
+
+    @Test
+    public void invalidRegexNeverDropsContent() {
+        FilterRule bad = FilterRule.create(FilterRule.TEXT_REGEX, "", "([", "");
+        assertNotNull(bad.validate());
+        assertFalse(bad.matches(node("p", "", "C", "首页"), "p"));
+        assertNull(FilterRule.create(FilterRule.EXACT_TEXT, "", "首页", "").validate());
+        assertNotNull(FilterRule.create(FilterRule.TEXT_REGEX, "", "", "").validate());
+        assertEquals("\\Qa.b\\E", FilterRule.quote("a.b"));
+    }
+
+    @Test
+    public void filterRuleCodecRoundTrips() {
+        List<FilterRule> list = new ArrayList<>();
+        list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",
+                "^(广告|推广|首页)$", "底部导航"));
+        FilterRule r2 = FilterRule.create(FilterRule.VIEW_ID, "", "com.foo:id/btn_ad", "");
+        r2.enabled = false;
+        list.add(r2);
+        List<FilterRule> back = FilterRule.decode(FilterRule.encode(list));
+        assertEquals(2, back.size());
+        assertEquals(FilterRule.TEXT_REGEX, back.get(0).type);
+        assertEquals("com.foo", back.get(0).scopePkg);
+        assertEquals("^(广告|推广|首页)$", back.get(0).pattern);
+        assertEquals("底部导航", back.get(0).label);
+        assertFalse(back.get(1).enabled);
+    }
+
+    @Test
+    public void screenFilterRemovesNodesAndSkipsPassword() {
+        List<FilterRule> rules = new ArrayList<>();
+        rules.add(FilterRule.create(FilterRule.EXACT_TEXT, "", "首页", ""));
+        ScreenFilter f = new ScreenFilter(rules, "com.foo");
+        List<ScreenNode> nodes = new ArrayList<>();
+        nodes.add(node("com.foo", "id/a", "C", "题目：1+1=?"));
+        nodes.add(node("com.foo", "id/b", "C", "首页"));
+        ScreenNode pw = node("com.foo", "id/c", "C", "密码123");
+        pw.password = true;
+        nodes.add(pw);
+        ScreenNode invisible = node("com.foo", "id/d", "C", "不可见");
+        invisible.visible = false;
+        nodes.add(invisible);
+        assertEquals(Arrays.asList("题目：1+1=?"), f.labels(nodes));
+        assertEquals(1, f.ruleCount());
+    }
+
+    @Test
+    public void repeatedControlProducesSuggestion() {
+        ScreenNode n = node("com.foo", "com.foo:id/tab_home", "C", "首页");
+        Map<String, String> one = ScreenFilter.sessionKeys(Arrays.asList(n, n));
+        assertEquals(1, one.size());
+        String key = n.controlKey();
+        assertTrue(key.startsWith("id:"));
+
+        ScreenFilter.Seen seen = new ScreenFilter.Seen("com.foo", key, "首页", 3, false, 1L);
+        List<ScreenFilter.Advice> a = ScreenFilter.advice(Arrays.asList(seen), new ArrayList<>());
+        assertEquals(1, a.size());
+        assertEquals(FilterRule.VIEW_ID, a.get(0).rule.type);
+        assertEquals("com.foo", a.get(0).rule.scopePkg);
+        assertTrue(a.get(0).reason.contains("3 次"));
+
+        // Too few reads / changed content / long text / ignored -> no suggestion.
+        assertTrue(ScreenFilter.advice(Arrays.asList(
+                new ScreenFilter.Seen("com.foo", key, "首页", 2, false, 1L)),
+                new ArrayList<>()).isEmpty());
+        assertTrue(ScreenFilter.advice(Arrays.asList(
+                new ScreenFilter.Seen("com.foo", key, "首页", 5, true, 1L)),
+                new ArrayList<>()).isEmpty());
+        String longText = "这是一道非常长的题目正文，包含很多条件与选项，"
+                + "绝对不应该因为反复出现就被当作固定控件过滤掉，否则会把题目本身弄丢。";
+        assertTrue(longText.length() > ScreenFilter.SUGGEST_MAX_LABEL);
+        assertTrue(ScreenFilter.advice(Arrays.asList(
+                new ScreenFilter.Seen("com.foo", key, longText, 5, false, 1L)),
+                new ArrayList<>()).isEmpty());
+        assertTrue(ScreenFilter.advice(Arrays.asList(seen),
+                Arrays.asList(ScreenFilter.ignoredKey("com.foo", key))).isEmpty());
+    }
+
+    @Test
+    public void idLessControlSuggestsExactTextRule() {
+        ScreenNode n = node("com.foo", "", "android.widget.TextView", "我的");
+        String key = n.controlKey();
+        assertTrue(key.startsWith("cls:"));
+        ScreenFilter.Seen seen = new ScreenFilter.Seen("com.foo", key, "我的", 4, false, 1L);
+        List<ScreenFilter.Advice> a = ScreenFilter.advice(Arrays.asList(seen), new ArrayList<>());
+        assertEquals(1, a.size());
+        assertEquals(FilterRule.EXACT_TEXT, a.get(0).rule.type);
+        assertEquals("我的", a.get(0).rule.pattern);
+    }
 }

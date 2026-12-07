@@ -10,8 +10,11 @@ import android.content.SharedPreferences;
 public class QuizPrefs {
     private static final String FILE = "quiz_lite_prefs";
 
-    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-    public static final String DEFAULT_MODEL = "deepseek-chat";
+    public static final String DEFAULT_BASE_URL = LlmProfile.DEFAULT_BASE_URL;
+    public static final String DEFAULT_MODEL = LlmProfile.DEFAULT_MODEL;
+
+    private static final String KEY_PROFILES = "llm_profiles";
+    private static final String KEY_ACTIVE_ID = "llm_active_id";
 
     /** name, baseUrl, model -- used by the preset spinner in MainActivity. */
     public static final String[][] PRESETS = {
@@ -37,26 +40,121 @@ public class QuizPrefs {
     public boolean isEnabled() { return sp.getBoolean("enabled", true); }
     public void setEnabled(boolean v) { sp.edit().putBoolean("enabled", v).commit(); }
 
-    public String getBaseUrl() { return sp.getString("base_url", DEFAULT_BASE_URL); }
-    public void setBaseUrl(String v) { sp.edit().putString("base_url", v).commit(); }
+    // ---- multiple LLM profiles --------------------------------------------------
+    //
+    // All the "which model / which endpoint" getters below now resolve against the
+    // ACTIVE profile, so QuizController / QuizClient / 401 diagnostics / history rows
+    // automatically follow the selection without touching any call site.
 
-    public String getApiKey() { return sp.getString("api_key", ""); }
-    public void setApiKey(String v) { sp.edit().putString("api_key", v).commit(); }
-
-    public String getModel() { return sp.getString("model", DEFAULT_MODEL); }
-    public void setModel(String v) { sp.edit().putString("model", v).commit(); }
-
-    public String getSystemPrompt() {
-        return sp.getString("system_prompt", TextAggregator.DEFAULT_SYSTEM_PROMPT);
+    /** One-time migration from the old flat keys into a single "默认配置" profile. */
+    private void migrateIfNeeded() {
+        if (!sp.getString(KEY_PROFILES, "").isEmpty()) return;
+        LlmProfile p = LlmProfile.defaults(LlmProfile.newId(), "默认配置");
+        p.baseUrl = sp.getString("base_url", DEFAULT_BASE_URL);
+        p.apiKey = sp.getString("api_key", "");
+        p.model = sp.getString("model", DEFAULT_MODEL);
+        p.systemPrompt = sp.getString("system_prompt", TextAggregator.DEFAULT_SYSTEM_PROMPT);
+        p.fullEndpoint = sp.getBoolean("full_endpoint", false);
+        p.timeoutSeconds = clamp(sp.getInt("timeout", 30),
+                LlmProfile.TIMEOUT_MIN, LlmProfile.TIMEOUT_MAX);
+        java.util.List<LlmProfile> one = new java.util.ArrayList<>();
+        one.add(p);
+        sp.edit().putString(KEY_PROFILES, ProfileCodec.encode(one))
+                .putString(KEY_ACTIVE_ID, p.id).commit();
     }
-    public void setSystemPrompt(String v) { sp.edit().putString("system_prompt", v).commit(); }
+
+    public java.util.List<LlmProfile> listProfiles() {
+        migrateIfNeeded();
+        java.util.List<LlmProfile> list = ProfileCodec.decode(sp.getString(KEY_PROFILES, ""));
+        if (list.isEmpty()) {
+            LlmProfile p = LlmProfile.defaults(LlmProfile.newId(), "默认配置");
+            list.add(p);
+            sp.edit().putString(KEY_PROFILES, ProfileCodec.encode(list))
+                    .putString(KEY_ACTIVE_ID, p.id).commit();
+        }
+        return list;
+    }
+
+    public String activeProfileId() {
+        migrateIfNeeded();
+        LlmProfile a = ProfileCodec.pickActive(listProfiles(), sp.getString(KEY_ACTIVE_ID, ""));
+        return a == null ? "" : a.id;
+    }
+
+    public LlmProfile activeProfile() {
+        migrateIfNeeded();
+        LlmProfile a = ProfileCodec.pickActive(listProfiles(), sp.getString(KEY_ACTIVE_ID, ""));
+        return a == null ? LlmProfile.defaults(LlmProfile.newId(), "默认配置") : a.copy();
+    }
+
+    public void setActiveProfileId(String id) {
+        java.util.List<LlmProfile> list = listProfiles();
+        int idx = ProfileCodec.indexOfId(list, id);
+        if (idx < 0) return;
+        sp.edit().putString(KEY_ACTIVE_ID, list.get(idx).id).commit();
+    }
+
+    /** Insert or replace by id. Keeps the list bounded to avoid an unbounded prefs string. */
+    public void upsertProfile(LlmProfile p) {
+        if (p == null) return;
+        LlmProfile q = p.copy().normalise();
+        java.util.List<LlmProfile> list = listProfiles();
+        int idx = ProfileCodec.indexOfId(list, q.id);
+        if (idx >= 0) list.set(idx, q);
+        else {
+            if (list.size() >= 30) list.remove(list.size() - 1);
+            list.add(q);
+        }
+        sp.edit().putString(KEY_PROFILES, ProfileCodec.encode(list)).commit();
+    }
+
+    /** Never leaves zero profiles: the last one cannot be deleted. */
+    public boolean deleteProfile(String id) {
+        java.util.List<LlmProfile> list = listProfiles();
+        if (list.size() <= 1) return false;
+        int idx = ProfileCodec.indexOfId(list, id);
+        if (idx < 0) return false;
+        list.remove(idx);
+        sp.edit().putString(KEY_PROFILES, ProfileCodec.encode(list)).commit();
+        if (id.equals(sp.getString(KEY_ACTIVE_ID, ""))) {
+            sp.edit().putString(KEY_ACTIVE_ID, list.get(0).id).commit();
+        }
+        return true;
+    }
+
+    public int profileCount() { return listProfiles().size(); }
+
+    /** Replace all LLM fields of the active profile in one synchronous write. */
+    public void saveActiveLlmFields(LlmProfile src) {
+        LlmProfile a = activeProfile();
+        a.adoptFrom(src.copy().normalise());
+        upsertProfile(a);
+    }
+
+    // Legacy single-config setters are kept as thin delegates: every other screen still
+    // compiles, and anything that writes them updates the active profile, not a stale root key.
+    public String getBaseUrl() { return activeProfile().baseUrl; }
+    public void setBaseUrl(String v) { LlmProfile p = activeProfile(); p.baseUrl = v; upsertProfile(p); }
+
+    public String getApiKey() { return activeProfile().apiKey; }
+    public void setApiKey(String v) { LlmProfile p = activeProfile(); p.apiKey = v; upsertProfile(p); }
+
+    public String getModel() { return activeProfile().model; }
+    public void setModel(String v) { LlmProfile p = activeProfile(); p.model = v; upsertProfile(p); }
+
+    public String getSystemPrompt() { return activeProfile().systemPrompt; }
+    public void setSystemPrompt(String v) { LlmProfile p = activeProfile(); p.systemPrompt = v; upsertProfile(p); }
 
     /** When true the typed address is used verbatim instead of appending /v1/chat/completions. */
-    public boolean isFullEndpoint() { return sp.getBoolean("full_endpoint", false); }
-    public void setFullEndpoint(boolean v) { sp.edit().putBoolean("full_endpoint", v).commit(); }
+    public boolean isFullEndpoint() { return activeProfile().fullEndpoint; }
+    public void setFullEndpoint(boolean v) { LlmProfile p = activeProfile(); p.fullEndpoint = v; upsertProfile(p); }
 
-    public int getTimeoutSeconds() { return clamp(sp.getInt("timeout", 30), 5, 180); }
-    public void setTimeoutSeconds(int v) { sp.edit().putInt("timeout", clamp(v, 5, 180)).commit(); }
+    public int getTimeoutSeconds() { return activeProfile().timeoutSeconds; }
+    public void setTimeoutSeconds(int v) {
+        LlmProfile p = activeProfile();
+        p.timeoutSeconds = clamp(v, LlmProfile.TIMEOUT_MIN, LlmProfile.TIMEOUT_MAX);
+        upsertProfile(p);
+    }
 
     public int getMaxChars() { return clamp(sp.getInt("max_chars", TextAggregator.DEFAULT_MAX_CHARS), 500, 20000); }
     public void setMaxChars(int v) { sp.edit().putInt("max_chars", clamp(v, 500, 20000)).commit(); }

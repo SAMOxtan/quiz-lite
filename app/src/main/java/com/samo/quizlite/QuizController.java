@@ -103,7 +103,8 @@ public final class QuizController {
 
         ScreenReader.ScreenText screen;
         try {
-            screen = ScreenReader.read(s, p.maxChars, app.getPackageName());
+            screen = ScreenReader.read(s, p.maxChars, app.getPackageName(),
+                    FilterRuleStore.load(app));
         } catch (Throwable t) {
             String reason = "读屏失败：" + t.getMessage();
             card.show(reason, false, p, actions(app));
@@ -118,8 +119,20 @@ public final class QuizController {
             return;
         }
 
+        // Best-effort statistics: only controls that SURVIVED filtering are counted,
+        // so an already-filtered chrome label never gets suggested again.
+        try {
+            FilterStatsStore stats = new FilterStatsStore(app);
+            try {
+                stats.record(screen.packageName,
+                        ScreenFilter.sessionKeys(screen.keptNodes),
+                        System.currentTimeMillis());
+            } finally { stats.close(); }
+        } catch (Throwable ignored) {}
+
         final KnowledgeMatcher.Result kb = resolveKnowledge(app, p, screen.packageName);
         String loading = "已读取 " + screen.nodeCount + " 条界面文字";
+        if (screen.filteredCount > 0) loading += " · 已过滤 " + screen.filteredCount + " 条";
         if (kb.matched) loading += " · 命中知识库「" + kb.names + "」";
         else if (p.knowledgeEnabled) loading += " · 未命中知识库";
         card.show(loading + "，正在识别题目…", true, p, actions(app));

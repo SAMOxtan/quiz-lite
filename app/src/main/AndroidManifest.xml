@@ -38,6 +38,12 @@
             android:label="@string/knowledge_title"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".FilterActivity"
+            android:exported="false"
+            android:label="读屏过滤器"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Screen reading + volume-key shortcut. The user enables this by hand under
              System Settings -> Accessibility; Android forbids starting it programmatically. -->
         <service

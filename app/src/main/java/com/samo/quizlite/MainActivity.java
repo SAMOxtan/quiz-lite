@@ -53,6 +53,12 @@ public class MainActivity extends Activity {
     private OverlayPreview overlayPreview;
     private boolean previewLong = false;
 
+    // Multiple LLM profiles
+    private Spinner profileSpinner;
+    private TextView profileNew, profileRename, profileDelete, profileHint;
+    private boolean profileSpinnerReady = false;
+    private String editingProfileId = "";
+
     // Model list fetching
     private TextView fetchModels, modelsHint;
 
@@ -102,6 +108,12 @@ public class MainActivity extends Activity {
         previewFloat = findViewById(R.id.preview_float);
         previewHost = findViewById(R.id.preview_host);
 
+        profileSpinner = findViewById(R.id.profile_spinner);
+        profileNew = findViewById(R.id.profile_new);
+        profileRename = findViewById(R.id.profile_rename);
+        profileDelete = findViewById(R.id.profile_delete);
+        profileHint = findViewById(R.id.profile_hint);
+
         fetchModels = findViewById(R.id.fetch_models);
         modelsHint = findViewById(R.id.models_hint);
         triggerSizeSeek = findViewById(R.id.trigger_size_seek);
@@ -143,6 +155,9 @@ public class MainActivity extends Activity {
 
         load();
         spinnerReady = true;
+
+        editingProfileId = prefs.activeProfileId();
+        setupProfileSpinner();
 
         overlayPreview = new OverlayPreview(this);
         alphaSeek.setProgress(OverlayStyle.alphaToSeek(prefs.getOverlayAlpha()));
@@ -191,6 +206,11 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(this, KnowledgeActivity.class)); }
             catch (Exception e) { toast("无法打开知识库"); }
         });
+        findViewById(R.id.open_filter).setOnClickListener(v -> {
+            Motion.press(v);
+            try { startActivity(new Intent(this, FilterActivity.class)); }
+            catch (Exception e) { toast("无法打开读屏过滤器"); }
+        });
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -217,8 +237,8 @@ public class MainActivity extends Activity {
     private void animateCards() {
         ArrayList<View> cards = new ArrayList<>();
         int[] ids = {R.id.card_status, R.id.card_theme, R.id.card_knowledge,
-                R.id.card_endpoint, R.id.card_behaviour, R.id.card_overlay,
-                R.id.card_actions};
+                R.id.card_filter, R.id.card_endpoint, R.id.card_behaviour,
+                R.id.card_overlay, R.id.card_actions};
         for (int id : ids) {
             View v = findViewById(id);
             if (v != null) cards.add(v);
@@ -318,9 +338,28 @@ public class MainActivity extends Activity {
         super.onResume();
         updateStatus();
         updateKnowledgeStatus();
+        updateFilterStatus();
         selectTab(0);
         updatePreviewButton();
         refreshPreview();
+    }
+
+    private void updateFilterStatus() {
+        TextView t = findViewById(R.id.filter_status);
+        if (t == null) return;
+        int rules = FilterRuleStore.enabledCount(this);
+        int suggestions = 0;
+        FilterStatsStore st = null;
+        try {
+            st = new FilterStatsStore(this);
+            suggestions = ScreenFilter.advice(st.candidates(), st.ignoredKeys()).size();
+        } catch (Throwable ignored) {
+        } finally {
+            if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
+        }
+        t.setText("启用规则 " + rules + " 条　·　待处理建议 " + suggestions
+                + " 条\n统计只在本机：同一控件连续 3 次读屏内容不变才会建议；"
+                + "规则支持文本正则 / 精确文本 / 控件 ID / 类名 / 包名，可按 App 限定作用域。");
     }
 
     @Override
@@ -332,6 +371,10 @@ public class MainActivity extends Activity {
     }
 
     private void load() {
+        // setSelection() fires the preset listener even with animate=false. When switching
+        // LLM profiles that would overwrite the freshly loaded model with the preset's model.
+        boolean wasReady = spinnerReady;
+        spinnerReady = false;
         baseUrl.setText(prefs.getBaseUrl());
         apiKey.setText(prefs.getApiKey());
         model.setText(prefs.getModel());
@@ -348,6 +391,133 @@ public class MainActivity extends Activity {
         knowledgeEnabled.setChecked(prefs.isKnowledgeEnabled());
         knowledgeMaxChars.setText(String.valueOf(prefs.getKnowledgeMaxChars()));
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
+        spinnerReady = wasReady;
+    }
+
+    // ---------------------------------------------------------------- multiple LLM profiles
+
+    private void setupProfileSpinner() {
+        refreshProfileSpinner();
+        profileSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                if (!profileSpinnerReady) return;
+                List<LlmProfile> list = prefs.listProfiles();
+                if (position < 0 || position >= list.size()) return;
+                String target = list.get(position).id;
+                if (target.equals(editingProfileId)) return;
+                // Switching must not silently discard edits made in the form.
+                prefs.upsertProfile(formLlmProfile(editingProfileId));
+                prefs.setActiveProfileId(target);
+                editingProfileId = target;
+                load();
+                refreshProfileSpinner();
+                updateStatus();
+                toast("已切换到「" + list.get(position).displayName() + "」，答题立即使用这套配置");
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+
+        profileNew.setOnClickListener(v -> {
+            Motion.press(v);
+            final EditText input = new EditText(this);
+            input.setHint("例如：工作用 DeepSeek / 本地 Ollama");
+            input.setInputType(InputType.TYPE_CLASS_TEXT);
+            new AlertDialog.Builder(this)
+                    .setTitle("新建 LLM 配置")
+                    .setMessage("会以当前表单的地址 / Key / 模型为起点，之后各套独立保存。")
+                    .setView(input)
+                    .setPositiveButton("创建", (d, w) -> {
+                        String name = input.getText() == null
+                                ? "" : input.getText().toString().trim();
+                        if (name.isEmpty()) name = "配置 " + (prefs.profileCount() + 1);
+                        LlmProfile p = LlmProfile.defaults(LlmProfile.newId(), name);
+                        p.adoptFrom(formLlmProfile(editingProfileId));
+                        prefs.upsertProfile(p);
+                        prefs.setActiveProfileId(p.id);
+                        editingProfileId = p.id;
+                        load();
+                        refreshProfileSpinner();
+                        updateStatus();
+                        toast("已创建并切换到「" + p.displayName() + "」");
+                    })
+                    .setNegativeButton("取消", null).show();
+        });
+
+        profileRename.setOnClickListener(v -> {
+            Motion.press(v);
+            LlmProfile active = prefs.activeProfile();
+            final EditText input = new EditText(this);
+            input.setText(active.name);
+            input.setInputType(InputType.TYPE_CLASS_TEXT);
+            new AlertDialog.Builder(this)
+                    .setTitle("重命名当前配置")
+                    .setView(input)
+                    .setPositiveButton("保存", (d, w) -> {
+                        String name = input.getText() == null
+                                ? "" : input.getText().toString().trim();
+                        if (name.isEmpty()) { toast("名称不能为空"); return; }
+                        active.name = name;
+                        prefs.upsertProfile(active);
+                        refreshProfileSpinner();
+                        updateStatus();
+                    })
+                    .setNegativeButton("取消", null).show();
+        });
+
+        profileDelete.setOnClickListener(v -> {
+            Motion.press(v);
+            if (prefs.profileCount() <= 1) { toast("至少保留一套配置"); return; }
+            LlmProfile active = prefs.activeProfile();
+            new AlertDialog.Builder(this)
+                    .setTitle("删除「" + active.displayName() + "」？")
+                    .setMessage("该套配置里的地址 / Key / 模型会一起删除，无法恢复。")
+                    .setPositiveButton("删除", (d, w) -> {
+                        if (prefs.deleteProfile(active.id)) {
+                            editingProfileId = prefs.activeProfileId();
+                            load();
+                            refreshProfileSpinner();
+                            updateStatus();
+                            toast("已删除，自动切换到剩余配置");
+                        }
+                    })
+                    .setNegativeButton("取消", null).show();
+        });
+    }
+
+    private void refreshProfileSpinner() {
+        profileSpinnerReady = false;
+        List<LlmProfile> list = prefs.listProfiles();
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, ProfileCodec.names(list));
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        profileSpinner.setAdapter(adapter);
+        int idx = ProfileCodec.indexOfId(list, editingProfileId);
+        if (idx < 0) { idx = 0; editingProfileId = list.get(0).id; }
+        profileSpinner.setSelection(idx, false);
+        LlmProfile active = ProfileCodec.pickActive(list, editingProfileId);
+        profileHint.setText("共 " + list.size() + " 套配置，当前「"
+                + (active == null ? "?" : active.displayName())
+                + "」。每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。");
+        profileSpinnerReady = true;
+    }
+
+    /** Build a profile from the CURRENT form without touching global settings. */
+    private LlmProfile formLlmProfile(String id) {
+        LlmProfile p = null;
+        for (LlmProfile q : prefs.listProfiles()) {
+            if (q.id.equals(id)) { p = q.copy(); break; }
+        }
+        if (p == null) p = LlmProfile.defaults(id, "新配置");
+        p.baseUrl = text(baseUrl);
+        p.apiKey = text(apiKey);
+        p.model = text(model);
+        String prompt = text(systemPrompt);
+        p.systemPrompt = prompt.isEmpty() ? TextAggregator.DEFAULT_SYSTEM_PROMPT : prompt;
+        p.fullEndpoint = fullEndpoint.isChecked();
+        p.timeoutSeconds = Math.max(LlmProfile.TIMEOUT_MIN,
+                Math.min(LlmProfile.TIMEOUT_MAX, intOf(timeout, 30)));
+        return p.normalise();
     }
 
     // ---------------------------------------------------------------- model list + trigger style
@@ -603,17 +773,12 @@ public class MainActivity extends Activity {
     }
 
     private void save() {
-        prefs.setBaseUrl(text(baseUrl));
-        prefs.setApiKey(text(apiKey));
-        prefs.setModel(text(model));
-        String prompt = text(systemPrompt);
-        prefs.setSystemPrompt(prompt.isEmpty() ? TextAggregator.DEFAULT_SYSTEM_PROMPT : prompt);
-        prefs.setFullEndpoint(fullEndpoint.isChecked());
+        // One synchronous write for all LLM fields of the active profile.
+        prefs.saveActiveLlmFields(formLlmProfile(prefs.activeProfileId()));
         prefs.setEnabled(enabled.isChecked());
         prefs.setVolumeTriggerEnabled(volumeTrigger.isChecked());
         prefs.setVolumeUpTrigger(volumeUp.isChecked());
         prefs.setFloatingTriggerEnabled(floatingTrigger.isChecked());
-        prefs.setTimeoutSeconds(intOf(timeout, 30));
         prefs.setMaxChars(intOf(maxChars, TextAggregator.DEFAULT_MAX_CHARS));
         prefs.setOverlayAlpha(intOf(alpha, 0xD9));
         prefs.setAutoDismissSeconds(intOf(autoDismiss, 20));
@@ -690,8 +855,11 @@ public class MainActivity extends Activity {
         b.append(a11y ? "● 无障碍读屏已开启" : "○ 无障碍读屏未开启").append('\n');
         b.append(overlay ? "● 悬浮窗权限已开启" : "○ 悬浮窗权限未开启").append('\n');
         b.append("请求端点：").append(safeEndpoint(prefs.snapshot())).append('\n');
+        b.append("当前配置：").append(prefs.activeProfile().displayName())
+                .append("（共 ").append(prefs.profileCount()).append(" 套）").append('\n');
         b.append("当前模式：").append(prefs.isEnabled() ? "启用" : "停用")
                 .append("   ·   知识库：").append(prefs.isKnowledgeEnabled() ? "开" : "关")
+                .append("   ·   过滤规则：").append(FilterRuleStore.enabledCount(this))
                 .append("   ·   外观：").append(labelOf(prefs.getThemeMode()));
         status.setText(b.toString());
     }
