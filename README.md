@@ -54,7 +54,9 @@
 联网调研过 Android 文档解析的最佳实践后，这一版修掉最大的正确性硬伤，并加上「不把垃圾写进知识库」的三道闸。**APK 仍然零第三方依赖，主包只多了几 KB 代码。**
 
 **① 不再用正则解析 XML**
-v0.4.0 的 docx/xlsx 是正则抽标签，处理不了 CDATA、数值字符引用 `&#xA0;`、注释里的假标签、属性值带 `>`。现在改成 Android 官方推荐的 `Xml.newPullParser()`（流式、常量内存、平台自带、零体积）；为了保持纯 JDK 可测，通过 `XmlEvents` 接口注入，JVM 单测用 JDK 自带 StAX。两边都**显式拒绝 DOCTYPE 与外部实体**，这就是不可信文件的 XXE 边界。顺带补齐：共享字符串的富文本 run 拼接、跳过拼音 `rPh`、`inlineStr`、布尔、错误、`t="d"` ISO 日期、**公式缓存值标注为「未重算」**、以及从 `workbook.xml` + rels 读取真实中文表名。数字不再被瞎猜成日期。
+v0.4.0 的 docx/xlsx 是正则抽标签，处理不了 CDATA、数值字符引用 `&#xA0;`、注释里的假标签、属性值带 `>`。现在改成 Android 官方推荐的 `Xml.newPullParser()`（流式、常量内存、平台自带、零体积）；为了保持纯 JDK 可测，通过 `XmlEvents` 接口注入。产品侧与测试替身都**显式拒绝 DOCTYPE 与外部实体**，这就是不可信文件的 XXE 边界。顺带补齐：共享字符串的富文本 run 拼接、跳过拼音 `rPh`、`inlineStr`、布尔、错误、`t="d"` ISO 日期、**公式缓存值标注为「未重算」**、以及从 `workbook.xml` + rels 读取真实中文表名。数字不再被瞎猜成日期。
+
+> 一个真实工程坑：本想让 JVM 单测用 JDK 自带 StAX 做「真解析器」对照，但 Android Gradle Plugin 把 `android.jar` 放在 unit test 的 bootclasspath 上，`javax.xml.stream` 在 CI 上直接编不过。所以单测改用零依赖的事件适配器 `TestXmlEvents`（明确标注为测试替身），只为验证 OOXML 状态机；**产品代码的真解析器始终是 `AndroidXmlEvents`**。没有引入任何测试 jar。
 
 **② ZIP 三道硬闸**
 docx/xlsx 是 zip。现在限制**条目数 ≤256 / 单部件解压 ≤4MB / 总解压 ≤12MB**，并对压缩比作早期预警；限制都用真实膨胀字节计数，不信可伪造的 `ZipEntry.size`。只把白名单部件读进内存、**绝不落盘解压**，所以 Zip Slip 根本不适用。
@@ -223,7 +225,7 @@ app/src/main/res/drawable/      渐变头图、圆角卡片/输入/按钮、ripp
 app/src/main/res/drawable-night/ 深色版空态插画
 app/src/main/res/mipmap-anydpi-v26/  自适应启动图标（含 monochrome 层）
 app/src/test/.../QuizLogicTest.java   37 个纯 JVM 单测
-app/src/test/.../StaxXmlEvents.java   JDK StAX 测试适配器（零测试依赖，不进 APK）
+app/src/test/.../TestXmlEvents.java   零依赖测试替身，验证 OOXML 状态机（不进 APK）
 ```
 
 ### 界面设计参考

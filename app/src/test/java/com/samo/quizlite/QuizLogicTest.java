@@ -251,7 +251,7 @@ public class QuizLogicTest {
         String xml = "<w:document" + W_NS + "><w:body>"
                 + "<w:p><w:r><w:t>第一章</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>A &amp; B</w:t></w:r></w:p>"
                 + "<w:p><w:r><w:t>公式</w:t></w:r></w:p></w:body></w:document>";
-        String out = OoxmlReader.docxToText(utf8(xml), StaxXmlEvents.FACTORY);
+        String out = OoxmlReader.docxToText(utf8(xml), TestXmlEvents.FACTORY);
         assertTrue(out.contains("第一章"));
         assertTrue(out.contains("A & B"));       // entity decoded by the real parser
         assertTrue(out.contains("\t"));           // w:tab
@@ -268,7 +268,7 @@ public class QuizLogicTest {
                 + "<!-- 注释里 <w:t>假标签</w:t> 不应被当成正文 -->"
                 + "<w:p><w:t xml:space=\"preserve\">  保留前导空格 </w:t></w:p>"
                 + "</w:body></w:document>";
-        String out = OoxmlReader.docxToText(utf8(xml), StaxXmlEvents.FACTORY);
+        String out = OoxmlReader.docxToText(utf8(xml), TestXmlEvents.FACTORY);
         assertTrue(out.contains("含 <标签> & 符号"));          // CDATA preserved verbatim
         assertTrue(out.contains("空格\u00A0与\u00A0不换行"));  // numeric refs decoded
         assertFalse(out.contains("假标签"));                    // comment not mis-parsed
@@ -283,7 +283,7 @@ public class QuizLogicTest {
                         + "<!DOCTYPE document [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>"
                         + "<document><body><p><t>&xxe;</t></p></body></document>");
         DocumentParser.Result r = DocumentParser.parse("evil.docx", zip(parts),
-                StaxXmlEvents.FACTORY);
+                TestXmlEvents.FACTORY);
         assertFalse(r.usable());
         String n = r.note.toLowerCase();
         assertTrue(n.contains("doctype") || n.contains("解析出错") || n.contains("dtd"));
@@ -309,7 +309,7 @@ public class QuizLogicTest {
                 + "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>内联</t></is></c><c r=\"B3\"/></row>"
                 + "</sheetData></worksheet>");
         DocumentParser.Result r = DocumentParser.parse("题库.xlsx", zip(parts),
-                StaxXmlEvents.FACTORY);
+                TestXmlEvents.FACTORY);
         assertTrue("note=" + r.note, r.usable());
         assertEquals(DocumentParser.Quality.GOOD, r.quality);
         assertTrue(r.text.contains("题目: 1+1=?"));
@@ -352,7 +352,7 @@ public class QuizLogicTest {
                 + "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>apple</t></is></c></row>"
                 + "</sheetData></worksheet>");
         DocumentParser.Result r = DocumentParser.parse("多表.xlsx", zip(parts),
-                StaxXmlEvents.FACTORY);
+                TestXmlEvents.FACTORY);
         assertTrue("note=" + r.note, r.usable());
         assertTrue(r.text.contains("【工作表 高数题库】"));
         assertTrue(r.text.contains("【工作表 英语词汇】"));
@@ -365,7 +365,7 @@ public class QuizLogicTest {
         parts.put("word/document.xml",
                 "<document><body><p><t>本该被读到</t></p></body></document>");
         DocumentParser.Result r = DocumentParser.parse("bomb.docx", zip(parts),
-                StaxXmlEvents.FACTORY);
+                TestXmlEvents.FACTORY);
         assertFalse(r.usable());
         assertTrue(r.note.contains("zip") || r.note.contains("部件"));
     }
@@ -376,7 +376,7 @@ public class QuizLogicTest {
         parts.put("word/document.xml", "<w:document" + W_NS
                 + "><w:body><w:p><w:t>知识点一</w:t></w:p></w:body></w:document>");
         DocumentParser.Result r = DocumentParser.parse("notes.docx", zip(parts),
-                StaxXmlEvents.FACTORY);
+                TestXmlEvents.FACTORY);
         assertTrue("note=" + r.note, r.usable());
         assertTrue(r.text.contains("知识点一"));
     }
