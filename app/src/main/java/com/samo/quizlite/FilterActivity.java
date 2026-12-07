@@ -2,11 +2,8 @@ package com.samo.quizlite;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
@@ -44,7 +41,9 @@ public class FilterActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16) + ThemeColors.statusBarHeight(this), dp(16), dp(24));
+        int gutter = Ui.dimen(this, R.dimen.space_2);
+        root.setPadding(gutter, gutter + ThemeColors.statusBarHeight(this),
+                gutter, Ui.dimen(this, R.dimen.space_3));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
@@ -187,7 +186,10 @@ public class FilterActivity extends Activity {
     private void showAddDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), dp(4));
+        box.setPadding(Ui.dimen(this, R.dimen.space_3),
+                Ui.dimen(this, R.dimen.space_2),
+                Ui.dimen(this, R.dimen.space_3),
+                Ui.dimen(this, R.dimen.space_1));
 
         box.addView(hint("类型"));
         Spinner type = new Spinner(this);
@@ -247,81 +249,16 @@ public class FilterActivity extends Activity {
 
     // ---------------------------------------------------------------- view helpers
 
-    private TextView title(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(getColorCompat(R.color.text_primary));
-        t.setTextSize(22f);
-        t.setPadding(0, 0, 0, dp(6));
-        return t;
-    }
+    private TextView title(String s) { return Ui.pageTitle(this, s); }
 
-    private TextView section(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(getColorCompat(R.color.accent));
-        t.setTextSize(15f);
-        t.setPadding(0, dp(20), 0, dp(8));
-        return t;
-    }
+    private TextView section(String s) { return Ui.sectionTitle(this, s); }
 
-    private TextView hint(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(getColorCompat(R.color.text_hint));
-        t.setTextSize(11f);
-        t.setLineSpacing(dp(3), 1f);
-        t.setPadding(0, dp(4), 0, dp(4));
-        return t;
-    }
+    private TextView hint(String s) { return Ui.caption(this, s); }
 
-    private View chip(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(getColorCompat(R.color.text_on_variant));
-        t.setTextSize(12f);
-        t.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(getColorCompat(R.color.surface_variant));
-        g.setCornerRadius(dp(12));
-        t.setBackground(g);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(4));
-        t.setLayoutParams(lp);
-        return t;
-    }
+    private View chip(String s) { return Ui.chip(this, s); }
 
     private View actionRow(String[] labels, Runnable[] actions) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(2), 0, dp(6));
-        for (int i = 0; i < labels.length; i++) {
-            TextView b = new TextView(this);
-            b.setText(labels[i]);
-            b.setTextColor(getColorCompat(R.color.accent));
-            b.setTextSize(12f);
-            b.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(Color.argb(0x18, 0x88, 0x88, 0x88));
-            g.setCornerRadius(dp(10));
-            b.setBackground(g);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
-            lp.setMargins(dp(2), 0, dp(2), 0);
-            b.setLayoutParams(lp);
-            final Runnable a = actions[i];
-            b.setOnClickListener(v -> { Motion.press(v); if (a != null) a.run(); });
-            row.addView(b);
-        }
-        return row;
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
-    }
-
-    private int getColorCompat(int res) {
-        return getResources().getColor(res);
+        return Ui.actionRow(this, labels, actions);
     }
 
     private static String text(EditText e) {

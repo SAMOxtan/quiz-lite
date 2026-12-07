@@ -21,6 +21,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -41,7 +42,10 @@ public class MainActivity extends Activity {
     private EditText knowledgeMaxChars;
     private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
     private CheckBox knowledgeEnabled;
-    private TextView result, status, accentText, tabSettings, tabKnowledge, tabHistory;
+    private TextView result, status, accentText;
+    private TextView[] navButtons;
+    private View[] groupViews;
+    private int currentGroup = 0;
     private TextView knowledgeStatus;
     private boolean spinnerReady = false;
 
@@ -97,10 +101,6 @@ public class MainActivity extends Activity {
         status = findViewById(R.id.status);
         accentText = findViewById(R.id.accent_text);
         knowledgeStatus = findViewById(R.id.knowledge_status);
-        tabSettings = findViewById(R.id.tab_settings);
-        tabKnowledge = findViewById(R.id.tab_knowledge);
-        tabHistory = findViewById(R.id.tab_history);
-
         alphaSeek = findViewById(R.id.alpha_seek);
         alphaPercent = findViewById(R.id.alpha_percent);
         previewLength = findViewById(R.id.preview_length);
@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
         applyEdgeToEdge();
         buildThemeDots();
-        buildTabs();
+        setupNav();
         animateCards();
 
         List<String> names = new ArrayList<>();
@@ -223,62 +223,88 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- modernisation
 
-    /** Edge-to-edge: gradients reach the system bars, interactive content stays clear. */
+    /** Edge-to-edge: the tonal header reaches the status bar, the pinned save bar
+     *  clears the navigation bar, and scrollable content ends above the save bar. */
     private void applyEdgeToEdge() {
         ThemeColors.applySystemBarAppearance(getWindow(), ThemeColors.isDark(this));
         View header = findViewById(R.id.header);
         header.setPadding(header.getPaddingLeft(),
                 header.getPaddingTop() + ThemeColors.statusBarHeight(this),
                 header.getPaddingRight(), header.getPaddingBottom());
+        int nav = ThemeColors.navigationBarHeight(this);
         View contentRoot = findViewById(R.id.content_root);
-        contentRoot.setPadding(0, 0, 0, ThemeColors.navigationBarHeight(this));
+        contentRoot.setPadding(0, 0, 0, dp(176) + nav);
+        View saveBar = findViewById(R.id.save_bar);
+        saveBar.setPadding(saveBar.getPaddingLeft(), saveBar.getPaddingTop(),
+                saveBar.getPaddingRight(), saveBar.getPaddingBottom() + nav);
     }
 
     private void animateCards() {
-        ArrayList<View> cards = new ArrayList<>();
-        int[] ids = {R.id.card_status, R.id.card_theme, R.id.card_knowledge,
-                R.id.card_filter, R.id.card_endpoint, R.id.card_behaviour,
-                R.id.card_overlay, R.id.card_actions};
-        for (int id : ids) {
-            View v = findViewById(id);
-            if (v != null) cards.add(v);
+        Motion.popIn(findViewById(R.id.nav_group), 0);
+        if (groupViews != null) Motion.popIn(groupViews[0], 0);
+    }
+
+    /** Four task-oriented groups, one visible at a time. */
+    private void setupNav() {
+        navButtons = new TextView[]{
+                findViewById(R.id.nav_connect), findViewById(R.id.nav_answer),
+                findViewById(R.id.nav_appearance), findViewById(R.id.nav_data)};
+        groupViews = new View[]{
+                findViewById(R.id.group_connect), findViewById(R.id.group_answer),
+                findViewById(R.id.group_appearance), findViewById(R.id.group_data)};
+        for (int i = 0; i < navButtons.length; i++) {
+            final int idx = i;
+            navButtons[i].setOnClickListener(v -> { Motion.press(v); showGroup(idx, true); });
         }
-        Motion.stagger(cards);
-        Motion.popIn(findViewById(R.id.tab_group), 0);
+
+        // "资料" group: plain navigation entries, not disguised tabs.
+        findViewById(R.id.data_knowledge).setOnClickListener(v -> open(KnowledgeActivity.class, "知识库"));
+        findViewById(R.id.data_filter).setOnClickListener(v -> open(FilterActivity.class, "读屏过滤器"));
+        findViewById(R.id.data_history).setOnClickListener(v -> open(HistoryActivity.class, "历史问答"));
+
+        // Long diagnostics are collapsed to 4 lines in the bar; tap for the full text.
+        result.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("详情")
+                .setMessage(result.getText().toString())
+                .setPositiveButton("关闭", null).show());
+
+        showGroup(0, false);
     }
 
-    private void buildTabs() {
-        selectTab(0);
-        tabSettings.setOnClickListener(v -> { Motion.press(v); selectTab(0); });
-        tabKnowledge.setOnClickListener(v -> {
-            Motion.press(v);
-            selectTab(1);
-            try { startActivity(new Intent(this, KnowledgeActivity.class)); }
-            catch (Exception e) { toast("无法打开知识库"); }
-        });
-        tabHistory.setOnClickListener(v -> {
-            Motion.press(v);
-            selectTab(2);
-            try { startActivity(new Intent(this, HistoryActivity.class)); }
-            catch (Exception e) { toast("无法打开历史问答"); }
-        });
+    private void open(Class<?> target, String name) {
+        try { startActivity(new Intent(this, target)); }
+        catch (Exception e) { toast("无法打开" + name); }
     }
 
-    /** Index 0/1/2 = settings / knowledge / history. */
-    private void selectTab(int index) {
+    private void showGroup(int index, boolean animate) {
+        if (groupViews == null || index < 0 || index >= groupViews.length) return;
+        currentGroup = index;
+        for (int i = 0; i < groupViews.length; i++) {
+            groupViews[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+        }
         ThemeColors.Brand b = ThemeColors.resolve(this);
-        TextView[] tabs = {tabSettings, tabKnowledge, tabHistory};
-        for (int i = 0; i < tabs.length; i++) {
+        for (int i = 0; i < navButtons.length; i++) {
             if (i == index) {
                 GradientDrawable g = new GradientDrawable();
                 g.setColor(b.accentSoft);
-                g.setCornerRadius(dp(16));
-                tabs[i].setBackground(g);
-                tabs[i].setTextColor(b.accent);
+                g.setCornerRadius(dp(12));
+                navButtons[i].setBackground(g);
+                navButtons[i].setTextColor(b.accent);
+                navButtons[i].setTypeface(null, android.graphics.Typeface.BOLD);
             } else {
-                tabs[i].setBackground(null);
-                tabs[i].setTextColor(getColorCompat(R.color.text_secondary));
+                navButtons[i].setBackground(null);
+                navButtons[i].setTextColor(getColorCompat(R.color.text_secondary));
+                navButtons[i].setTypeface(null, android.graphics.Typeface.NORMAL);
             }
+        }
+        if (animate) {
+            ScrollView scroll = findViewById(R.id.scroll_root);
+            View nav = findViewById(R.id.nav_group);
+            if (scroll != null && nav != null) {
+                scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, nav.getTop() - dp(16))));
+            }
+            // One unified vertical fade, no overlapping cross-fades.
+            Motion.popIn(groupViews[index], 0);
         }
     }
 
@@ -339,7 +365,7 @@ public class MainActivity extends Activity {
         updateStatus();
         updateKnowledgeStatus();
         updateFilterStatus();
-        selectTab(0);
+        if (navButtons != null) showGroup(currentGroup, false);
         updatePreviewButton();
         refreshPreview();
     }
@@ -553,7 +579,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < TriggerStyle.COLOR_MODES.length; i++) {
             final int index = i;
             TextView dot = new TextView(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+            int dot = getResources().getDimensionPixelSize(R.dimen.touch_target);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dot, dot);
             lp.setMargins(0, 0, dp(10), 0);
             dot.setLayoutParams(lp);
             dot.setGravity(android.view.Gravity.CENTER);

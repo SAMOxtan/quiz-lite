@@ -32,7 +32,7 @@ public final class ThemeColors {
     public static final String[] MODES = {WALLPAPER, INDIGO, TEAL, CORAL, VIOLET};
     public static final String[] LABELS = {"跟随壁纸", "靛蓝", "青绿", "珊瑚", "紫罗兰"};
     public static final int[] DOT_COLORS = {
-            0xFF6A76C9, 0xFF4A5BF9, 0xFF0E9F8A, 0xFFE2604F, 0xFF8B5CF6
+            0xFF5B67A0, 0xFF3B54C4, 0xFF2C8C7A, 0xFFC0584C, 0xFF7361B8
     };
 
     public static class Brand {
@@ -46,10 +46,10 @@ public final class ThemeColors {
     }
 
     public static int presetSeed(String mode) {
-        if (TEAL.equals(mode)) return 0xFF0E9F8A;
-        if (CORAL.equals(mode)) return 0xFFE2604F;
-        if (VIOLET.equals(mode)) return 0xFF8B5CF6;
-        return 0xFF4A5BF9; // INDIGO fallback
+        if (TEAL.equals(mode)) return 0xFF2C8C7A;
+        if (CORAL.equals(mode)) return 0xFFC0584C;
+        if (VIOLET.equals(mode)) return 0xFF7361B8;
+        return 0xFF3B54C4; // INDIGO fallback
     }
 
     private static int wallpaperSeed(Context c) {
@@ -78,9 +78,18 @@ public final class ThemeColors {
         return (int) (v * c.getResources().getDisplayMetrics().density);
     }
 
-    private static GradientDrawable ramp(Brand b, float radiusDp, Context c) {
+    /** Two close tones, not a loud three-stop ramp. */
+    private static GradientDrawable headerRamp(Brand b, float radiusDp, Context c) {
         GradientDrawable g = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR, new int[]{b.start, b.center, b.end});
+                GradientDrawable.Orientation.TL_BR, new int[]{b.start, b.end});
+        g.setCornerRadius(dp(c, (int) radiusDp));
+        return g;
+    }
+
+    /** One solid accent block for the single primary action on screen. */
+    private static GradientDrawable solid(int color, float radiusDp, Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
         g.setCornerRadius(dp(c, (int) radiusDp));
         return g;
     }
@@ -89,10 +98,10 @@ public final class ThemeColors {
     public static void apply(Activity a, float headerRadiusDp) {
         Brand b = resolve(a);
         View header = a.findViewById(R.id.header);
-        if (header != null) header.setBackground(ramp(b, headerRadiusDp, a));
+        if (header != null) header.setBackground(headerRamp(b, headerRadiusDp, a));
 
         View save = a.findViewById(R.id.save);
-        if (save != null) save.setBackground(ramp(b, 14, a));
+        if (save != null) save.setBackground(solid(b.center, 14, a));
 
         View sub = a.findViewById(R.id.header_sub);
         if (sub instanceof TextView) ((TextView) sub).setTextColor(b.headerSub);

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One invisible grid. Every spacing / radius / type size in the app comes from here.
+  Only four spacing steps (8pt multiples) and one radius per component family are
+  allowed: consistency is what makes a UI read as "clean", not decoration.
+-->
+<resources>
+    <dimen name="space_1">8dp</dimen>
+    <dimen name="space_2">16dp</dimen>
+    <dimen name="space_3">24dp</dimen>
+    <dimen name="space_4">32dp</dimen>
+
+    <dimen name="radius_card">20dp</dimen>
+    <dimen name="radius_field">14dp</dimen>
+    <dimen name="radius_button">14dp</dimen>
+    <dimen name="radius_chip">12dp</dimen>
+    <dimen name="radius_segment">14dp</dimen>
+
+    <!-- WCAG / Android core quality: every interactive target is at least 48dp. -->
+    <dimen name="touch_target">48dp</dimen>
+    <dimen name="save_bar_height">76dp</dimen>
+
+    <!-- Three-level type scale: display / title / body, plus label and caption. -->
+    <dimen name="text_display">24sp</dimen>
+    <dimen name="text_title">16sp</dimen>
+    <dimen name="text_body">14sp</dimen>
+    <dimen name="text_label">13sp</dimen>
+    <dimen name="text_caption">12sp</dimen>
+</resources>

@@ -1,545 +1,501 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/scroll_root"
+<!--
+  Information architecture (v0.8.0):
+  one screen, four task-oriented groups, only one visible at a time.
+  A long wall of cards is replaced by a connected-button-group nav + single-column
+  content. The save/result bar is pinned to the bottom so the primary action is
+  always reachable without covering the last field (content_root has bottom padding).
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
-    android:clipToPadding="false">
+    android:background="@color/bg">
 
-    <LinearLayout
-        android:id="@+id/content_root"
+    <ScrollView
+        android:id="@+id/scroll_root"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:layout_height="match_parent"
+        android:clipToPadding="false">
 
-        <!-- Full-bleed tonal top app bar. paddingTop is extended to the status bar in code
-             so the gradient draws behind the system icons (edge-to-edge). -->
         <LinearLayout
-            android:id="@+id/header"
+            android:id="@+id/content_root"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:background="@drawable/bg_header_flat"
-            android:paddingStart="22dp"
-            android:paddingEnd="22dp"
-            android:paddingTop="24dp"
-            android:paddingBottom="22dp"
-            android:elevation="2dp">
+            android:paddingBottom="176dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="轻答 QuizLite"
-                android:textColor="@color/on_brand"
-                android:textSize="30sp"
-                android:textStyle="bold"
-                android:letterSpacing="-0.01" />
-
-            <TextView
-                android:id="@+id/header_sub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="读当前屏幕 · 交给你的模型 · 底部悬浮给答案"
-                android:textColor="@color/header_sub"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/brand_caption"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="v0.3.0   ·   零依赖 · 单模块 · Material 3 风格"
-                android:textColor="@color/header_sub"
-                android:textSize="11sp"
-                android:letterSpacing="0.02" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/body"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="8dp">
-
-            <!-- Connected button group: M3 Expressive replaces segmented buttons with these. -->
+            <!-- Tonal top app bar. paddingTop is extended to the status bar in code. -->
             <LinearLayout
-                android:id="@+id/tab_group"
+                android:id="@+id/header"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="14dp"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_card"
-                android:padding="2dp"
-                android:elevation="1dp">
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/bg_header_flat"
+                android:paddingStart="@dimen/space_3"
+                android:paddingEnd="@dimen/space_3"
+                android:paddingTop="@dimen/space_3"
+                android:paddingBottom="@dimen/space_3">
 
                 <TextView
-                    android:id="@+id/tab_settings"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="设置"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="轻答"
+                    android:textColor="@color/on_brand"
+                    android:textSize="@dimen/text_display"
                     android:textStyle="bold" />
 
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginBottom="8dp"
-                    android:background="@color/divider" />
+                <TextView
+                    android:id="@+id/header_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_1"
+                    android:text="读当前屏幕 · 交给你的模型 · 底部悬浮给答案"
+                    android:textColor="@color/header_sub"
+                    android:textSize="@dimen/text_label"
+                    android:lineSpacingMultiplier="1.5" />
 
                 <TextView
-                    android:id="@+id/tab_knowledge"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="知识库"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginBottom="8dp"
-                    android:background="@color/divider" />
-
-                <TextView
-                    android:id="@+id/tab_history"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="历史"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:id="@+id/brand_caption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_1"
+                    android:text="配置只保存在本机 · 零第三方依赖"
+                    android:textColor="@color/header_sub"
+                    android:textSize="@dimen/text_caption" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/card_status" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="运行状态" />
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip"
-                    android:padding="14dp">
-                    <TextView
-                        android:id="@+id/status"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/text_on_variant"
-                        android:textSize="12sp"
-                        android:lineSpacingExtra="4dp" />
-                </LinearLayout>
-            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/space_2"
+                android:paddingEnd="@dimen/space_2"
+                android:paddingBottom="@dimen/space_3">
 
-            <LinearLayout android:id="@+id/card_theme" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="个性化外观" />
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="从壁纸取主色（Android 8.1+），或挑一个固定主题。深浅色跟随系统。"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="3dp" />
+                <!-- Connected button group: one shared surface, no divider lines. -->
                 <LinearLayout
-                    android:id="@+id/theme_dots"
+                    android:id="@+id/nav_group"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_height="@dimen/touch_target"
+                    android:layout_marginTop="@dimen/space_2"
                     android:orientation="horizontal"
-                    android:gravity="center_vertical" />
-                <TextView
-                    android:id="@+id/accent_text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="当前：跟随壁纸"
-                    android:textColor="@color/accent"
-                    android:textSize="12sp" />
-            </LinearLayout>
+                    android:background="@drawable/bg_segment"
+                    android:padding="4dp">
 
-            <LinearLayout android:id="@+id/card_knowledge" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="按 App 加载知识库" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="给不同前台 App 各存一份资料，答题时按包名自动命中并注入给模型。"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="3dp" />
-
-                <CheckBox
-                    android:id="@+id/knowledge_enabled"
-                    style="@style/Check"
-                    android:text="启用知识库注入" />
-
-                <LinearLayout style="@style/Row">
-                    <TextView style="@style/RowLabel" android:text="注入上限（字，500–12000）" />
-                    <EditText android:id="@+id/knowledge_max_chars" style="@style/RowInput" />
+                    <TextView android:id="@+id/nav_connect" style="@style/NavButton"
+                        android:text="连接" />
+                    <TextView android:id="@+id/nav_answer" style="@style/NavButton"
+                        android:text="答题" />
+                    <TextView android:id="@+id/nav_appearance" style="@style/NavButton"
+                        android:text="外观" />
+                    <TextView android:id="@+id/nav_data" style="@style/NavButton"
+                        android:text="资料" />
                 </LinearLayout>
 
-                <Button
-                    android:id="@+id/open_knowledge"
-                    style="@style/GhostButton"
-                    android:layout_marginTop="14dp"
-                    android:text="管理知识库 / 导入文件" />
-
-                <TextView
-                    android:id="@+id/knowledge_status"
-                    style="@style/HintText"
-                    android:layout_marginTop="10dp"
-                    android:text="支持导入：" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/card_filter" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="读屏过滤器" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="过滤固定控件、底部导航、广告文案等噪声；同一控件连续多次读屏内容不变时会自动给出过滤建议。"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="3dp" />
-
-                <Button
-                    android:id="@+id/open_filter"
-                    style="@style/GhostButton"
-                    android:layout_marginTop="14dp"
-                    android:text="管理过滤规则 / 查看建议" />
-
-                <TextView
-                    android:id="@+id/filter_status"
-                    style="@style/HintText"
-                    android:layout_marginTop="10dp" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/card_endpoint" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="模型接口（OpenAI 兼容）" />
-
-                <TextView style="@style/FieldLabel" android:text="当前 LLM 配置（切换后立即生效）" />
-                <Spinner
-                    android:id="@+id/profile_spinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_spinner"
-                    android:popupBackground="@drawable/bg_card"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="40dp" />
-
+                <!-- ============================ 1. 连接 ============================ -->
                 <LinearLayout
+                    android:id="@+id/group_connect"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
-                    <TextView android:id="@+id/profile_new" style="@style/ProfileButton"
-                        android:text="＋ 新建" />
-                    <TextView android:id="@+id/profile_rename" style="@style/ProfileButton"
-                        android:text="重命名" />
-                    <TextView android:id="@+id/profile_delete" style="@style/ProfileButton"
-                        android:text="删除" />
-                </LinearLayout>
+                    <LinearLayout android:id="@+id/card_status" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="状态" />
+                        <TextView
+                            android:id="@+id/status"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_chip"
+                            android:padding="@dimen/space_2"
+                            android:textColor="@color/text_on_variant"
+                            android:textSize="@dimen/text_caption"
+                            android:lineSpacingMultiplier="1.6" />
+                    </LinearLayout>
 
-                <TextView
-                    android:id="@+id/profile_hint"
-                    style="@style/HintText"
-                    android:layout_marginTop="6dp"
-                    android:text="每套配置保存自己的地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库等为全局共享。答题与「测试连接」都以这里选中的配置为准。" />
+                    <LinearLayout android:id="@+id/card_endpoint" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="模型接口" />
+                        <TextView style="@style/SectionNote"
+                            android:text="一套配置保存地址、密钥、模型与提示词。切换后立即用于答题和测试。" />
 
-                <TextView style="@style/FieldLabel" android:text="常用预设" />
-                <Spinner
-                    android:id="@+id/preset"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_spinner"
-                    android:popupBackground="@drawable/bg_card"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="40dp" />
+                        <TextView style="@style/FieldLabel" android:text="当前配置" />
+                        <Spinner
+                            android:id="@+id/profile_spinner"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:background="@drawable/bg_spinner"
+                            android:popupBackground="@drawable/bg_card"
+                            android:paddingStart="@dimen/space_2"
+                            android:paddingEnd="40dp" />
 
-                <TextView style="@style/FieldLabel" android:text="Base URL（任意网关 / 局域网地址）" />
-                <EditText android:id="@+id/base_url" style="@style/FieldEdit"
-                    android:hint="https://api.deepseek.com/v1" android:inputType="textUri" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:orientation="horizontal">
+                            <TextView android:id="@+id/profile_new" style="@style/ProfileButton"
+                                android:text="＋ 新建" />
+                            <TextView android:id="@+id/profile_rename" style="@style/ProfileButton"
+                                android:text="重命名" />
+                            <TextView android:id="@+id/profile_delete" style="@style/ProfileButton"
+                                android:text="删除" />
+                        </LinearLayout>
 
-                <CheckBox android:id="@+id/full_endpoint" style="@style/Check"
-                    android:text="地址已是完整端点，不再自动拼接 /v1/chat/completions" />
+                        <TextView
+                            android:id="@+id/profile_hint"
+                            style="@style/HintText"
+                            android:layout_marginTop="@dimen/space_1" />
 
-                <TextView style="@style/FieldLabel" android:text="API Key（本地服务可留空）" />
-                <EditText android:id="@+id/api_key" style="@style/FieldEdit"
-                    android:hint="sk-..." android:inputType="textPassword" />
+                        <TextView style="@style/FieldLabel" android:text="常用预设" />
+                        <Spinner
+                            android:id="@+id/preset"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:background="@drawable/bg_spinner"
+                            android:popupBackground="@drawable/bg_card"
+                            android:paddingStart="@dimen/space_2"
+                            android:paddingEnd="40dp" />
 
-                <CheckBox android:id="@+id/show_key" style="@style/Check" android:text="显示 API Key" />
+                        <TextView style="@style/FieldLabel" android:text="接口地址" />
+                        <EditText android:id="@+id/base_url" style="@style/FieldEdit"
+                            android:hint="https://api.deepseek.com/v1" android:inputType="textUri" />
 
-                <TextView style="@style/FieldLabel" android:text="模型名称" />
-                <EditText android:id="@+id/model" style="@style/FieldEdit"
-                    android:hint="deepseek-chat" android:inputType="text" />
+                        <CheckBox android:id="@+id/full_endpoint" style="@style/Check"
+                            android:text="已是完整端点，不再自动拼接路径" />
 
-                <TextView
-                    android:id="@+id/fetch_models"
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_btn_ghost_ripple"
-                    android:gravity="center"
-                    android:text="从接口获取模型列表"
-                    android:textColor="@color/accent"
-                    android:textSize="13sp" />
+                        <TextView style="@style/FieldLabel" android:text="API Key（本地服务可留空）" />
+                        <EditText android:id="@+id/api_key" style="@style/FieldEdit"
+                            android:hint="sk-..." android:inputType="textPassword" />
+                        <CheckBox android:id="@+id/show_key" style="@style/Check"
+                            android:text="显示 API Key" />
 
-                <TextView
-                    android:id="@+id/models_hint"
-                    style="@style/HintText"
-                    android:layout_marginTop="6dp"
-                    android:text="读取的是表单里当前的地址 / Key，无需先保存；走 GET /models，选中的模型会填入上面。网关不支持该接口时仍可手动输入。" />
+                        <TextView style="@style/FieldLabel" android:text="模型" />
+                        <EditText android:id="@+id/model" style="@style/FieldEdit"
+                            android:hint="deepseek-chat" android:inputType="text" />
+                        <TextView
+                            android:id="@+id/fetch_models"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:background="@drawable/bg_btn_tonal_ripple"
+                            android:gravity="center"
+                            android:text="从接口获取模型列表"
+                            android:textColor="@color/accent"
+                            android:textSize="@dimen/text_label" />
+                        <TextView
+                            android:id="@+id/models_hint"
+                            style="@style/HintText"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="读取表单当前的地址和 Key，无需先保存；网关不支持时可手动填写。" />
 
-                <TextView style="@style/FieldLabel" android:text="答题提示词（留空用默认）" />
-                <EditText android:id="@+id/system_prompt" style="@style/FieldEdit"
-                    android:gravity="top" android:hint="留空使用内置答题提示词"
-                    android:inputType="textMultiLine" android:lines="4" android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/card_behaviour" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="触发与行为" />
-                <CheckBox android:id="@+id/enabled" style="@style/Check" android:text="启用答题模式" />
-                <CheckBox android:id="@+id/volume_trigger" style="@style/Check" android:text="连按 3 下音量键触发" />
-                <CheckBox android:id="@+id/volume_up" style="@style/Check" android:text="改用音量上键（国产 ROM 吞下键时勾选）" />
-                <CheckBox android:id="@+id/floating_trigger" style="@style/Check" android:text="显示右下角悬浮「答」按钮（鸿蒙/MIUI 最可靠）" />
-                <LinearLayout style="@style/Row">
-                    <TextView style="@style/RowLabel" android:text="超时（秒）" />
-                    <EditText android:id="@+id/timeout" style="@style/RowInput" />
-                </LinearLayout>
-                <LinearLayout style="@style/Row">
-                    <TextView style="@style/RowLabel" android:text="界面文字上限（字）" />
-                    <EditText android:id="@+id/max_chars" style="@style/RowInput" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/card_overlay" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="悬浮答案框" />
-                <LinearLayout style="@style/Row">
-                    <TextView style="@style/RowLabel" android:text="不透明度 96–242（越小越透）" />
-                    <EditText android:id="@+id/alpha" style="@style/RowInput" />
-                </LinearLayout>
-
-                <SeekBar
-                    android:id="@+id/alpha_seek"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:max="100"
-                    android:minHeight="36dp"
-                    android:progressTint="@color/accent"
-                    android:thumbTint="@color/accent" />
-
-                <LinearLayout style="@style/Row">
-                    <TextView style="@style/RowLabel" android:text="自动收起（秒，0=常驻）" />
-                    <EditText android:id="@+id/auto_dismiss" style="@style/RowInput" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/FieldLabel"
-                    android:layout_marginTop="16dp"
-                    android:text="右下角「答」按钮 · 大小与样式" />
-
-                <TextView
-                    android:id="@+id/trigger_size_label"
-                    style="@style/HintText"
-                    android:text="尺寸：56dp" />
-
-                <SeekBar
-                    android:id="@+id/trigger_size_seek"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:minHeight="36dp"
-                    android:progressTint="@color/accent"
-                    android:thumbTint="@color/accent" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/trigger_shape"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_btn_ghost_ripple"
-                        android:gravity="center"
-                        android:text="形状：圆形"
-                        android:textColor="@color/accent"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/trigger_color_label"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_weight="1"
-                        android:layout_marginStart="10dp"
-                        android:gravity="center_vertical"
-                        android:text="颜色：跟随主题"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/trigger_colors"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal" />
-
-                <TextView
-                    android:id="@+id/trigger_alpha_label"
-                    style="@style/HintText"
-                    android:layout_marginTop="8dp"
-                    android:text="按钮不透明度：80%（204/255）" />
-
-                <SeekBar
-                    android:id="@+id/trigger_alpha_seek"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:minHeight="36dp"
-                    android:progressTint="@color/accent"
-                    android:thumbTint="@color/accent" />
-
-                <TextView
-                    android:id="@+id/card_text_label"
-                    style="@style/HintText"
-                    android:layout_marginTop="8dp"
-                    android:text="卡片内按钮字号：12sp" />
-
-                <SeekBar
-                    android:id="@+id/card_text_seek"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:minHeight="36dp"
-                    android:progressTint="@color/accent"
-                    android:thumbTint="@color/accent" />
-
-                <FrameLayout
-                    android:id="@+id/trigger_preview_host"
-                    android:layout_width="match_parent"
-                    android:layout_height="100dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_input" />
-
-                <TextView
-                    style="@style/FieldLabel"
-                    android:layout_marginTop="14dp"
-                    android:text="样式预览（改上面的数值会实时更新）" />
-
-                <FrameLayout
-                    android:id="@+id/preview_stage"
-                    android:layout_width="match_parent"
-                    android:layout_height="220dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_input"
-                    android:padding="10dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="top"
-                        android:lineSpacingExtra="3dp"
-                        android:text="① 前台 App 的题目区域\n\n预览卡片固定在底部，答案变长时向上生长，不会盖住上半屏。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        <TextView style="@style/FieldLabel" android:text="答题提示词（留空用默认）" />
+                        <EditText android:id="@+id/system_prompt" style="@style/FieldEdit"
+                            android:gravity="top" android:hint="留空使用内置答题提示词"
+                            android:inputType="textMultiLine" android:lines="3" />
+                    </LinearLayout>
 
                     <LinearLayout
-                        android:id="@+id/preview_host"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="bottom|center_horizontal"
-                        android:orientation="vertical" />
-                </FrameLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/alpha_percent"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_weight="1"
-                        android:gravity="center_vertical"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/preview_length"
-                        android:layout_width="wrap_content"
-                        android:layout_height="44dp"
-                        android:background="@drawable/bg_btn_ghost_ripple"
-                        android:gravity="center"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:text="切换长答案"
-                        android:textColor="@color/accent"
-                        android:textSize="13sp" />
+                        android:layout_marginTop="@dimen/space_2"
+                        android:orientation="horizontal">
+                        <Button android:id="@+id/open_a11y" style="@style/GhostButton"
+                            android:layout_width="0dp" android:layout_weight="1"
+                            android:text="无障碍读屏" />
+                        <Button android:id="@+id/open_overlay" style="@style/GhostButton"
+                            android:layout_width="0dp" android:layout_weight="1"
+                            android:layout_marginStart="@dimen/space_1"
+                            android:text="悬浮窗权限" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/preview_dismiss_label"
-                    style="@style/HintText"
-                    android:layout_marginTop="4dp" />
-
-                <Button
-                    android:id="@+id/preview_float"
-                    style="@style/GhostButton"
-                    android:layout_marginTop="10dp"
-                    android:text="查看真实悬浮效果" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/card_actions" style="@style/Card">
-                <TextView style="@style/CardTitle" android:text="操作" />
-                <Button android:id="@+id/save" style="@style/PrimaryButton" android:text="保存设置" />
-                <Button android:id="@+id/test" style="@style/GhostButton"
-                    android:layout_marginTop="10dp" android:text="测试连接" />
-                <TextView
-                    android:id="@+id/result"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_chip"
-                    android:padding="12dp"
-                    android:textColor="@color/text_on_variant"
-                    android:textSize="13sp"
-                    android:lineSpacingExtra="3dp" />
+                <!-- ============================ 2. 答题 ============================ -->
                 <LinearLayout
+                    android:id="@+id/group_answer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-                    <Button android:id="@+id/open_a11y" style="@style/GhostButton"
-                        android:layout_width="0dp" android:layout_weight="1"
-                        android:textSize="12sp" android:text="① 无障碍读屏" />
-                    <Button android:id="@+id/open_overlay" style="@style/GhostButton"
-                        android:layout_width="0dp" android:layout_weight="1"
-                        android:layout_marginStart="10dp"
-                        android:textSize="12sp" android:text="② 悬浮窗权限" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout android:id="@+id/card_behaviour" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="触发与读取" />
+                        <TextView style="@style/SectionNote"
+                            android:text="鸿蒙 / MIUI 建议用悬浮按钮，硬件音量键可能被系统优先消费。" />
+                        <CheckBox android:id="@+id/enabled" style="@style/Check"
+                            android:text="启用答题模式" />
+                        <CheckBox android:id="@+id/volume_trigger" style="@style/Check"
+                            android:text="连按 3 下音量键触发" />
+                        <CheckBox android:id="@+id/volume_up" style="@style/Check"
+                            android:text="改用音量上键" />
+                        <CheckBox android:id="@+id/floating_trigger" style="@style/Check"
+                            android:text="显示右下角悬浮「答」按钮" />
+                        <LinearLayout style="@style/Row">
+                            <TextView style="@style/RowLabel" android:text="请求超时（秒）" />
+                            <EditText android:id="@+id/timeout" style="@style/RowInput" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/Row">
+                            <TextView style="@style/RowLabel" android:text="界面文字上限（字）" />
+                            <EditText android:id="@+id/max_chars" style="@style/RowInput" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/card_knowledge" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="知识库" />
+                        <TextView style="@style/SectionNote"
+                            android:text="按前台 App 自动命中一份资料，注入给模型。" />
+                        <CheckBox android:id="@+id/knowledge_enabled" style="@style/Check"
+                            android:text="启用知识库注入" />
+                        <LinearLayout style="@style/Row">
+                            <TextView style="@style/RowLabel" android:text="注入上限（字）" />
+                            <EditText android:id="@+id/knowledge_max_chars" style="@style/RowInput" />
+                        </LinearLayout>
+                        <Button android:id="@+id/open_knowledge" style="@style/TonalButton"
+                            android:layout_marginTop="@dimen/space_2"
+                            android:text="管理知识库 / 导入文件" />
+                        <TextView android:id="@+id/knowledge_status" style="@style/HintText"
+                            android:layout_marginTop="@dimen/space_1" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/card_filter" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="读屏过滤" />
+                        <TextView style="@style/SectionNote"
+                            android:text="过滤固定控件与广告文案；重复出现的控件会给出过滤建议。" />
+                        <Button android:id="@+id/open_filter" style="@style/TonalButton"
+                            android:text="管理规则 / 查看建议" />
+                        <TextView android:id="@+id/filter_status" style="@style/HintText"
+                            android:layout_marginTop="@dimen/space_1" />
+                    </LinearLayout>
                 </LinearLayout>
+
+                <!-- ============================ 3. 外观 ============================ -->
+                <LinearLayout
+                    android:id="@+id/group_appearance"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout android:id="@+id/card_theme" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="主题" />
+                        <TextView style="@style/SectionNote"
+                            android:text="跟随壁纸取色，或选一个固定主题；深浅色跟随系统。" />
+                        <LinearLayout
+                            android:id="@+id/theme_dots"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical" />
+                        <TextView android:id="@+id/accent_text" style="@style/HintText"
+                            android:layout_marginTop="@dimen/space_2"
+                            android:textColor="@color/accent" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/card_overlay" style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="悬浮答案框" />
+                        <TextView style="@style/SectionNote"
+                            android:text="卡片固定在底部，答案变长时向上生长，不遮住上半屏的题目。" />
+
+                        <LinearLayout style="@style/Row">
+                            <TextView style="@style/RowLabel" android:text="不透明度 96–242" />
+                            <EditText android:id="@+id/alpha" style="@style/RowInput" />
+                        </LinearLayout>
+                        <SeekBar android:id="@+id/alpha_seek"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:max="100"
+                            android:progressTint="@color/accent"
+                            android:thumbTint="@color/accent" />
+
+                        <LinearLayout style="@style/Row">
+                            <TextView style="@style/RowLabel" android:text="自动收起（秒，0=常驻）" />
+                            <EditText android:id="@+id/auto_dismiss" style="@style/RowInput" />
+                        </LinearLayout>
+
+                        <TextView style="@style/FieldLabel" android:text="「答」按钮" />
+                        <TextView android:id="@+id/trigger_size_label" style="@style/HintText" />
+                        <SeekBar android:id="@+id/trigger_size_seek"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:max="100"
+                            android:progressTint="@color/accent"
+                            android:thumbTint="@color/accent" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:orientation="horizontal">
+                            <TextView android:id="@+id/trigger_shape"
+                                android:layout_width="0dp"
+                                android:layout_height="@dimen/touch_target"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="@dimen/space_1"
+                                android:background="@drawable/bg_btn_ghost_ripple"
+                                android:gravity="center"
+                                android:textColor="@color/accent"
+                                android:textSize="@dimen/text_label" />
+                            <TextView android:id="@+id/trigger_color_label"
+                                android:layout_width="0dp"
+                                android:layout_height="@dimen/touch_target"
+                                android:layout_weight="1"
+                                android:gravity="center_vertical"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_label" />
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/trigger_colors"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:orientation="horizontal" />
+
+                        <TextView android:id="@+id/trigger_alpha_label" style="@style/HintText" />
+                        <SeekBar android:id="@+id/trigger_alpha_seek"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:max="100"
+                            android:progressTint="@color/accent"
+                            android:thumbTint="@color/accent" />
+
+                        <TextView android:id="@+id/card_text_label" style="@style/HintText" />
+                        <SeekBar android:id="@+id/card_text_seek"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/touch_target"
+                            android:max="100"
+                            android:progressTint="@color/accent"
+                            android:thumbTint="@color/accent" />
+
+                        <FrameLayout android:id="@+id/trigger_preview_host"
+                            android:layout_width="match_parent"
+                            android:layout_height="88dp"
+                            android:layout_marginTop="@dimen/space_2"
+                            android:background="@drawable/bg_input" />
+
+                        <TextView style="@style/FieldLabel" android:text="卡片预览" />
+                        <FrameLayout android:id="@+id/preview_stage"
+                            android:layout_width="match_parent"
+                            android:layout_height="220dp"
+                            android:background="@drawable/bg_input"
+                            android:padding="@dimen/space_1">
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="top"
+                                android:text="① 前台 App 的题目区域"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_caption"
+                                android:lineSpacingMultiplier="1.6" />
+                            <LinearLayout android:id="@+id/preview_host"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="bottom|center_horizontal"
+                                android:orientation="vertical" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:orientation="horizontal">
+                            <TextView android:id="@+id/alpha_percent"
+                                android:layout_width="0dp"
+                                android:layout_height="@dimen/touch_target"
+                                android:layout_weight="1"
+                                android:gravity="center_vertical"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_caption" />
+                            <TextView android:id="@+id/preview_length"
+                                android:layout_width="wrap_content"
+                                android:layout_height="@dimen/touch_target"
+                                android:background="@drawable/bg_btn_ghost_ripple"
+                                android:gravity="center"
+                                android:paddingStart="@dimen/space_2"
+                                android:paddingEnd="@dimen/space_2"
+                                android:text="切换长答案"
+                                android:textColor="@color/accent"
+                                android:textSize="@dimen/text_label" />
+                        </LinearLayout>
+
+                        <TextView android:id="@+id/preview_dismiss_label" style="@style/HintText" />
+                        <Button android:id="@+id/preview_float" style="@style/GhostButton"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="查看真实悬浮效果" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- ============================ 4. 资料 ============================ -->
+                <LinearLayout
+                    android:id="@+id/group_data"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="本机资料" />
+                        <TextView style="@style/SectionNote"
+                            android:text="知识库、过滤规则与问答历史都只存在这台设备上，不上传、不含 API Key。" />
+                        <TextView android:id="@+id/data_knowledge" style="@style/TonalButton"
+                            android:text="知识库 · 导入与管理" />
+                        <TextView android:id="@+id/data_filter" style="@style/TonalButton"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="读屏过滤 · 规则与建议" />
+                        <TextView android:id="@+id/data_history" style="@style/TonalButton"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="历史问答 · 搜索与清空" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/CardTitle" android:text="关于" />
+                        <TextView style="@style/SectionNote"
+                            android:text="纯 Android SDK 实现，零第三方运行时依赖。界面文字只发给你自己配置的接口；密码框、不可见内容与被过滤的控件会被跳过。" />
+                    </LinearLayout>
+                </LinearLayout>
+
             </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
 
-            <TextView
-                style="@style/HintText"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="8dp"
-                android:text="触发：右下角悬浮「答」按钮 / 连按 3 下音量键 / 通知栏「立即答题」/ 卡片「重答」。华为鸿蒙优先用悬浮按钮。\n答案卡片底部居中，卡片出现时右下角按钮自动上移避让。\n每次问答存到本机历史（不含 API Key），可在「历史问答」里搜索、复制或清空。\n界面文字只发给你自己填的接口；密码框与不可见内容会被跳过。" />
+    <!-- Pinned action bar: the primary action and its result stay reachable. -->
+    <LinearLayout
+        android:id="@+id/save_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:background="@drawable/bg_save_bar"
+        android:paddingStart="@dimen/space_2"
+        android:paddingEnd="@dimen/space_2"
+        android:paddingTop="@dimen/space_1"
+        android:paddingBottom="@dimen/space_2">
 
+        <TextView
+            android:id="@+id/result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="4"
+            android:ellipsize="end"
+            android:background="@drawable/bg_chip"
+            android:padding="@dimen/space_2"
+            android:text="改完点「保存设置」生效；配置和切换 LLM 会立即应用。"
+            android:textColor="@color/text_on_variant"
+            android:textSize="@dimen/text_caption"
+            android:lineSpacingMultiplier="1.6" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_1"
+            android:orientation="horizontal">
+            <Button android:id="@+id/test" style="@style/GhostButton"
+                android:layout_width="0dp" android:layout_weight="1"
+                android:text="测试连接" />
+            <Button android:id="@+id/save" style="@style/PrimaryButton"
+                android:layout_width="0dp" android:layout_weight="1.3"
+                android:layout_marginStart="@dimen/space_1"
+                android:text="保存设置" />
         </LinearLayout>
     </LinearLayout>
-</ScrollView>
+
+</FrameLayout>

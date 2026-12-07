@@ -787,4 +787,29 @@ public class QuizLogicTest {
         assertEquals(FilterRule.EXACT_TEXT, a.get(0).rule.type);
         assertEquals("我的", a.get(0).rule.pattern);
     }
+
+    // ------------------------------------------------------------ design system (UI refactor)
+
+    @Test
+    public void designSystemPassesContrastGridAndMotionRules() {
+        assertNull(DesignTokens.validate());
+        assertEquals(48, DesignTokens.TOUCH_TARGET_DP);
+        for (int dp : DesignTokens.SPACING_DP) assertEquals(0, dp % 8);
+        assertTrue(DesignTokens.TYPE_SP[0] > DesignTokens.TYPE_SP[1]);
+        assertTrue(DesignTokens.TYPE_SP[1] > DesignTokens.TYPE_SP[2]);
+        assertTrue(DesignTokens.MOTION_EXIT_MS < DesignTokens.MOTION_ENTER_MS);
+    }
+
+    @Test
+    public void contrastMathMatchesWcagReference() {
+        // Black on white is the 21:1 reference; the ratio must be symmetric.
+        assertEquals(21f, DesignTokens.contrast(0xFF000000, 0xFFFFFFFF), 0.05f);
+        assertEquals(DesignTokens.contrast(0xFFFFFFFF, 0xFF000000),
+                DesignTokens.contrast(0xFF000000, 0xFFFFFFFF), 0.001f);
+        // Every small-text pair in both schemes clears 4.5:1.
+        for (String[] p : DesignTokens.smallTextPairs()) {
+            float c = DesignTokens.contrast(Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+            assertTrue(p[0] + " only " + c, c >= DesignTokens.MIN_CONTRAST_SMALL);
+        }
+    }
 }
