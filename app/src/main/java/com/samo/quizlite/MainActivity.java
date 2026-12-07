@@ -579,8 +579,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < TriggerStyle.COLOR_MODES.length; i++) {
             final int index = i;
             TextView dot = new TextView(this);
-            int dot = getResources().getDimensionPixelSize(R.dimen.touch_target);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dot, dot);
+            int dotPx = getResources().getDimensionPixelSize(R.dimen.touch_target);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dotPx, dotPx);
             lp.setMargins(0, 0, dp(10), 0);
             dot.setLayoutParams(lp);
             dot.setGravity(android.view.Gravity.CENTER);
