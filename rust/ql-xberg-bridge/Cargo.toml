@@ -35,7 +35,11 @@ crate-type = ["cdylib"]
 # explicitly NO tree-sitter, NO ocr, NO tract, NO api/mcp, NO liter-llm.
 xberg = { path = "../xberg", default-features = false,
           features = ["no-ort-target", "excel", "tokio-runtime"] }
-jni = "0.22"
+# Pinned: 0.22 split JNIEnv into Env/EnvUnowned (FFI-safe) and requires
+# with_env() for get_string/convert_byte_array/new_string. We only need the
+# classic 0.21 API here; the JNI symbols we export are ours, so there is no
+# conflict with xberg's own jni dependency.
+jni = "=0.21.1"
 tokio = { version = "1", features = ["rt"] }
 
 [profile.release]

@@ -269,11 +269,15 @@ jobs:
           ) > "$RUNNER_TEMP/slim-so.log" 2>&1
           RC=$?
           tail -80 "$RUNNER_TEMP/slim-so.log" >> "$GITHUB_STEP_SUMMARY"
+          echo "ready=false" >> "$GITHUB_OUTPUT"
           if [ "$RC" -eq 0 ]; then
             SO=$(find "$OUT" -name 'libql_xberg.so' -print -quit)
-            mkdir -p enhanced/src/main/jniLibs/arm64-v8a
-            cp "$SO" enhanced/src/main/jniLibs/arm64-v8a/libql_xberg.so
-            echo "::notice::slim ql_xberg.so = $(stat -c%s "$SO") bytes"
+            if [ -n "$SO" ] && [ -s "$SO" ]; then
+              mkdir -p enhanced/src/main/jniLibs/arm64-v8a
+              cp "$SO" enhanced/src/main/jniLibs/arm64-v8a/libql_xberg.so
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::slim ql_xberg.so = $(stat -c%s "$SO") bytes"
+            fi
           else
             echo "::warning::精简 .so 编译失败，本次不产出增强解析插件（主 APK 不受影响）。"
           fi
@@ -309,21 +313,26 @@ jobs:
 
       - name: Build optional enhanced parser APK
         id: enhanced
-        if: steps.slim_so.outcome == 'success'
+        if: steps.slim_so.outputs.ready == 'true'
         continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
+          echo "built=false" >> "$GITHUB_OUTPUT"
+          test -s enhanced/src/main/jniLibs/arm64-v8a/libql_xberg.so \
+            || { echo "::notice::no slim .so present, skipping plugin"; exit 0; }
           ./gradlew :enhanced:assembleRelease -PwithEnhanced --stacktrace 2>&1 \
             | tee "$RUNNER_TEMP/enhanced-build.log"
           SRC=$(find enhanced/build/outputs/apk/release -name '*.apk' -print -quit)
           if [ -z "$SRC" ]; then echo "::error::未产出插件 APK"; exit 1; fi
           cp "$SRC" QuizLite-enhanced-parser.apk
           sha256sum QuizLite-enhanced-parser.apk > QuizLite-enhanced-parser.apk.sha256
+          echo "built=true" >> "$GITHUB_OUTPUT"
           echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes  ($(cat QuizLite-enhanced-parser.apk.sha256))"
 
       - name: Verify plugin payload
-        if: steps.enhanced.outcome == 'success'
+        if: steps.enhanced.outputs.built == 'true'
+        continue-on-error: true
         shell: bash
         run: |
           python3 - <<'PY'
@@ -341,9 +350,15 @@ jobs:
           assert b'Lcom/samo/quizlite/enhanced/Entry;' in blob, 'Entry missing from dex'
           print('OK: dex + libql_xberg.so + Entry present')
           PY
+          RC=$?
+          if [ "$RC" -ne 0 ]; then
+            echo "::warning::插件校验失败，丢弃插件产物；主 APK 照常发布"
+            rm -f QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256
+            exit 1
+          fi
 
       - name: Report optional plugin build failure
-        if: steps.slim_so.outcome == 'failure' || steps.enhanced.outcome == 'failure'
+        if: steps.slim_so.outputs.ready != 'true' || steps.enhanced.outputs.built != 'true'
         shell: bash
         run: |
           echo "::warning::增强解析插件未产出（主 APK 不受影响）；诊断见 run summary / commit comment。"
