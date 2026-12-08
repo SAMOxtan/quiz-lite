@@ -69,20 +69,28 @@
 
 **许可**：moonseek Apache-2.0，`LICENSE` 与来源/构建命令见 `app/src/main/assets/moonseek/NOTICE.md`，固定 commit `857aeaf9a5fa2918abbd3fe9763a0cce82761022`。
 
-### v0.10.0：按需下载的增强解析（xberg 1.5.5）
+### v0.10.0：按需下载的增强解析（xberg 1.5.5 精简 Rust 内核）
 
-内置 `DocumentParser` 对老 `.xls/.doc`、CID 字体 PDF 只能「尽力解析」。知识库页新增「增强解析」入口：点一下下载插件包 → 校验 SHA256 → 本地加载 → 之后导入文件优先走 [xberg-android](https://central.sonatype.com/artifact/io.xberg/xberg-android/dependencies)（Rust 核心，107 种格式，正文 + 表格）。**没装、装了但加载失败、解析抛错，一律自动回退内置解析**，导入流程不会卡住。
+内置 `DocumentParser` 对老 `.xls/.doc`、CID 字体 PDF 只能「尽力解析」。知识库页新增「增强解析」入口：点一下下载插件包 → 校验 SHA256 → 本地加载 → 之后导入文件优先走 xberg 1.5.5 的文档提取内核（正文 + 表格）。**没装、装了但加载失败、解析抛错，一律自动回退内置解析**，导入流程不会卡住。
 
-**为什么不是运行时直连 Maven**：Maven 是构建期解析器。运行时 HTTP 拉下来的 `.aar` 里只有 `classes.jar`（不是 dex）和 `jniLibs/*.so`（不在任何 `nativeLibraryPath`），Kotlin stdlib / Jackson 也还缺——Android 没有执行 AAR 的 API。所以 CI 用 Gradle 把 `io.xberg:xberg-android:1.5.5` 及其传递依赖**预编译成一个普通 APK**（`:enhanced:assembleRelease -PwithEnhanced`），连同 `.sha256` 作为 Release asset 发布；手机上只做一次 HTTPS 下载。
+**为什么不是运行时直连 Maven**：Maven 是构建期解析器。运行时 HTTP 拉下来的 `.aar` 里只有 `classes.jar`（不是 dex）和 `jniLibs/*.so`（不在任何 `nativeLibraryPath`），Kotlin stdlib / Jackson 也还缺——Android 没有执行 AAR 的 API。所以重活全在 CI 里做完，手机端只做一次 HTTPS 下载。
 
-宿主侧 `EnhancedParser.java` 就干四件事：下载 + 校验哈希 → 把 `lib/arm64-v8a/*.so` 解到 `filesDir` → `new DexClassLoader(apk, dexOut, libDir, parent)` → 反射调 `Entry.parse(name, bytes)`。**没有** Dynamic Feature Module、`SplitInstallManager`、Play Core、插件框架或代理 Activity——侧载 + 无 GMS 环境里前者根本拿不到，后者只对有界面的插件才需要。
+**为什么不用官方 `xberg-android` AAR**：该 AAR 按 `android-target` 全集编译，内含 **371 语言的 tree-sitter 语法包（约 45 MB）**、四个 tract 推理后端、Tesseract OCR、axum/api 与 rmcp/mcp，加上 Kotlin 绑定层与 Jackson，插件包实测 **51 MB**。而 QuizLite 只需要「一个文件 → 正文 + 表格」。
+
+现在的做法是 **CI 从 pinned 源码编一个最小 JNI 桥**（`rust/ql-xberg-bridge/`）：
+
+- 上游 `crates/xberg-jni` 是自动生成的 368 文件 API 面，引用 `OcrBackend` / `EmbeddingBackend` 等类型，只能用完整 feature 集编译；所以**不用它**。
+- 自建 crate 只调一个入口：`xberg::extract(ExtractInput::from_bytes(...), &ExtractionConfig::default())`，把 `content` 与 `tables` 拼成一个字符串返回。feature 用上游官方的 `no-ort-target` 基础集 + `excel`，**显式不含** tree-sitter / OCR / tract / api / mcp。
+- 产物 `libql_xberg.so` 放进 `enhanced/src/main/jniLibs/arm64-v8a/`，插件模块**零依赖纯 Java**：一个 `Entry.java`（`System.loadLibrary("ql_xberg")` + 反射约定）+ 一个 `.so`，没有 AAR、Kotlin 或 Jackson。
+
+宿主侧 `EnhancedParser.java` 就干四件事：下载 + 校验哈希 → 把 `.so` 解到 `filesDir` → `new DexClassLoader(apk, dexOut, libDir, parent)` → 反射调 `Entry.parse(name, bytes)`。**没有** Dynamic Feature Module、`SplitInstallManager`、Play Core、插件框架或代理 Activity——侧载 + 无 GMS 环境里前者根本拿不到，后者只对有界面的插件才需要。
 
 关键约束：
-- 主 APK 通过 `settings.gradle` 的 `-PwithEnhanced` 开关**默认不包含**插件模块，xberg 或 Maven 出问题不会拖垮主构建；插件编译失败 CI 只发 warning，主 APK 照常发布。
-- 插件入口用反射读取 `content` / `tables`，对 xberg 字段小改不敏感；只有顶层 `Xberg.extract` 是编译期绑定，版本升级若改了签名，改 `enhanced/Entry.kt` 一处即可。
-- 只喂 `file://` 临时文件，不启用 URL/crawl 输入，不打开网络与 SSRF 面。
-- Android 绑定官方只发 `arm64-v8a` / `x86_64`，且是 **ORT-free**（无 ONNX Runtime embeddings / PaddleOCR-via-ORT），扫描件 OCR 能力有限；插件只打 arm64 一份 `.so`。
+- 主 APK 通过 `settings.gradle` 的 `-PwithEnhanced` 开关**默认不包含**插件模块；Rust 编译或插件打包失败只发 warning，主 APK 照常发布、Release 里只是少一个可选 asset。
+- 字节输入走 `file://` 之外完全不碰网络：Rust 侧用 `ExtractInput::from_bytes`，不启用 URL/crawl，无 SSRF 面。
+- 只编 `arm64-v8a` 一份 `.so`；`no-ort-target` 是 ORT-free 构建，扫描件 OCR 能力有限，扫描 PDF 仍建议先转文字层。
 - 动态代码必须校验：下载包与同 Release 公布的 `.sha256` 不一致直接丢弃。下载地址可在对话框里改成自建镜像。
+- Rust 侧用 `catch_unwind` 兜住 panic，返回 `null` 时宿主自动回退，绝不把 native 崩溃传给 ART。
 
 ### 知识库导入：支持哪些格式、质量如何
 

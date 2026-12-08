@@ -1,13 +1,14 @@
 plugins {
     id 'com.android.application'
-    // Declared here (not in the root) so the main :app build never resolves it.
-    id 'org.jetbrains.kotlin.android' version '2.2.10'
 }
 
 // This module is NOT part of the main APK. CI builds it into a standalone APK
-// that QuizLite downloads on demand and loads with DexClassLoader. Gradle does
-// here what Maven cannot do at runtime: resolve the AAR's transitive deps,
-// dex every classes.jar, and place the JNI .so under lib/arm64-v8a/.
+// that QuizLite downloads on demand and loads with DexClassLoader.
+//
+// ZERO dependencies on purpose: the Kotlin/Jackson/xberg AAR layer was the
+// old design. CI now cross-compiles a slim Rust JNI bridge from pinned xberg
+// 1.5.5 source and drops libql_xberg.so into src/main/jniLibs/arm64-v8a.
+// The whole plugin is one Java class + one .so.
 android {
     namespace 'com.samo.quizlite.enhanced'
     compileSdk 36
@@ -16,47 +17,29 @@ android {
         applicationId 'com.samo.quizlite.enhanced'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.5.5'
+        versionCode 2
+        versionName '1.5.5-slim'
         ndk { abiFilters 'arm64-v8a' }
     }
 
     buildTypes {
-        release {
-            minifyEnabled false   // xberg ships consumer-rules.pro; keep it simple
-        }
+        release { minifyEnabled false }
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = '17' }
 
     packagingOptions {
-        resources {
-            excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES',
-                         'META-INF/LICENSE*', 'META-INF/NOTICE*']
-        }
         jniLibs {
-            // The host unzips the .so into filesDir itself, so compressing it
-            // inside the plugin APK costs nothing at load time and cuts the
-            // download from ~124 MB to a fraction of that.
+            // The host unzips the .so into filesDir itself; compressing it
+            // inside the plugin APK keeps the download small.
             useLegacyPackaging = true
         }
     }
 }
 
 dependencies {
-    // Pinned on purpose: this project ships ~70 releases in three months.
-    implementation 'io.xberg:xberg-android:1.5.5'
-
-    // xberg's POM declares these as RUNTIME scope, so they are on the APK's
-    // runtime classpath but NOT on the Kotlin compileClasspath. Entry.kt uses
-    // them to build ExtractInput/ExtractionConfig the way xberg's own docs do.
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
-    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0'
-    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.0'
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    // none
 }

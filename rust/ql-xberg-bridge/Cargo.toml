@@ -1,0 +1,46 @@
+# Standalone JNI bridge for QuizLite's on-demand "enhanced parser" plugin.
+#
+# Why this exists instead of `crates/xberg-jni` from the upstream repo:
+# xberg's generated JNI crate is a fixed 368-file API surface that references
+# OcrBackend / EmbeddingBackend / PostProcessor / ... types, so it can ONLY be
+# compiled with the full `android-target` feature set -- which pulls in the
+# 371-language tree-sitter grammar pack (~45 MB), four tract inference
+# backends, Tesseract, axum and rmcp. That is what made the plugin 51 MB.
+#
+# This crate calls the single Rust entry point we actually need:
+#   xberg::extract(ExtractInput::from_bytes(...), &ExtractionConfig::default())
+# and returns content + tables as one string. No generated API surface, no
+# Kotlin binding, no Jackson, no tree-sitter, no OCR/runtime services.
+#
+# CI copies this directory into the pinned xberg checkout as
+# `crates/ql-xberg-bridge`, so `path = "../xberg"` resolves to the real crate.
+[package]
+name = "ql-xberg-bridge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Keep this crate out of xberg's workspace (its lints / policies / profiles
+# are not ours). The path dependency still resolves xberg's own workspace.
+[workspace]
+
+[lib]
+name = "ql_xberg"
+crate-type = ["cdylib"]
+
+[dependencies]
+# `no-ort-target` is xberg's own no-ORT base used by wasm/android targets:
+# pdf + office + html + xml + email + archives + quality + chunking ... but
+# explicitly NO tree-sitter, NO ocr, NO tract, NO api/mcp, NO liter-llm.
+xberg = { path = "../xberg", default-features = false,
+          features = ["no-ort-target", "excel", "tokio-runtime"] }
+jni = "0.22"
+tokio = { version = "1", features = ["rt"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
