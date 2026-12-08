@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Create / edit / import knowledge bases bound to foreground app packages. */
 public class KnowledgeActivity extends Activity {
     private static final int REQ_IMPORT = 41;
+    private static final int REQ_SNAPSHOT = 42;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<KnowledgeStore.Entry> data = new ArrayList<>();
@@ -70,12 +71,44 @@ public class KnowledgeActivity extends Activity {
         findViewById(R.id.add).setOnClickListener(v -> { Motion.press(v); openEditor(null); });
         findViewById(R.id.import_file).setOnClickListener(v -> { Motion.press(v); pickFile(); });
         findViewById(R.id.empty_action).setOnClickListener(v -> { Motion.press(v); openEditor(null); });
+        findViewById(R.id.rebuild_index).setOnClickListener(v -> {
+            Motion.press(v);
+            rebuildIndex();
+        });
+        findViewById(R.id.import_snapshot).setOnClickListener(v -> {
+            Motion.press(v);
+            pickSnapshot();
+        });
+        findViewById(R.id.rag_status).setOnClickListener(v -> openRagOptions());
+        updateRagStatus();
+    }
+
+    /** Tap the status row for the retrieval budget and full engine diagnostics. */
+    private void openRagOptions() {
+        MoonseekIndex.Status st = MoonseekIndex.get(this).status();
+        String[] options = {"3 个片段（省流量）", "5 个片段（默认，推荐）",
+                "8 个片段（资料较杂）", "10 个片段（上限）"};
+        int[] values = {3, 5, 8, 10};
+        new AlertDialog.Builder(this)
+                .setTitle("本地检索 · 注入片段数")
+                .setMessage((st.ready
+                        ? "引擎已就绪：" + st.docs + " 个片段 / " + st.terms + " 个词项"
+                        : "引擎不可用：" + st.message)
+                        + "\n\n当前每次答题注入 " + prefs.getRagTopK()
+                        + " 个片段，总字数上限 " + prefs.getKnowledgeMaxChars() + " 字。")
+                .setItems(options, (d, which) -> {
+                    prefs.setRagTopK(values[which]);
+                    toast("已设为每次注入 " + values[which] + " 个片段");
+                })
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         reload();
+        updateRagStatus();
     }
 
     @Override
@@ -134,6 +167,126 @@ public class KnowledgeActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------ moonseek index
+
+    /** Show the actual WasmGC engine state instead of silently degrading. */
+    private void updateRagStatus() {
+        io.execute(() -> {
+            MoonseekIndex.Status st = MoonseekIndex.get(getApplicationContext()).ensureReady();
+            runOnUiThread(() -> {
+                if (!alive) return;
+                TextView v = findViewById(R.id.rag_status);
+                if (v == null) return;
+                if (st.ready) {
+                    v.setText("● 本地检索引擎已就绪 · " + st.docs + " 个片段 / "
+                            + st.terms + " 个词项" + (st.restored ? " · 已从快照恢复" : ""));
+                    v.setTextColor(color(R.color.success_text));
+                } else {
+                    String m = st.message.length() > 110
+                            ? st.message.substring(0, 110) + "…" : st.message;
+                    v.setText("● 检索引擎不可用：" + m);
+                    v.setTextColor(color(R.color.fail_text));
+                }
+            });
+        });
+    }
+
+    /**
+     * Full rebuild from every enabled local library. Runs off the UI thread;
+     * the engine writes one atomic MSK3 snapshot at the end so a restart does
+     * not need to re-parse the original documents.
+     */
+    private void rebuildIndex() {
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("正在建立本地索引")
+                .setMessage("读取资料 → 切分片段 → moonseek BM25 建索引 → 保存快照…")
+                .setCancelable(false)
+                .show();
+        io.execute(() -> {
+            int chunks = -1;
+            String error = "";
+            try {
+                List<MoonseekIndex.Source> sources = new ArrayList<>();
+                for (KnowledgeStore.Entry e : store.listEnabled()) {
+                    MoonseekIndex.Source s = new MoonseekIndex.Source();
+                    s.id = e.id;
+                    s.name = e.name;
+                    s.packages = e.packages;
+                    s.content = e.content;
+                    sources.add(s);
+                }
+                chunks = MoonseekIndex.get(getApplicationContext()).rebuild(sources,
+                        (n, name) -> runOnUiThread(() -> {
+                            if (dlg.isShowing()) {
+                                dlg.setMessage("已索引 " + n + " 个片段\n当前：" + name
+                                        + "\n\n大批量资料建议在电脑上用 moonseek 原生版预建快照后导入。");
+                            }
+                        }));
+            } catch (Throwable t) {
+                error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            }
+            final int n = chunks;
+            final String err = error;
+            runOnUiThread(() -> {
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
+                if (!alive) return;
+                if (n >= 0) toast("索引完成：" + n + " 个片段");
+                else toast("索引失败：" + err);
+                updateRagStatus();
+            });
+        });
+    }
+
+    private void pickSnapshot() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(i, REQ_SNAPSHOT);
+        } catch (Exception e) {
+            toast("打不开文件选择器，请确认已安装文件管理 App");
+        }
+    }
+
+    /** Import a pre-built MSK3 index (binary or base64 text), no re-parsing on device. */
+    private void importSnapshot(Uri uri) {
+        io.execute(() -> {
+            byte[] bytes = readLarge(uri);
+            String msg;
+            try {
+                MoonseekIndex.Status st =
+                        MoonseekIndex.get(getApplicationContext()).loadSnapshot(bytes);
+                msg = st.ready ? "快照已载入：" + st.docs + " 个片段" : "快照载入失败：" + st.message;
+            } catch (Throwable t) {
+                msg = "快照载入失败：" + (t.getMessage() == null ? "格式不正确" : t.getMessage());
+            }
+            final String out = msg;
+            runOnUiThread(() -> {
+                if (!alive) return;
+                toast(out);
+                updateRagStatus();
+            });
+        });
+    }
+
+    /** Snapshots can be much larger than a single document; allow 64 MB. */
+    private byte[] readLarge(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return new byte[0];
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > 64 * 1024 * 1024) break;
+            }
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            return new byte[0];
+        }
+    }
+
     private void confirmClear() {
         new AlertDialog.Builder(this)
                 .setTitle("清空知识库")
@@ -141,7 +294,8 @@ public class KnowledgeActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清空", (d, w) -> io.execute(() -> {
                     store.clear();
-                    runOnUiThread(() -> { reload(); toast("知识库已清空"); });
+                    MoonseekIndex.get(getApplicationContext()).clear();
+                    runOnUiThread(() -> { reload(); toast("知识库与本地索引已清空"); updateRagStatus(); });
                 }))
                 .show();
     }
@@ -259,7 +413,7 @@ public class KnowledgeActivity extends Activity {
                     .setPositiveButton("删除", (d, w) -> io.execute(() -> {
                         store.delete(existing.id);
                         dialog.dismiss();
-                        runOnUiThread(() -> { reload(); toast("已删除"); });
+                        runOnUiThread(() -> { reload(); toast("已删除"); rebuildIndex(); });
                     }))
                     .show();
         });
@@ -291,6 +445,7 @@ public class KnowledgeActivity extends Activity {
                     dialog.dismiss();
                     reload();
                     toast(imported == null ? "已保存" : "导入并保存成功");
+                    rebuildIndex();
                 });
             });
         });
@@ -355,6 +510,12 @@ public class KnowledgeActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SNAPSHOT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importSnapshot(data.getData());
+            }
+            return;
+        }
         if (requestCode != REQ_IMPORT || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;

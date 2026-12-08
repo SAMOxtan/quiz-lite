@@ -200,6 +200,12 @@ public class QuizPrefs {
         sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
     }
 
+    /** How many moonseek-ranked chunks are injected into the prompt. */
+    public int getRagTopK() { return clamp(sp.getInt("rag_top_k", 5), 1, 10); }
+    public void setRagTopK(int v) {
+        sp.edit().putInt("rag_top_k", clamp(v, 1, 10)).commit();
+    }
+
     // ---- floating trigger button appearance ------------------------------------
 
     public int getTriggerSizeDp() {
@@ -291,6 +297,7 @@ public class QuizPrefs {
         public boolean floatingTrigger;
         public boolean knowledgeEnabled;
         public int knowledgeMaxChars;
+        public int ragTopK;
         public int triggerSizeDp;
         public String triggerShape;
         public String triggerColorMode;
@@ -316,6 +323,7 @@ public class QuizPrefs {
         s.floatingTrigger = isFloatingTriggerEnabled();
         s.knowledgeEnabled = isKnowledgeEnabled();
         s.knowledgeMaxChars = getKnowledgeMaxChars();
+        s.ragTopK = getRagTopK();
         s.triggerSizeDp = getTriggerSizeDp();
         s.triggerShape = getTriggerShape();
         s.triggerColorMode = getTriggerColorMode();

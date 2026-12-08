@@ -1,4 +1,4 @@
-name: Build QuizLite APK
+name: Build QuizLite · moonseek RAG
 
 on:
   push:
@@ -8,10 +8,15 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：发布到指定 tag（如 v0.2.0）；留空则更新 lite-nightly 滚动版'
+        description: '可选：发布到指定 tag（如 v0.9.0）；留空则更新 lite-nightly 滚动版'
         required: false
         type: string
         default: ''
+      rebuild_engine:
+        description: '强制从 moonseek 源码重编 WasmGC 引擎（PR/main 也会重编）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,9 +25,126 @@ concurrency:
   group: quizlite-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Pin the upstream engine: MoonBit is pre-1.0 and moonseek iterates fast.
+  MOONSEEK_REPO: https://github.com/NaIWaniubi/moonseek.git
+  MOONSEEK_REF: 857aeaf9a5fa2918abbd3fe9763a0cce82761022
+  WASM_ASSET: app/src/main/assets/moonseek/web.wasm
+
 jobs:
-  build:
+  # ------------------------------------------------------------------ engine
+  engine:
+    name: WasmGC engine (pinned moonseek source)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      rebuilt: ${{ steps.rebuild.outputs.rebuilt || 'false' }}
+    steps:
+      - name: Checkout QuizLite
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (WasmGC + js-string smoke)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Checkout pinned moonseek source
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "$MOONSEEK_REPO" third_party/moonseek
+          cd third_party/moonseek
+          if ! git checkout --force "$MOONSEEK_REF" 2>/dev/null; then
+            git fetch --depth 1 origin "$MOONSEEK_REF"
+            git checkout --force FETCH_HEAD
+          fi
+          echo "moonseek HEAD: $(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "$MOONSEEK_REF"
+          grep -E '^(name|version|preferred_target)' moon.mod
+
+      - name: Cache MoonBit toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.moon
+            third_party/moonseek/_build
+          key: moon-${{ runner.os }}-${{ env.MOONSEEK_REF }}-v1
+
+      - name: Install MoonBit toolchain
+        run: |
+          set -euo pipefail
+          if ! command -v moon >/dev/null 2>&1; then
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          fi
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          "$HOME/.moon/bin/moon" version --all | tee "$RUNNER_TEMP/moon-version.log"
+
+      - name: Rebuild WasmGC engine from source
+        id: rebuild
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd third_party/moonseek
+          # Upstream web/api.mbt carries known deprecation warnings; --deny-warn
+          # would force a fallback on every run. Warnings are still captured.
+          moon check --target wasm-gc 2>&1 | tee "$RUNNER_TEMP/moon-check.log"
+          moon build --target wasm-gc --release 2>&1 | tee "$RUNNER_TEMP/moon-build.log"
+          WASM=$(find _build/wasm-gc/release/build -name 'web.wasm' -print -quit)
+          if [ -z "$WASM" ]; then
+            echo "::error::moon build produced no web.wasm"
+            exit 1
+          fi
+          cp "$WASM" "$GITHUB_WORKSPACE/$WASM_ASSET"
+          echo "rebuilt=true" >> "$GITHUB_OUTPUT"
+          echo "Rebuilt engine from $MOONSEEK_REF: $(stat -c%s "$WASM") bytes"
+
+      - name: Warn when source build was unavailable
+        if: steps.rebuild.outcome == 'failure'
+        run: |
+          echo "::warning::moonseek 源码编译失败，使用仓库内已提交的预编译 web.wasm；ABI 冒烟仍为硬闸门。"
+          {
+            echo "### Engine build fallback"
+            echo ""
+            echo "Source rebuild failed (see moon build logs). Using the committed"
+            echo "\`$WASM_ASSET\` from commit \`$GITHUB_SHA\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ABI + Chinese BM25 + facet + snapshot smoke test
+        shell: bash
+        run: |
+          set -o pipefail
+          node moonbit/smoke.mjs "$WASM_ASSET" \
+            app/src/main/assets/moonseek/bridge.html 2>&1 | tee "$RUNNER_TEMP/engine-smoke.log"
+          echo "Engine: $(stat -c%s "$WASM_ASSET") bytes · $(grep -E '^wasm:' "$RUNNER_TEMP/engine-smoke.log" | head -1)" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload engine artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonseek-wasm-${{ github.sha }}
+          path: |
+            ${{ env.WASM_ASSET }}
+            app/src/main/assets/moonseek/bridge.html
+            app/src/main/assets/moonseek/LICENSE
+            app/src/main/assets/moonseek/NOTICE.md
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload engine logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuizLite-engine-logs-${{ github.sha }}
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ------------------------------------------------------------------ apk
+  apk:
     name: Unit tests + debug APK + Release
+    needs: engine
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,6 +152,35 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Download rebuilt engine
+        uses: actions/download-artifact@v7
+        with:
+          name: moonseek-wasm-${{ github.sha }}
+          path: app/src/main/assets/moonseek
+
+      - name: Normalise engine artifact layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          DST="app/src/main/assets/moonseek"
+          mkdir -p "$DST"
+          if [ ! -s "$DST/web.wasm" ]; then
+            SRC=$(find "$DST" -name 'web.wasm' -print -quit)
+            if [ -z "$SRC" ]; then echo "::error::artifact 里没有 web.wasm"; exit 1; fi
+            cp "$SRC" "$DST/web.wasm"
+          fi
+          for f in bridge.html LICENSE NOTICE.md; do
+            if [ ! -s "$DST/$f" ]; then
+              FOUND=$(find "$DST" -name "$f" -print -quit)
+              [ -n "$FOUND" ] && cp "$FOUND" "$DST/$f" || true
+            fi
+          done
+
+      - name: Verify engine asset is present
+        run: |
+          test -s "$WASM_ASSET" || { echo "::error::missing web.wasm"; exit 1; }
+          echo "wasm: $(stat -c%s "$WASM_ASSET") bytes · rebuilt=${{ needs.engine.outputs.rebuilt }}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -97,6 +248,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          ENGINE_REBUILT: ${{ needs.engine.outputs.rebuilt }}
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
@@ -105,8 +257,8 @@ jobs:
             exit 1
           fi
 
-          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 单模块零依赖 APK，配置任意 OpenAI 兼容 Base URL 即可用。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
-            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL")
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
+            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_REBUILT")
 
           if [ "$REF_TYPE" = "tag" ]; then
             TAG="$REF_NAME"
@@ -150,6 +302,7 @@ jobs:
             echo ""
             echo "- Tag: \`$TAG\`"
             echo "- APK: \`$OUT\`"
+            echo "- 引擎源码重编: \`$ENGINE_REBUILT\`"
             echo "- 地址: $RELEASE_URL"
           } >> "$GITHUB_STEP_SUMMARY"
 

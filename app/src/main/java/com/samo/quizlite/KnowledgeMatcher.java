@@ -38,6 +38,8 @@ public final class KnowledgeMatcher {
         public String names = "";     // for the loading toast + history row
         public String block = "";     // injected into the user prompt
         public int tier;              // 3 exact, 2 prefix, 1 global, 0 none
+        public int chunks;            // retrieved chunks (moonseek path)
+        public String error = "";     // engine failure shown to the user, never silently dropped
     }
 
     /** Split a raw binding string into individual package tokens. */

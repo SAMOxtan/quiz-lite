@@ -130,11 +130,13 @@ public final class QuizController {
             } finally { stats.close(); }
         } catch (Throwable ignored) {}
 
-        final KnowledgeMatcher.Result kb = resolveKnowledge(app, p, screen.packageName);
+        final KnowledgeMatcher.Result kb = resolveKnowledge(app, p, screen.text,
+                screen.packageName);
         String loading = "已读取 " + screen.nodeCount + " 条界面文字";
         if (screen.filteredCount > 0) loading += " · 已过滤 " + screen.filteredCount + " 条";
-        if (kb.matched) loading += " · 命中知识库「" + kb.names + "」";
-        else if (p.knowledgeEnabled) loading += " · 未命中知识库";
+        if (kb.matched) loading += " · 检索到 " + kb.chunks + " 个片段「" + kb.names + "」";
+        else if (!kb.error.isEmpty()) loading += " · 检索引擎不可用";
+        else if (p.knowledgeEnabled) loading += " · 未检索到相关资料";
         card.show(loading + "，正在识别题目…", true, p, actions(app));
 
         final String userPrompt = TextAggregator.buildUserPrompt(
@@ -143,6 +145,9 @@ public final class QuizController {
             String raw = QuizClient.ask(p, userPrompt);
             String answer = AnswerCleaner.clean(raw);
             if (answer.isEmpty()) answer = "模型返回为空，请检查模型名称与接口地址。";
+            if (!kb.error.isEmpty()) {
+                answer = "⚠ 本次未带资料作答（检索引擎不可用）：" + kb.error + "\n\n" + answer;
+            }
             card.update(answer, false);
             record(app, p, screen.packageName, screen.text, answer, true, "", kb.names, started);
         } catch (Throwable t) {
@@ -170,32 +175,36 @@ public final class QuizController {
         }
     }
 
-    /** Load enabled libraries for the foreground package. Never throws. */
+    /**
+     * Retrieve ranked chunks from the local moonseek WasmGC engine.
+     *
+     * There is deliberately NO Java retrieval fallback here: tokenisation,
+     * BM25, facet filtering and ranking all happen inside the engine. If the
+     * engine is unavailable we surface the reason and answer without context
+     * rather than silently reverting to whole-library injection.
+     */
     private static KnowledgeMatcher.Result resolveKnowledge(Context app,
                                                               QuizPrefs.Snapshot p,
+                                                              String screenText,
                                                               String foregroundPkg) {
-        KnowledgeMatcher.Result empty = new KnowledgeMatcher.Result();
-        if (!p.knowledgeEnabled) return empty;
-        KnowledgeStore store = null;
+        KnowledgeMatcher.Result r = new KnowledgeMatcher.Result();
+        if (!p.knowledgeEnabled) return r;
         try {
-            store = new KnowledgeStore(app);
-            List<KnowledgeMatcher.Item> items = new ArrayList<>();
-            for (KnowledgeStore.Entry e : store.listEnabled()) {
-                KnowledgeMatcher.Item i = new KnowledgeMatcher.Item();
-                i.name = e.name;
-                i.packages = e.packages;
-                i.content = e.content;
-                i.enabled = e.enabled;
-                items.add(i);
-            }
-            return KnowledgeMatcher.select(items, foregroundPkg, p.knowledgeMaxChars);
+            List<RagHit> hits = MoonseekIndex.get(app)
+                    .search(screenText, foregroundPkg, p.ragTopK);
+            RagPrompt.Result pr = RagPrompt.assemble(hits, p.knowledgeMaxChars);
+            if (pr.chunks == 0) return r;
+            r.matched = true;
+            r.names = pr.names;
+            r.block = pr.block;
+            r.chunks = pr.chunks;
+            r.tier = 3;
+            return r;
         } catch (Throwable t) {
-            Log.w(TAG, "knowledge resolve failed: " + t);
-            return empty;
-        } finally {
-            if (store != null) {
-                try { store.close(); } catch (Throwable ignored) {}
-            }
+            String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            Log.w(TAG, "moonseek retrieval failed: " + t);
+            r.error = msg.length() > 220 ? msg.substring(0, 220) + "…" : msg;
+            return r;
         }
     }
 

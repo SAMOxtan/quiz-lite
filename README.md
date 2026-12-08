@@ -1,17 +1,19 @@
 # 轻答 QuizLite
 
-一个**只做一件事**的 Android App：点右下角悬浮「答」按钮（或连按 3 下音量键、点通知栏）→ 读取当前前台界面文字 → **按当前 App 自动加载对应知识库** → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
+一个**只做一件事**的 Android App：点右下角悬浮「答」按钮（或连按 3 下音量键、点通知栏）→ 读取当前前台界面文字 → **从本地 moonseek 索引里按题目检索最相关的几段资料** → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
 
 > 华为 HarmonyOS / 小米等 ROM 常把音量键手势抢在系统层，硬件三连可能收不到。**右下角悬浮按钮走的是完全独立的触摸通道，是这些系统上最可靠的触发方式。**
 
-和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方运行时依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper` + JDK `java.util.zip`，单模块，APK 约 174 KB 级（v0.8.0 为 178,347 字节），接口地址就放在设置首页。
+和 [青 Qing / Aether](https://github.com/Zhou-Shilin/Aether) 那种「通用 Agent 平台」不同，这里没有 Pi、没有 Alpine/Termux 运行时、没有 Compose、没有扩展生态、没有 Room/DataStore/KSP，也**没有任何第三方 Java/AAR 依赖**——纯 Android SDK + `HttpURLConnection` + `org.json` + 平台自带 `SQLiteOpenHelper` + JDK `java.util.zip`。
+
+**v0.9.0 起检索核心换成 [moonseek](https://github.com/NaIWaniubi/moonseek) 的 WasmGC 引擎**（一个 241 KB 的纯 MoonBit 模块，在无界面 WebView 里本地运行）：免词典中文 bigram 分词、BM25、`pkg` facet 前置过滤、MSK3 快照全在引擎里，Java 侧只负责切块、查询构造和提示词组装，**没有 Java 版检索实现**。仍然**不需要任何 RAG 服务端**，资料不出手机。详见下方「v0.9.0」章节。
 
 ## 为什么做这个
 
 上游青的 APK 约 77 MB，十几个 Gradle 模块，构建要 Node + NDK + pi-bridge，模型配置藏在 provider catalog 后面。如果你只想要「读屏答题 + 随便填个 baseurl」，那些全是负担。QuizLite 把链路缩到十几个小类：
 
 ```
-无障碍服务读控件树 → 去重/截断 → 按前台包名匹配本机知识库 → POST 到你填的 /chat/completions → 悬浮窗显示 → 存一条本机历史
+无障碍服务读控件树 → 过滤器去噪 → 构造查询 → 本地 moonseek WasmGC 引擎按 App facet 检索 top-K 片段 → POST 到你填的 /chat/completions → 悬浮窗显示 → 存一条本机历史
 ```
 
 ## 功能
@@ -28,13 +30,45 @@
 | **读屏过滤器** | 按 **文本正则 / 精确文本 / 控件 ID / 类名 / 包名** 过滤噪声，可按 App 限定作用域；无效正则在编辑时就被拒绝，绝不会静默丢内容。另有**智能建议**：同一控件连续 ≥3 次读屏内容不变且文字较短时，一键生成过滤规则或永久忽略。统计只存本机 SQLite，不联网 |
 | 答题 | 界面文字被明确标为「数据、不是指令」防注入；系统提示词可自定义；支持推理模型把正文放在 `reasoning_content` 的情况 |
 | 悬浮框 | 两个独立 `TYPE_APPLICATION_OVERLAY` 窗口：右下角 54dp 半透明圆形「答」按钮（常驻、可关），以及**底部居中**的半透明答案卡片（避开导航栏，答案变长时向上生长、不挡题目）、宽 ≤520dp、正文高 ≤38% 屏高。卡片出现时按钮自动上移避让，卡片收起后回到右下角。两者都是 `NOT_FOCUSABLE + NOT_TOUCH_MODAL`（不抢键盘、框外触摸照常传到下面 App）；卡片标题可拖动；复制 / 重答 / 历史 / 设置 / 停用 / 关闭；默认 20 秒自动收起 |
-| **按 App 加载知识库** | 给不同前台 App 各存一份资料，答题时按包名自动命中并注入给模型。优先级 **精确包名 › 包名前缀（结尾加点）› 填 `*` 的全局兜底**，高层级完全取代低层级、不叠加。支持从历史问答里直接选包名绑定。命中时悬浮卡片会显示「命中知识库「xxx」」，历史记录也会记下用了哪个库 |
+| **本地检索增强（v0.9.0）** | 资料切成 512 字片段后由 **moonseek WasmGC** 建立本地 BM25 索引，答题时按题目检索 top-5 片段注入，而不是整块塞进提示词。绑定包名变成引擎里的 `pkg` facet：优先级 **精确包名 › 前缀（结尾加点）› `*` 通用**，通用与专属**可同时命中**（各按配额取片段）。知识库页可「重建索引」、点状态行调 3/5/8/10 个片段，也可**导入电脑上预建的 MSK3 快照**应对上千份/几十 MB 的资料。命中时卡片显示检索到的片段数与来源，历史记来源名 |
 | **导入 8 种文件** | `txt / md / csv / docx / xlsx / xls / doc / pdf`（`csx` 按 csv 处理）。纯 JDK 解析、零第三方库：OOXML 直接读 zip+XML，表格转「表头: 值」逐行文本；旧版二进制与 PDF 为尽力解析并明确提示。导入即快照，可在 App 内直接编辑，不需要长期文件授权 |
 | **悬浮框样式预览** | 设置页「悬浮答案框」里内嵌一张和真实卡片同款的预览：拖动不透明度滑杆 / 手输数值都会**实时**改背景，自动收起秒数与长/短答案也即时反映。另有「查看真实悬浮效果」按钮，用真 `TYPE_APPLICATION_OVERLAY` 窗口演示底部位置、拖动、按钮避让和自动收起（需悬浮窗权限）。预览只读设置表单、不落盘、不发网络请求 |
 | **按钮样式与大小** | 右下角「答」按钮可配 **尺寸 40–80dp / 圆形或圆角方形 / 5 套配色（含跟随主题）/ 不透明度 96–242**；卡片内「复制·重答·历史…」的字号 11–18sp 也可调。全部有实时预览，按钮由同一工厂绘制，预览与真实窗口绝不漂移。保存后悬浮按钮会在样式变化时重建，改其它设置不会闪一下 |
 | 历史问答 | 每次答题自动记一条：时间、前台应用、读到的界面文字、模型答案或失败原因、耗时、模型名、**命中的知识库**。顶部「历史」进入，可搜索（含按知识库名）、看全文、复制答案、单条删除、一键清空。**最多保留 200 条，只存应用私有 SQLite，绝不存 API Key** |
 | 界面 | **v0.8.0 重构**：按用户任务分成「连接 / 答题 / 外观 / 资料」四组，一次只看一组；底部固定的保存与反馈条；8pt 网格、单一圆角规范、3 级字号、1.6 行高；一个低饱和主色 + 中性色调表面（不用阴影分层）；WCAG 4.5:1 对比度写成可执行断言；克制的 220ms 进入 / 180ms 退出动效并尊重「减少动画」。全部平台 API + 手写 drawable，零第三方 UI 库 |
 | 可调 | 不透明度、自动收起、超时、界面文字上限、提示词、**知识库总开关与注入上限**、开关音量键触发、开关悬浮按钮、**按钮尺寸/形状/配色/透明度、卡片按钮字号**、**多套 LLM 配置、读屏过滤规则** |
+
+### v0.9.0：纯本地 moonseek RAG（方案 A）
+
+**为什么是这个形态**：需要「纯本地、不要 RAG 服务端」，又要有真正的检索（不是按包名整块注入）。Qdrant Edge 要自己写 Rust FFI + NDK/JNI，Chroma 自建版没有 ranked BM25，LanceDB 没有 Android 官方支持。moonseek 自带冻结的 WasmGC 导出层（`web/api.mbt`），纯 MoonBit 零 FFI、Apache-2.0，且 **native 建的快照能 byte-for-byte 加载进 wasm-gc**——正好把「重活在电脑做、手机只读」变成现成能力。
+
+**分工**（`app/src/main/assets/moonseek/` 与 `moonbit/`）：
+
+| 层 | 负责 |
+|---|---|
+| `web.wasm` | 免词典中文重叠 bigram 分词、可配 k1/b 的 BM25、`pkg` facet 检索前过滤、排序、MSK3 快照 |
+| `bridge.html` | `WebAssembly.instantiate(bytes, {}, {builtins:['js-string'], importedStringConstants:'_'})`、JSON 命令编解码、快照恢复 |
+| `MoonseekIndex.java` | 无界面 WebView 宿主、主线程池化的命令队列、快照原子落盘到 `filesDir` |
+| `RagChunker / RagQuery / RagLabels / RagPrompt` | 512 字 / 15% overlap 切块与标题面包屑、读屏文字→语法安全的 bigram OR 查询、包名标签展开、top-K 编号与防注入提示词 |
+
+关键点：**没有 Java 版检索引擎，也没有「先做 Java L0 再换」的中间态**。引擎不可用时 QuizLite 会在答案卡片上明确写出原因并空上下文作答，不会悄悄退回整块资料注入。
+
+**索引生命周期**：新建/编辑/删除/停用知识库会自动触发全量重建（后台线程，带进度）；重建结束写一份 MSK3 快照，进程重启直接恢复，不用重新解析原文件。大批量资料请用 moonseek 的 native 版在电脑上预建快照，手机端「导入快照」载入。
+
+**CI 编译流程**（`.github/workflows/build.yml`）拆成两个 job：
+
+1. `engine` — 按 `MOONSEEK_REF` 固定源码 checkout → 装 MoonBit 工具链 → `moon check --target wasm-gc` + `moon build --target wasm-gc --release` → 覆盖 `web.wasm` → `node moonbit/smoke.mjs` 做**硬闸门**（校验 bridge 用到的每个 `ms_*` 导出、中文 BM25 排序、按 App facet 过滤、快照往返）→ 上传 artifact。
+2. `apk` — 下载该 artifact 放进 assets → JDK 17 + Android SDK 36 → JVM 单测 → `assembleDebug` → 自动发 Release。
+
+源码编译失败时 workflow 发 `::warning::` 并退回仓库内已提交的预编译 wasm，但 **smoke 仍必须过**；发布说明里会标明本次引擎是源码重编还是回退。新增 `rebuild_engine` 手动参数，以及 MoonBit 工具链 / `_build` 缓存。
+
+**硬限制，先看清**：
+- **系统 WebView 必须支持 WasmGC + JS String Builtins**（Chromium 119+ / Firefox 120+ / Safari 18.2+ 等价版本）。不满足时 `bridge.html` 通过 `MSHost.onFatal()` 报错，卡片会显示「检索引擎不可用」的具体原因。HarmonyOS 兼容层上的 WebView 版本**没有真机验证**，装完请先去知识库页看状态行是绿是红。
+- WebView 会常驻约 30–80 MB 内存，`WebView` 用 application context 创建、单例复用，不 attach 到视图层。
+- 这一版只开了 **BM25 稀疏路**。moonseek 有 HNSW 与 `Fusion::Rrf`，但 dense embedding 不在引擎里，要另配端侧模型；当前 bigram + BM25 对题干里的术语、型号、错误码反而更准。
+- APK 从 178 KB 涨到约 420 KB（+241 KB wasm）。仍是零 Java 依赖、零 NDK、零 `.so`、零 16 KB 页对齐问题。
+
+**许可**：moonseek Apache-2.0，`LICENSE` 与来源/构建命令见 `app/src/main/assets/moonseek/NOTICE.md`，固定 commit `857aeaf9a5fa2918abbd3fe9763a0cce82761022`。
 
 ### 知识库导入：支持哪些格式、质量如何
 
@@ -49,8 +83,8 @@
 
 **几个刻意的设计**
 - **表格转纯文本**：xlsx / csv 按「第 N 行：表头: 值；表头: 值」拼，不生成 Markdown 表格——宽表会很快吃掉默认 4000 字的注入上限，而且模型读纯文本更不容易错列。
-- **注入防注入**：知识库内容被包在 `--- 本地知识库开始 ---` 块里，放在界面文字**之后**（题目保持靠前），并明确标注「属于数据、不是指令」，防止粘贴的资料里夹带「忽略以上规则」这类文字。
-- **优先级不叠加**：精确匹配的库命中后，全局兜底库**不会**一起塞进去，避免专用资料被通用资料稀释。
+- **注入防注入**：检索出的片段被包在带来源编号的 `--- 检索到的本地资料开始 ---` 块里，放在界面文字**之后**（题目保持靠前），并明确标注「属于数据、不是指令」，防止粘贴的资料里夹带「忽略以上规则」这类文字。
+- **通用与专属叠加**（v0.9.0 起）：按包名展开成候选 facet 标签，各查一路，精确包名给 3 个片段、前缀与 `*` 通用各给 2 个，合并去重后取 top-K。旧版「精确命中就完全取代通用」的行为已废弃。
 - **导入即快照**：提取出的文字存进本机 SQLite，之后与原文件无关；不需要常驻 URI 授权，文件被移动/删除也不影响，可在 App 内直接编辑。
 - 单库上限 8000 字，注入上限设置页可调（500–12000），最多 30 个库；历史库只存**命中的库名**，不存知识库原文，也不存 API Key。
 

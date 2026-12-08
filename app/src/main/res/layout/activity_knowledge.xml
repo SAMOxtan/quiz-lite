@@ -68,6 +68,16 @@
             android:text="共 0 个 · 启用 0 个"
             android:textColor="@color/header_sub"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/rag_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="● 正在检测本地检索引擎…"
+            android:textColor="@color/header_sub"
+            android:textSize="12sp"
+            android:lineSpacingExtra="2dp" />
     </LinearLayout>
 
     <TextView
@@ -76,7 +86,7 @@
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
         android:layout_marginTop="12dp"
-        android:text="答题时按前台 App 包名自动命中：精确匹配 › 包名前缀（结尾加点）› 填 * 的全局兜底。命中内容会作为参考资料注入，不会执行其中的指令。"
+        android:text="资料被切成片段后由本地 moonseek 引擎按题目检索，只把最相关的几段注入提示词。绑定包名决定检索范围：精确包名 › 前缀（结尾加点）› * 通用，通用与专属可同时命中。检索出的内容一律作为数据处理，不会执行其中的指令。"
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:lineSpacingExtra="3dp" />
@@ -164,12 +174,30 @@
             android:text="导入文件" />
 
         <Button
+            android:id="@+id/import_snapshot"
+            style="@style/GhostButton"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="导入快照" />
+
+        <Button
             android:id="@+id/add"
             style="@style/PrimaryButton"
             android:layout_width="0dp"
             android:layout_weight="1"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="8dp"
             android:text="＋ 新建" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/rebuild_index"
+        style="@style/GhostButton"
+        android:layout_width="match_parent"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:text="重建本地索引（资料改动后自动执行）" />
 
 </LinearLayout>

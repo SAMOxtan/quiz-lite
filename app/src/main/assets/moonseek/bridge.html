@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>QuizLite · moonseek engine</title></head>
+<body style="margin:0;background:transparent">
+<script>
+/*
+ * QuizLite <-> moonseek WasmGC bridge.
+ *
+ * The wasm bytes are NOT fetched: file:// pages cannot fetch() sibling assets
+ * under modern WebView CORS rules. Instead MSHost.wasmBase64() hands the exact
+ * bytes over the JavascriptInterface boundary once, we decode them here and
+ * instantiate with the JS String Builtins proposal.
+ *
+ * Frozen upstream ABI (moonseek web/api.mbt):
+ *   ms_init ms_add ms_set_facets ms_search_faceted_fields ms_get
+ *   ms_save_b64 ms_load_b64 ms_count ms_terms ms_delete
+ * All text crosses as JS strings; results are JSON strings.
+ */
+(function () {
+  'use strict';
+
+  var api = null;
+  var ready = false;
+  var fatal = '';
+  var seq = 0;
+
+  function host() { return window.MSHost; }
+
+  function decodeB64(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function err(e) { return String((e && e.message) || e || 'unknown error'); }
+
+  function ok(data) { return { ok: true, data: data }; }
+  function bad(e) { return { ok: false, error: err(e) }; }
+
+  function need() {
+    if (!ready) throw new Error(fatal || 'engine not ready');
+    return api;
+  }
+
+  // One chunk = one document. `title` carries the source name + heading
+  // breadcrumb (weight 3), `body` is the chunk text (weight 1). The `pkg`
+  // facet holds every binding token of the source knowledge base, so the
+  // engine itself applies the per-app filter BEFORE ranking.
+  function addBatch(docs) {
+    var ex = need();
+    for (var i = 0; i < docs.length; i++) {
+      var d = docs[i];
+      var e = ex.ms_add(d.id, d.title, d.body);
+      if (e) return bad(e);
+      if (d.labels && d.labels.length) {
+        var pairs = [];
+        for (var j = 0; j < d.labels.length; j++) pairs.push(d.labels[j]);
+        var f = ex.ms_set_facets(d.id, JSON.stringify([['pkg', pairs]]));
+        if (f) return bad(f);
+      }
+    }
+    return ok({ count: ex.ms_count() });
+  }
+
+  function searchFaceted(query, label, limit) {
+    var ex = need();
+    var filters = JSON.stringify([['pkg', label]]);
+    var raw = ex.ms_search_faceted_fields(query, filters, limit | 0, 0, 'pkg');
+    var parsed = JSON.parse(raw || '{}');
+    if (parsed.error) return bad(parsed.error);
+    var hits = parsed.hits || [];
+    var out = [];
+    for (var i = 0; i < hits.length; i++) {
+      var h = hits[i];
+      var body = ex.ms_get(h.id, 'body');
+      if (!body) continue;
+      out.push({
+        id: h.id,
+        score: h.score,
+        source: h.title || '',
+        body: body,
+        label: label
+      });
+    }
+    return ok({ hits: out, total: parsed.total || out.length });
+  }
+
+  function dispatch(cmd, args) {
+    switch (cmd) {
+      case 'ping':   return ok({ ready: ready, count: need().ms_count(), terms: need().ms_terms() });
+      case 'init':   need().ms_init(); return ok({ count: 0 });
+      case 'add':    return addBatch(args.docs || []);
+      case 'search': return searchFaceted(args.query || '', args.label || '*', args.limit || 5);
+      case 'save':   return ok({ b64: need().ms_save_b64(), count: need().ms_count() });
+      case 'load': {
+        var e = need().ms_load_b64(args.b64 || '');
+        if (e) return bad(e);
+        return ok({ count: need().ms_count() });
+      }
+      case 'get':    return ok({ text: need().ms_get(args.id || '', args.field || 'body') });
+      case 'delete': return ok({ removed: need().ms_delete(args.id || '') });
+      default:       return bad('unknown command: ' + cmd);
+    }
+  }
+
+  window.MS = {
+    isReady: function () { return ready; },
+    fatal: function () { return fatal; },
+
+    // Called by Java through WebView.evaluateJavascript. All arguments are
+    // JSON strings quoted by org.json.JSONObject.quote() on the Java side.
+    exec: function (cmd, argsJson, cbId) {
+      var result;
+      try { result = dispatch(cmd, JSON.parse(argsJson || '{}')); }
+      catch (e) { result = bad(e); }
+      // Deliver asynchronously so the Java caller never blocks the UI thread
+      // inside evaluateJavascript's ValueCallback.
+      setTimeout(function () {
+        host().onResult(cbId, JSON.stringify(result));
+      }, 0);
+    },
+
+    boot: function () {
+      try {
+        var bytes = decodeB64(host().wasmBase64());
+        WebAssembly.instantiate(bytes, {}, {
+          builtins: ['js-string'],
+          importedStringConstants: '_'
+        }).then(function (mod) {
+          api = mod.instance.exports;
+          var snap = host().snapshotBase64();
+          if (snap) {
+            var e = api.ms_load_b64(snap);
+            if (e) {
+              host().onWarn('快照加载失败，已重建空索引：' + e);
+              api.ms_init();
+            }
+          } else {
+            api.ms_init();
+          }
+          ready = true;
+          host().onReady(JSON.stringify({
+            count: api.ms_count(),
+            terms: api.ms_terms(),
+            restored: !!snap
+          }));
+        }).catch(function (e) {
+          fatal = 'WasmGC 实例化失败：' + err(e)
+            + '（当前系统 WebView 可能不支持 WasmGC / js-string-builtins，请升级 Android System WebView）';
+          host().onFatal(fatal);
+        });
+      } catch (e) {
+        fatal = '引擎启动失败：' + err(e);
+        host().onFatal(fatal);
+      }
+    }
+  };
+
+  window.MS.boot();
+})();
+</script>
+</body>
+</html>
