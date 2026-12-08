@@ -297,7 +297,11 @@ public final class MoonseekIndex {
         public String content = "";   // preview fallback
     }
 
-    public interface Progress { void on(int indexedChunks, String currentSource); }
+    public interface Progress {
+        void on(int indexedChunks, String currentSource);
+        /** Called when a document hit MAX_CHUNKS_PER_DOC and its tail was NOT indexed. */
+        default void onTruncated(String sourceName) {}
+    }
 
     /**
      * Incremental rebuild from the local knowledge bases.
@@ -389,7 +393,8 @@ public final class MoonseekIndex {
                         s.content == null ? "" : s.content));
             }
             try {
-                RagChunker.splitStream(docId, s.name, reader,
+                RagChunker.Stats st = RagChunker.splitStreamWithStats(
+                        docId, s.name, reader,
                         RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP, c -> {
                             try {
                                 batch[0].put(new JSONObject()
@@ -408,6 +413,7 @@ public final class MoonseekIndex {
                                 throw new RuntimeException("index batch failed", e);
                             }
                         });
+                if (st.truncated && progress != null) progress.onTruncated(s.name);
             } finally {
                 try { reader.close(); } catch (IOException ignored) {}
             }

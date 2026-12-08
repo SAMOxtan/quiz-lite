@@ -185,6 +185,90 @@ public class KnowledgeStore extends SQLiteOpenHelper {
     /** Compatibility overload: treat the preview as the full text. */
     public long upsert(Entry e) { return upsert(e, e.content == null ? "" : e.content); }
 
+    // ------------------------------------------------------------------ streaming full text
+
+    private static final class FileMeta {
+        String preview = "";
+        int chars;
+        String hash = "";
+    }
+
+    /** One streaming pass: SHA-256 over bytes + UTF-8 char count + 8000-char preview. */
+    private static FileMeta inspect(File f) throws IOException {
+        FileMeta m = new FileMeta();
+        MessageDigest md;
+        try { md = MessageDigest.getInstance("SHA-256"); }
+        catch (Exception e) { throw new IOException("SHA-256 unavailable", e); }
+        StringBuilder preview = new StringBuilder();
+        int chars = 0;
+        try (FileInputStream fis = new FileInputStream(f);
+             java.security.DigestInputStream dis = new java.security.DigestInputStream(fis, md);
+             BufferedReader r = new BufferedReader(new InputStreamReader(dis, StandardCharsets.UTF_8))) {
+            String line;
+            boolean first = true;
+            while ((line = r.readLine()) != null) {
+                if (!first) {
+                    chars++;
+                    if (preview.length() < MAX_CONTENT_CHARS) preview.append('\n');
+                }
+                first = false;
+                chars += line.length();
+                int room = MAX_CONTENT_CHARS - preview.length();
+                if (room > 0) preview.append(line, 0, Math.min(line.length(), room));
+            }
+        }
+        m.preview = preview.toString();
+        m.chars = chars;
+        StringBuilder h = new StringBuilder();
+        for (byte x : md.digest()) h.append(String.format("%02x", x & 0xff));
+        m.hash = h.toString();
+        return m;
+    }
+
+    /**
+     * Store an ALREADY-EXTRACTED full-text file without ever materialising the
+     * document as a Java String. The Rust bridge writes it; here we only
+     * inspect it (streaming), rename it to `kb_&lt;id&gt;.txt`, and record metadata.
+     *
+     * This is the path used by enhanced parsing of multi-megabyte documents.
+     *
+     * @param fullTextFile a private UTF-8 file; it will be MOVED (not copied)
+     * @return row id, or -1 on failure
+     */
+    public long upsert(Entry e, File fullTextFile) {
+        if (fullTextFile == null || !fullTextFile.isFile()) return upsert(e, (String) null);
+        SQLiteDatabase db = getWritableDatabase();
+        // 1) Metadata-only pass obtains/creates the row id without touching
+        //    body columns (a large document must not be replaced by a preview).
+        long id = upsert(e, (String) null);
+        if (id < 0) return -1;
+        try {
+            FileMeta meta = inspect(fullTextFile);
+            File target = fullTextFile(id);
+            if (target.isFile() && !target.delete()) { /* replaced by rename below */ }
+            if (!fullTextFile.renameTo(target)) {
+                // Different filesystem or rename blocked: stream-copy instead.
+                try (FileInputStream in = new FileInputStream(fullTextFile);
+                     FileOutputStream out = new FileOutputStream(target)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            if (!fullTextFile.delete() && fullTextFile.isFile()) { /* best effort */ }
+            ContentValues body = new ContentValues();
+            body.put("content", meta.preview);
+            body.put("content_file", target.getName());
+            body.put("content_chars", meta.chars);
+            body.put("content_hash", meta.hash);
+            db.update(TABLE, body, "_id=?", new String[]{String.valueOf(id)});
+            return id;
+        } catch (Throwable t) {
+            android.util.Log.w("QuizLite.Kb", "streaming full-text upsert failed", t);
+            return -1;
+        }
+    }
+
     public List<Entry> list() { return query(null); }
 
     public List<Entry> listEnabled() { return query("enabled=1"); }

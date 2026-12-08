@@ -294,6 +294,13 @@ jobs:
             fi
             if [ -z "$SO" ]; then echo "NO_SO_PRODUCED"; exit 1; fi
             echo "slim .so: $(stat -c%s "$SO") bytes"
+            # v0.10.2: the streaming entry point MUST be exported, otherwise
+            # the host silently falls back to the byte[] path on every device.
+            if ! strings "$SO" | grep -qF "Java_com_samo_quizlite_enhanced_Entry_nativeParseToFile"; then
+              echo "STREAMING_ABI_MISSING -> refusing to ship this .so"
+              exit 1
+            fi
+            echo "STREAMING_ABI_OK nativeParseToFile exported"
             echo '```'
           ) > "$RUNNER_TEMP/slim-so.log" 2>&1
           RC=$?
@@ -385,7 +392,8 @@ jobs:
           assert any(n.endswith('libql_xberg.so') for n, _ in so), 'slim .so missing'
           blob = b''.join(z.read(n) for n in dex)
           assert b'Lcom/samo/quizlite/enhanced/Entry;' in blob, 'Entry missing from dex'
-          print('OK: dex + libql_xberg.so + Entry present')
+          assert b'parseToFile' in blob, 'streaming parseToFile method missing from dex'
+          print('OK: dex + libql_xberg.so + Entry + parseToFile present')
           PY
           RC=$?
           if [ "$RC" -ne 0 ]; then

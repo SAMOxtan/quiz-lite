@@ -75,6 +75,40 @@ public final class ExtractionQuality {
         }
     }
 
+    /** Streaming equivalent of {@link #of(String)}: constant memory even for a 20 MB document. */
+    public static Metrics ofReader(java.io.BufferedReader reader) throws java.io.IOException {
+        Metrics m = new Metrics();
+        // Keep only the last 3 characters so a mojibake marker spanning a
+        // boundary is still detected, without holding the whole text.
+        StringBuilder window = new StringBuilder(4);
+        String line;
+        boolean first = true;
+        while ((line = reader.readLine()) != null) {
+            if (!first) countChar('\n', m, window);
+            first = false;
+            for (int i = 0; i < line.length(); i++) countChar(line.charAt(i), m, window);
+        }
+        return finish(m);
+    }
+
+    private static void countChar(char c, Metrics m, StringBuilder window) {
+        m.totalChars++;
+        if (Character.isWhitespace(c)) {
+            window.setLength(0);
+            return;
+        }
+        m.visibleChars++;
+        if (isBad(c)) m.badChars++;
+        else if (isReadable(c)) m.readableChars++;
+
+        if (window.length() >= 3) window.deleteCharAt(0);
+        window.append(c);
+        String w = window.toString();
+        for (String marker : MOJIBAKE) {
+            if (w.endsWith(marker)) { m.mojibakeHits++; break; }
+        }
+    }
+
     public static Metrics of(String text) {
         Metrics m = new Metrics();
         if (text == null || text.isEmpty()) return m;
@@ -98,6 +132,10 @@ public final class ExtractionQuality {
                 m.readableChars++;
             }
         }
+        return finish(m);
+    }
+
+    private static Metrics finish(Metrics m) {
 
         // Mojibake markers count as bad characters too (3 chars each).
         m.badChars += m.mojibakeHits * 3;

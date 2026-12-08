@@ -23,7 +23,12 @@ import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -45,6 +50,8 @@ public class KnowledgeActivity extends Activity {
     private Bitmap activePreview;
     private AlertDialog progressDialog;
     private volatile boolean alive = true;
+    /** Extracted UTF-8 text waiting for the user to press Save. Moved into the KB on save. */
+    private volatile File pendingTextFile;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -216,6 +223,7 @@ public class KnowledgeActivity extends Activity {
         alive = false;
         io.shutdownNow();
         releasePreview();
+        cleanupPendingText();
         if (progressDialog != null && progressDialog.isShowing()) {
             try { progressDialog.dismiss(); } catch (Throwable ignored) {}
             progressDialog = null;
@@ -305,6 +313,7 @@ public class KnowledgeActivity extends Activity {
         io.execute(() -> {
             int chunks = -1;
             String error = "";
+            final List<String> truncated = new ArrayList<>();
             try {
                 List<MoonseekIndex.Source> sources = new ArrayList<>();
                 List<BufferedReader> readers = new ArrayList<>();
@@ -323,13 +332,20 @@ public class KnowledgeActivity extends Activity {
                         sources.add(s);
                     }
                     chunks = MoonseekIndex.get(getApplicationContext()).rebuild(sources,
-                            (n, name) -> runOnUiThread(() -> {
-                                if (dlg.isShowing()) {
-                                    dlg.setMessage("本次新增索引 " + n + " 个片段\n当前：" + name
-                                            + "\n\n未改动的资料会跳过；大批量资料也可在电脑上"
-                                            + "用 moonseek 原生版预建快照后导入。");
+                            new MoonseekIndex.Progress() {
+                                @Override public void on(int n, String name) {
+                                    runOnUiThread(() -> {
+                                        if (dlg.isShowing()) {
+                                            dlg.setMessage("本次新增索引 " + n + " 个片段\n当前：" + name
+                                                    + "\n\n未改动的资料会跳过；大批量资料也可在电脑上"
+                                                    + "用 moonseek 原生版预建快照后导入。");
+                                        }
+                                    });
                                 }
-                            }));
+                                @Override public void onTruncated(String name) {
+                                    if (!truncated.contains(name)) truncated.add(name);
+                                }
+                            });
                 } finally {
                     // MoonseekIndex closes readers it consumes; close the rest
                     // (e.g. unchanged docs or an early failure) so no FD leaks.
@@ -345,8 +361,18 @@ public class KnowledgeActivity extends Activity {
             runOnUiThread(() -> {
                 try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
                 if (!alive) return;
-                if (n >= 0) toast("索引完成：" + n + " 个片段");
-                else toast("索引失败：" + err);
+                if (n >= 0) {
+                    String msg = "索引完成：" + n + " 个片段";
+                    if (!truncated.isEmpty()) {
+                        msg += "\n⚠ " + truncated.size() + " 份资料超过单文档 "
+                                + RagChunker.MAX_CHUNKS_PER_DOC + " 片段上限，尾部未入库："
+                                + String.join("、", truncated.subList(0,
+                                        Math.min(3, truncated.size())))
+                                + (truncated.size() > 3 ? " 等" : "")
+                                + "。建议拆分成多份文档。";
+                    }
+                    toast(msg);
+                } else toast("索引失败：" + err);
                 updateRagStatus();
             });
         });
@@ -462,8 +488,9 @@ public class KnowledgeActivity extends Activity {
             content.setText(imported.text);
             enabled.setChecked(true);
             delete.setVisibility(View.GONE);
-            int fullChars = imported.fullText.isEmpty()
-                    ? imported.text.length() : imported.fullText.length();
+            long fullChars = imported.fullChars > 0 ? imported.fullChars
+                    : (imported.fullText.isEmpty() ? imported.text.length()
+                                                   : imported.fullText.length());
             String sizeNote = fullChars > KnowledgeStore.MAX_CONTENT_CHARS
                     ? "\n\n全文 " + fullChars + " 字；编辑框仅显示前 "
                       + KnowledgeStore.MAX_CONTENT_CHARS + " 字预览，不修改内容直接保存会"
@@ -568,22 +595,31 @@ public class KnowledgeActivity extends Activity {
             e.content = c;
             e.enabled = enabled.isChecked();
             final boolean edited = !c.equals(baseText);
+            final File streamedFile = (!edited && imported != null
+                    && !imported.fullTextPath.isEmpty())
+                    ? new File(imported.fullTextPath) : null;
             final String fullToStore;
-            if (!edited && imported != null && !imported.fullText.isEmpty()) {
-                fullToStore = imported.fullText;          // enhanced parse, whole document
+            if (streamedFile != null) {
+                fullToStore = null;                       // handled by the File overload
+            } else if (!edited && imported != null && !imported.fullText.isEmpty()) {
+                fullToStore = imported.fullText;          // legacy enhanced parse
             } else if (!edited && existing != null && existing.hasFullTextFile()) {
-                fullToStore = null;                       // metadata-only edit, keep the file
+                fullToStore = null;                       // metadata-only, keep the file
             } else {
                 fullToStore = c;                          // user edited -> that is the text
             }
             io.execute(() -> {
-                long id = store.upsert(e, fullToStore);
+                long id = streamedFile != null
+                        ? store.upsert(e, streamedFile)
+                        : store.upsert(e, fullToStore);
                 runOnUiThread(() -> {
                     if (id < 0) {
-                        toast("最多只能建 " + KnowledgeStore.MAX_LIBS + " 个知识库，请先删掉一个");
+                        toast("保存失败：知识库已达 " + KnowledgeStore.MAX_LIBS
+                                + " 个上限，或全文写入异常（已自动保留原资料）");
                         return;
                     }
                     dialog.dismiss();
+                    cleanupPendingText();     // already moved into kb_<id>.txt
                     reload();
                     toast(imported == null ? "已保存" : "导入并保存成功");
                     rebuildIndex();
@@ -672,18 +708,31 @@ public class KnowledgeActivity extends Activity {
 
         io.execute(() -> {
             // SAF: always via ContentResolver.openInputStream, never uri.getPath().
-            // The bytes are a snapshot -- we never keep the URI or take a persistent grant.
-            // Enhanced parsing needs the full file (tens of MB are normal there).
+            // v0.10.2: the raw bytes are STREAMED to a private file, never held
+            // in a byte[] on the Java heap. The enhanced plugin reads that file
+            // via Rust and writes extracted text to another file; only a short
+            // status string crosses JNI. No persistent URI grant is taken.
             int maxBytes = EnhancedParser.enabled(KnowledgeActivity.this)
                     ? 64 * 1024 * 1024 : DocumentParser.MAX_FILE_BYTES;
-            byte[] bytes = readAll(uri, maxBytes);
-            if (cancelled.get() || !alive) { finishImport(); return; }
+            long stamp = System.nanoTime();
+            File raw = new File(getFilesDir(), "import_raw_" + stamp + ".bin");
+            File txt = new File(getFilesDir(), "import_text_" + stamp + ".txt");
+            long staged = stageImport(uri, raw, maxBytes);
+            if (staged < 0) {
+                deleteQuietly(raw);
+                runOnUiThread(() -> toast("文件超过 " + (maxBytes / 1024 / 1024) + " MB 上限"));
+                finishImport(); return;
+            }
+            if (staged == 0 || cancelled.get() || !alive) {
+                deleteQuietly(raw); finishImport(); return;
+            }
 
-            DocumentParser.Result parsed = parseDocument(name, bytes);
+            DocumentParser.Result parsed = parseDocument(name, raw, txt, staged);
             PdfScanProbe.Result scan = null;
             // The enhanced engine already resolved PDFs (incl. OCR-capable
             // builds); the built-in scan probe would only produce false alarms.
-            if (!lastEnhancedUsed && isPdfBytes(bytes)) {
+            if (!lastEnhancedUsed && isPdfFile(raw, staged)) {
+                byte[] bytes = readAllFile(raw, DocumentParser.MAX_FILE_BYTES);
                 int chars = parsed.text == null ? 0 : parsed.text.trim().length();
                 scan = PdfScanProbe.probe(KnowledgeActivity.this, bytes, chars);
                 // A garbled text layer is NOT a scan: the quality gate already refused it.
@@ -699,8 +748,10 @@ public class KnowledgeActivity extends Activity {
                     parsed.metrics.markNoTextLayer();
                 }
             }
+            deleteQuietly(raw);            // only the built-in PDF probe needed it
             if (cancelled.get() || !alive) {
                 recycleScanPreview(scan);
+                cleanupPendingText();
                 finishImport();
                 return;
             }
@@ -836,13 +887,44 @@ public class KnowledgeActivity extends Activity {
     /** Enhanced parser first; ANY failure silently falls back to the built-in one. */
     private boolean lastEnhancedUsed;
 
-    private DocumentParser.Result parseDocument(String name, byte[] bytes) {
+    /**
+     * Prefer the streaming path: Rust reads `raw` and writes UTF-8 text to
+     * `txt`. The Java heap only ever holds an 8000-char preview, so a 20 MB
+     * document costs the same memory as a one-line note.
+     */
+    private DocumentParser.Result parseDocument(String name, File raw, File txt, long rawSize) {
+        EnhancedParser.FileResult fr = EnhancedParser.parseToFile(this, name, raw, txt);
+        if (fr.supported && fr.ok) {
+            lastEnhancedUsed = true;
+            pendingTextFile = txt;
+            DocumentParser.Result r = new DocumentParser.Result();
+            r.fullTextPath = txt.getAbsolutePath();
+            r.fullChars = fr.chars;
+            r.tables = fr.tables;
+            r.text = readPreview(txt, KnowledgeStore.MAX_CONTENT_CHARS);
+            r.quality = DocumentParser.Quality.GOOD;
+            r.note = "增强解析（xberg 1.5.5，流式）：完整提取正文"
+                    + (fr.tables > 0 ? "与 " + fr.tables + " 张表格" : "")
+                    + "；全文未进 Java 内存";
+            r.detected = "增强解析";
+            try (BufferedReader q = textReader(txt)) {
+                r.metrics = ExtractionQuality.ofReader(q);
+            } catch (Exception e) {
+                r.metrics = ExtractionQuality.of(r.text);
+            }
+            return r;
+        }
+
+        // Old plugin / plugin failure: fall back to the byte[] path. The
+        // built-in parser is capped at 12 MB, so this stays bounded.
+        byte[] bytes = readAllFile(raw, DocumentParser.MAX_FILE_BYTES);
         String text = EnhancedParser.parse(this, name, bytes);
         lastEnhancedUsed = text != null;
         if (text == null) return DocumentParser.parse(name, bytes);
 
         DocumentParser.Result r = new DocumentParser.Result();
-        r.fullText = text;                       // untruncated -> private file -> indexer
+        r.fullText = text;
+        r.fullChars = text.length();
         r.text = text.length() > KnowledgeStore.MAX_CONTENT_CHARS
                 ? text.substring(0, KnowledgeStore.MAX_CONTENT_CHARS) : text;
         r.quality = DocumentParser.Quality.GOOD;
@@ -850,6 +932,88 @@ public class KnowledgeActivity extends Activity {
         r.detected = "增强解析";
         r.metrics = ExtractionQuality.of(r.text);
         return r;
+    }
+
+    // ------------------------------------------------------------------ staging helpers
+
+    /** Stream a content:// URI to a private file; never builds a giant byte[]. */
+    private long stageImport(Uri uri, File dst, long maxBytes) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            if (in == null) return 0;
+            byte[] buf = new byte[32768];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > maxBytes) {
+                    out.flush();
+                    return -1;
+                }
+            }
+            out.flush();
+            return total;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static BufferedReader textReader(File f) throws Exception {
+        return new BufferedReader(new InputStreamReader(
+                new FileInputStream(f), StandardCharsets.UTF_8));
+    }
+
+    /** Read only the first `limit` characters, holding at most that many in memory. */
+    private static String readPreview(File f, int limit) {
+        StringBuilder b = new StringBuilder();
+        try (BufferedReader r = textReader(f)) {
+            String line;
+            boolean first = true;
+            while ((line = r.readLine()) != null && b.length() < limit) {
+                if (!first) b.append('\n');
+                first = false;
+                int room = limit - b.length();
+                b.append(line, 0, Math.min(line.length(), room));
+            }
+        } catch (Exception ignored) {}
+        return b.toString();
+    }
+
+    private static byte[] readAllFile(File f, int maxBytes) {
+        try (FileInputStream in = new FileInputStream(f);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > maxBytes) return new byte[0];
+            }
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            return new byte[0];
+        }
+    }
+
+    private static boolean isPdfFile(File f, long size) {
+        if (size < 5) return false;
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] h = new byte[5];
+            return in.read(h) == 5 && h[0] == '%' && h[1] == 'P'
+                    && h[2] == 'D' && h[3] == 'F';
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void cleanupPendingText() {
+        File f = pendingTextFile;
+        pendingTextFile = null;
+        deleteQuietly(f);
+    }
+
+    private static void deleteQuietly(File f) {
+        if (f != null && f.isFile() && !f.delete()) { /* best effort */ }
     }
 
     private static String stripExt(String name) {

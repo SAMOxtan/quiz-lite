@@ -64,6 +64,11 @@ public final class DocumentParser {
          * the WHOLE document instead of only the first 8000 characters.
          */
         public String fullText = "";
+        /** Preferred: Rust wrote the untruncated text straight to this private file. */
+        public String fullTextPath = "";
+        /** Character count of the FULL text (may exceed MAX_CONTENT_CHARS). */
+        public long fullChars;
+        public int tables;
         public String note = "";
         public String detected = "";
         /** Populated for every parse: the UI shows this so quality is never implicit. */

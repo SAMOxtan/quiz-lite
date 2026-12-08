@@ -106,6 +106,51 @@ public class RagLogicTest {
     }
 
     @Test
+    public void chunker_statsReportsTruncationInsteadOfHidingIt() throws Exception {
+        // Each line is longer than the chunk cap, so roughly one chunk per
+        // line: enough lines to actually reach MAX_CHUNKS_PER_DOC.
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < RagChunker.MAX_CHUNKS_PER_DOC + 50; i++) {
+            b.append("第").append(i).append("行");
+            for (int j = 0; j < 40; j++) b.append("内容");
+            b.append('\n');
+        }
+        java.io.BufferedReader r = new java.io.BufferedReader(new java.io.StringReader(b.toString()));
+        RagChunker.Stats st = RagChunker.splitStreamWithStats(
+                "kbX", "巨型", r, 120, 20, c -> { });
+        assertEquals(RagChunker.MAX_CHUNKS_PER_DOC, st.chunks);
+        assertTrue("truncation must be visible to the UI", st.truncated);
+    }
+
+    @Test
+    public void chunker_statsNotTruncatedForSmallDoc() throws Exception {
+        java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.StringReader("第一章 绪论\n实践是认识的基础"));
+        RagChunker.Stats st = RagChunker.splitStreamWithStats(
+                "kb1", "政治", r, 512, 80, c -> { });
+        assertEquals(1, st.chunks);
+        assertFalse(st.truncated);
+    }
+
+    @Test
+    public void quality_ofReaderMatchesOfStringAndDetectsMojibake() throws Exception {
+        String clean = "第一章 绪论\n交通费上限 300 元，实践是检验真理的唯一标准。\n第十章 报销\n";
+        ExtractionQuality.Metrics a = ExtractionQuality.of(clean);
+        ExtractionQuality.Metrics b = ExtractionQuality.ofReader(
+                new java.io.BufferedReader(new java.io.StringReader(clean)));
+        assertEquals(a.verdict, b.verdict);
+        assertEquals(a.badChars, b.badChars);
+        assertEquals(a.readableChars, b.readableChars);
+        assertEquals(a.visibleChars, b.visibleChars);
+
+        String bad = "正常的中文说明\n锟斤拷乱码内容混进来了\n";
+        ExtractionQuality.Metrics g = ExtractionQuality.ofReader(
+                new java.io.BufferedReader(new java.io.StringReader(bad)));
+        assertEquals(ExtractionQuality.Verdict.GARBLED, g.verdict);
+        assertTrue(g.mojibakeHits > 0);
+    }
+
+    @Test
     public void chunker_streamMatchesInMemory() throws Exception {
         String text = "# 第一章 唯物论\n实践是认识的基础\n认识对实践有反作用";
         List<RagChunker.Chunk> inMemory = RagChunker.split("kb3", "政治", text, 512, 80);

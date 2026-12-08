@@ -172,20 +172,25 @@ public final class EnhancedParser {
 
     // ------------------------------------------------------------------ parse
 
+    private static Class<?> loadEntry(Context c) throws Exception {
+        File dir = pluginDir(c);
+        File dexOut = new File(dir, "dex");
+        if (!dexOut.isDirectory() && !dexOut.mkdirs()) return null;
+        File libDir = new File(dir, "lib");
+        DexClassLoader cl = new DexClassLoader(
+                pluginApk(c).getAbsolutePath(),
+                dexOut.getAbsolutePath(),
+                libDir.getAbsolutePath(),
+                EnhancedParser.class.getClassLoader());
+        return Class.forName(ENTRY, true, cl);
+    }
+
     /** @return extracted text, or null when the plugin is absent/broken -> caller falls back. */
     public static String parse(Context c, String fileName, byte[] bytes) {
         if (!enabled(c) || !installed(c)) return null;
         try {
-            File dir = pluginDir(c);
-            File dexOut = new File(dir, "dex");
-            if (!dexOut.isDirectory() && !dexOut.mkdirs()) return null;
-            File libDir = new File(dir, "lib");
-            DexClassLoader cl = new DexClassLoader(
-                    pluginApk(c).getAbsolutePath(),
-                    dexOut.getAbsolutePath(),
-                    libDir.getAbsolutePath(),
-                    EnhancedParser.class.getClassLoader());
-            Class<?> entry = Class.forName(ENTRY, true, cl);
+            Class<?> entry = loadEntry(c);
+            if (entry == null) return null;
             Object text = entry.getMethod("parse", String.class, byte[].class)
                     .invoke(null, fileName, bytes);
             if (text == null || text.toString().trim().isEmpty()) return null;
@@ -194,6 +199,66 @@ public final class EnhancedParser {
             Log.w(TAG, "enhanced parse failed, falling back: " + t);
             return null;
         }
+    }
+
+    /** Result of the streaming entry point. Never carries document text. */
+    public static final class FileResult {
+        public boolean ok;
+        /** true when the plugin is new enough to expose parseToFile at all. */
+        public boolean supported;
+        public long chars;
+        public int tables;
+        public String status = "";
+        public String error = "";
+        public File output;
+    }
+
+    /**
+     * Stream a staged raw document through the plugin WITHOUT bringing the
+     * extracted text into the Java heap.
+     *
+     * SAF has already written the raw bytes to `input`; Rust reads it and
+     * writes UTF-8 text to `output`. Only a short status string crosses JNI.
+     *
+     * @return a FileResult. {@code supported=false} means an OLD plugin APK
+     *         without parseToFile -- the caller should fall back to parse().
+     *         Never returns null and never throws.
+     */
+    public static FileResult parseToFile(Context c, String fileName, File input, File output) {
+        FileResult r = new FileResult();
+        r.output = output;
+        if (!enabled(c) || !installed(c)) return r;
+        try {
+            Class<?> entry = loadEntry(c);
+            if (entry == null) return r;
+            java.lang.reflect.Method m;
+            try {
+                m = entry.getMethod("parseToFile",
+                        String.class, String.class, String.class);
+            } catch (NoSuchMethodException oldPlugin) {
+                Log.i(TAG, "plugin has no parseToFile; host will use legacy parse()");
+                return r;    // supported stays false
+            }
+            r.supported = true;
+            Object status = m.invoke(null, fileName,
+                    input.getAbsolutePath(), output.getAbsolutePath());
+            r.status = status == null ? "" : status.toString();
+            String[] p = r.status.split("\\|", 3);
+            if (p.length >= 3 && "OK".equals(p[0]) && output.isFile() && output.length() > 0) {
+                r.ok = true;
+                try { r.chars = Long.parseLong(p[1]); } catch (NumberFormatException ignored) {}
+                try { r.tables = Integer.parseInt(p[2]); } catch (NumberFormatException ignored) {}
+            } else {
+                r.error = r.status.isEmpty() ? "插件无返回" : r.status;
+                // A failed run must not leave a half-written text file behind.
+                if (output.isFile() && !output.delete()) Log.w(TAG, "failed output delete");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "streaming enhanced parse failed, falling back: " + t);
+            r.error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            if (output.isFile() && !output.delete()) Log.w(TAG, "failed output delete");
+        }
+        return r;
     }
 
     /** Cheap self-check for the UI: is the plugin actually loadable right now? */

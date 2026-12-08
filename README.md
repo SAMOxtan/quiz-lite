@@ -126,6 +126,26 @@
 
 **探针现在覆盖**：23 个 chunk（含一份 12k+ 字的长文档）、尾部唯一标记「文末密钥ABCD」必须能被检索到（证明全文而非预览入库）、`delete_many` 必须精确减少 1 条、快照往返恢复 23/23、跨 App 不泄漏、来源名不为空。CI 里 `python3 integration/run_pipeline.py` 是硬闸门。
 
+### v0.10.2 增强解析全程流式 + 截断可见
+
+上一版留了两个工程缺口，本版关掉：
+
+**① 几十 MB 文档不再进 Java 堆。** 旧链路是 `SAF → byte[] → JNI → Rust String → Java String → 写文件`，峰值内存可能数百 MB。现在：
+
+```
+SAF InputStream ──流式──> filesDir/import_raw_*.bin
+        └─ Rust std::fs::read ─> xberg::extract ─> filesDir/import_text_*.txt (UTF-8)
+                                     └─ JNI 只回 "OK|chars|tables"（约 30 字节）
+Java 侧只读 8000 字预览 + 流式质量统计 + 流式 SHA-256
+保存时文件直接 rename 成 kb_<id>.txt，不经过 String
+```
+
+插件新增 `Entry.parseToFile(String fileName, String inputPath, String outputPath)`，对应 JNI 导出 `Java_com_samo_quizlite_enhanced_Entry_nativeParseToFile`。旧的 `parse(String, byte[])` 保留给自检和**旧插件 APK**：宿主反射不到新方法就自动退回 byte[] 路径，不会报错。CI 有两道硬闸门——`.so` 必须导出该符号、插件 dex 必须含 `parseToFile`，缺一不发插件。
+
+`ExtractionQuality.ofReader()` 用固定 3 字符滑窗做全文乱码/乱码标记统计，与 `of(String)` 判定一致，内存恒定；`RagChunker.splitStreamWithStats()` 同理。Rust 的 `src/xberg_logic.rs` 被 JNI 桥和 CI 冒烟**以源码级模块共用**，冒烟不再是复制版逻辑，并新增了「原始文件 → UTF-8 文件 → 尾部标记可回读、无 .tmp 残留」的断言。
+
+**② 超过单文档上限不再静默。** `MAX_CHUNKS_PER_DOC` 提到 10000（约 500 万字符）；真被截断时 `MoonseekIndex.Progress.onTruncated()` 把文档名报给 UI，重建结束的 toast 明确列出「⚠ N 份资料尾部未入库，建议拆分」，不再悄悄丢内容。
+
 **仍需真机确认**：JNI / `DexClassLoader` 加载 `libql_xberg.so`、Android WebView 生命周期、HarmonyOS 系统 WebView 是否支持 WasmGC + js-string builtins、中文/表格的真实解析效果。数据面已通，运行环境未验。
 
 ### 知识库导入：支持哪些格式、质量如何

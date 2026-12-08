@@ -49,6 +49,12 @@ public final class RagChunker {
         public String source = "";
     }
 
+    /** Outcome of a streaming split. `truncated` makes a silently cut document visible. */
+    public static final class Stats {
+        public int chunks;
+        public boolean truncated;
+    }
+
     /** A line that looks like a heading becomes the breadcrumb for following chunks. */
     private static boolean looksLikeHeading(String line) {
         if (line.isEmpty() || line.length() > 60) return false;
@@ -119,8 +125,9 @@ public final class RagChunker {
      * Shared engine for both the in-memory and streaming entry points.
      * Lines are consumed lazily; chunks are handed to the sink immediately.
      */
-    private static int feed(String docId, String source, Iterator<String> rawLines,
-                            int cap, int ov, Consumer<Chunk> sink) {
+    private static Stats feed(String docId, String source, Iterator<String> rawLines,
+                              int cap, int ov, Consumer<Chunk> sink) {
+        Stats st = new Stats();
         StringBuilder buf = new StringBuilder();
         List<String> headings = new ArrayList<>();
         String carry = "";           // last heading, kept across an overlap boundary
@@ -149,7 +156,10 @@ public final class RagChunker {
         if (buf.length() > 0 && n < MAX_CHUNKS_PER_DOC) {
             sink.accept(make(docId, source, headings, buf.toString(), n++));
         }
-        return n;
+        st.chunks = n;
+        // If lines remain, we stopped at MAX_CHUNKS_PER_DOC rather than EOF.
+        st.truncated = rawLines.hasNext();
+        return st;
     }
 
     private static Chunk make(String docId, String src, List<String> breadcrumb,
@@ -187,10 +197,33 @@ public final class RagChunker {
     public static int splitStream(String docId, String source, BufferedReader reader,
                                   int size, int overlap, Consumer<Chunk> sink)
             throws IOException {
+        return splitStreamWithStats(docId, source, reader, size, overlap, sink).chunks;
+    }
+
+    /** Streaming split that reports whether MAX_CHUNKS_PER_DOC cut the document. */
+    public static Stats splitStreamWithStats(String docId, String source,
+                                             BufferedReader reader,
+                                             int size, int overlap,
+                                             Consumer<Chunk> sink) throws IOException {
+        return splitStreamWithStats(docId, source, readerIterator(reader), size, overlap, sink);
+    }
+
+    private static Stats splitStreamWithStats(String docId, String source,
+                                              Iterator<String> lines,
+                                              int size, int overlap,
+                                              Consumer<Chunk> sink) throws IOException {
         int cap = size <= 0 ? DEFAULT_SIZE : Math.max(120, size);
         int ov = overlap < 0 ? 0 : Math.min(overlap, cap / 3);
         String src = source == null ? "" : source.trim();
-        Iterator<String> lines = new Iterator<String>() {
+        try {
+            return feed(docId, src, lines, cap, ov, sink);
+        } catch (java.io.UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static Iterator<String> readerIterator(BufferedReader reader) {
+        return new Iterator<String>() {
             private String next;
             private boolean primed;
 
@@ -211,11 +244,6 @@ public final class RagChunker {
                 return v;
             }
         };
-        try {
-            return feed(docId, src, lines, cap, ov, sink);
-        } catch (java.io.UncheckedIOException e) {
-            throw e.getCause();
-        }
     }
 
     /** Total chunks across all docs, used for the import progress line. */
