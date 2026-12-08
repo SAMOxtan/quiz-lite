@@ -27,7 +27,9 @@ publish = false
 
 [lib]
 name = "ql_xberg"
-crate-type = ["cdylib"]
+# `rlib` is only so `cargo run --example smoke` has a linkable lib target;
+# cargo-ndk still emits exactly one libql_xberg.so from the cdylib.
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Only the document formats QuizLite actually imports. `no-ort-target` was

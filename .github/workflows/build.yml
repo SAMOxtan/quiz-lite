@@ -259,8 +259,10 @@ jobs:
             # Static "the extractor is registered" checks are not enough --
             # this actually feeds tiny real documents through xberg::extract.
             echo "=== parse smoke (host target, identical feature set) ==="
-            if ! cargo run --manifest-path crates/ql-xberg-bridge/Cargo.toml \\
-                 --example smoke 2>&1 | tail -60; then
+            cargo run --manifest-path crates/ql-xberg-bridge/Cargo.toml --example smoke 2>&1 | tee "$RUNNER_TEMP/parse-smoke.log"
+            SMOKE_RC=${PIPESTATUS[0]}
+            tail -30 "$RUNNER_TEMP/parse-smoke.log"
+            if [ "$SMOKE_RC" -ne 0 ] || ! grep -q "PARSE_SMOKE_OK" "$RUNNER_TEMP/parse-smoke.log"; then
               echo "PARSE_SMOKE_FAILED -> refusing to ship the trimmed plugin"
               exit 1
             fi
