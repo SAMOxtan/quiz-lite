@@ -39,7 +39,7 @@ public final class EnhancedParser {
     private static final String ENTRY = "com.samo.quizlite.enhanced.Entry";
     private static final int CONNECT_MS = 15000;
     private static final int READ_MS = 60000;
-    private static final int MAX_PLUGIN_BYTES = 96 * 1024 * 1024;
+    private static final long MAX_PLUGIN_BYTES = 256L * 1024 * 1024;
 
     private EnhancedParser() {}
 
@@ -101,20 +101,23 @@ public final class EnhancedParser {
             return r;
         }
 
-        byte[] apk = fetch(new URL(base + APK_NAME), MAX_PLUGIN_BYTES);
-        String actual = sha256(apk);
-        if (!expected.equalsIgnoreCase(actual)) {
-            r.message = "校验失败：下载包与 Release 公布的 SHA256 不一致，已丢弃";
-            return r;
-        }
-
         File dir = pluginDir(c);
         if (!dir.isDirectory() && !dir.mkdirs()) {
             r.message = "无法创建插件目录";
             return r;
         }
         File tmp = new File(dir, APK_NAME + ".tmp");
-        write(tmp, apk);
+        // Stream to disk while hashing: the plugin can be >100 MB and must
+        // never be held in a byte[] on a phone.
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        long size = downloadTo(new URL(base + APK_NAME), tmp, md, MAX_PLUGIN_BYTES);
+        String actual = hex(md.digest());
+        if (!expected.equalsIgnoreCase(actual)) {
+            if (!tmp.delete()) Log.w(TAG, "rejected tmp delete failed");
+            r.message = "校验失败：下载包与 Release 公布的 SHA256 不一致，已丢弃";
+            return r;
+        }
+
         File dst = pluginApk(c);
         if (dst.isFile() && !dst.delete()) Log.w(TAG, "old plugin delete failed");
         if (!tmp.renameTo(dst)) {
@@ -126,8 +129,8 @@ public final class EnhancedParser {
         sp(c).edit().putString("version", "1.5.5")
                 .putString("sha256", actual).commit();
         r.ok = true;
-        r.bytes = apk.length;
-        r.message = "已安装增强解析（" + (apk.length / 1024 / 1024) + " MB）";
+        r.bytes = size;
+        r.message = "已安装增强解析（" + (size / 1024 / 1024) + " MB）";
         return r;
     }
 
@@ -228,10 +231,34 @@ public final class EnhancedParser {
         }
     }
 
-    private static void write(File f, byte[] b) throws Exception {
-        try (FileOutputStream o = new FileOutputStream(f)) {
-            o.write(b);
-            o.flush();
+    private static long downloadTo(URL url, File dst, MessageDigest md, long max)
+            throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(CONNECT_MS);
+        conn.setReadTimeout(READ_MS);
+        conn.setRequestMethod("GET");
+        try {
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("HTTP " + code + "：" + url);
+            }
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(dst)) {
+                byte[] buf = new byte[32768];
+                long total = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    md.update(buf, 0, n);
+                    total += n;
+                    if (total > max) throw new IllegalStateException("下载内容超出上限");
+                }
+                out.flush();
+                return total;
+            }
+        } finally {
+            conn.disconnect();
         }
     }
 
@@ -241,8 +268,7 @@ public final class EnhancedParser {
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
     }
 
-    private static String sha256(byte[] b) throws Exception {
-        byte[] d = MessageDigest.getInstance("SHA-256").digest(b);
+    private static String hex(byte[] d) {
         String h = new BigInteger(1, d).toString(16);
         while (h.length() < 64) h = "0" + h;
         return h;

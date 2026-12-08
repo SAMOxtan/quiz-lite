@@ -38,6 +38,12 @@ android {
             excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES',
                          'META-INF/LICENSE*', 'META-INF/NOTICE*']
         }
+        jniLibs {
+            // The host unzips the .so into filesDir itself, so compressing it
+            // inside the plugin APK costs nothing at load time and cuts the
+            // download from ~124 MB to a fraction of that.
+            useLegacyPackaging = true
+        }
     }
 }
 
