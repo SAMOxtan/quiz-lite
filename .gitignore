@@ -1,0 +1,12 @@
+# Gradle / build output
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+
+# --- private release signing material (NEVER commit) ---
+app/release.keystore
+*.jks
+*.keystore
+quizlite-release-keystore.zip

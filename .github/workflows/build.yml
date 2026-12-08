@@ -32,6 +32,11 @@ env:
   MOONSEEK_REPO: https://github.com/NaIWaniubi/moonseek.git
   MOONSEEK_REF: 857aeaf9a5fa2918abbd3fe9763a0cce82761022
   WASM_ASSET: app/src/main/assets/moonseek/web.wasm
+  # Optional release signing. Empty when the repository secrets are absent.
+  QL_KEYSTORE_PASSWORD: ${{ secrets.QL_KEYSTORE_PASSWORD }}
+  # Certificate SHA-256 of the delivered keystore. Compared after every sign
+  # so a swapped / wrong key can never be published as a QuizLite release.
+  QL_EXPECTED_CERT_SHA256: C188C021AF822D3560716728729E15A0A353140E55F24B0E5707DE1F61317CFB
 
 jobs:
   build:
@@ -206,6 +211,25 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x ./gradlew
 
+      - name: Restore release keystore (optional)
+        id: keystore
+        shell: bash
+        env:
+          QL_KEYSTORE_BASE64: ${{ secrets.QL_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${QL_KEYSTORE_BASE64:-}" ] || [ -z "${QL_KEYSTORE_PASSWORD:-}" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置 QL_KEYSTORE_BASE64 / QL_KEYSTORE_PASSWORD；本次仍发布 debug 构建（未签名）"
+            exit 0
+          fi
+          printf '%s' "$QL_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+          chmod 600 app/release.keystore
+          keytool -list -keystore app/release.keystore \
+            -storepass "$QL_KEYSTORE_PASSWORD" -alias quizlite > /dev/null
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::release keystore restored ($(stat -c%s app/release.keystore) bytes)"
+
       # Real cross-language probe: Java (RagChunker/RagQuery/RagLabels/
       # RagPrompt) -> bridge.html dispatch -> committed moonseek WasmGC.
       # Catches field-name drift, facet isolation leaks, empty citations and
@@ -225,6 +249,33 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log"
+
+      - name: Build signed release APK
+        id: signed_apk
+        if: steps.keystore.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble-release.log"
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          if [ -z "$APK" ]; then echo "::error::assembleRelease 没有产出 APK"; exit 1; fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print -quit)
+          if [ -z "$APKSIGNER" ]; then echo "::error::找不到 apksigner"; exit 1; fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee "$RUNNER_TEMP/signature.log"
+          grep -q "Verifies" "$RUNNER_TEMP/signature.log" \
+            || { echo "::error::apksigner verify 未通过"; exit 1; }
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/signature.log" \
+            || { echo "::error::缺少 v2 签名"; exit 1; }
+
+          GOT=$(grep 'Signer #1 certificate SHA-256 digest' "$RUNNER_TEMP/signature.log" \
+                | head -1 | sed 's/.*: //' | tr -d ':' | tr 'a-f' 'A-F')
+          WANT="$QL_EXPECTED_CERT_SHA256"
+          if [ "$GOT" != "$WANT" ]; then
+            echo "::error::证书指纹不匹配 got=$GOT want=$WANT；拒绝发布（密钥可能被替换）"
+            exit 1
+          fi
+          echo "::notice::签名校验通过 证书 SHA-256=$GOT  size=$(stat -c%s "$APK") bytes"
 
       # ---------------------------------------------------------------- optional plugin
       #
@@ -408,12 +459,13 @@ jobs:
         run: |
           echo "::warning::增强解析插件未产出（主 APK 不受影响）；诊断见 run summary / commit comment。"
 
-      - name: Upload debug APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
-          name: QuizLite-debug-${{ github.sha }}
+          name: QuizLite-apks-${{ github.sha }}
           path: |
             app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             QuizLite-enhanced-parser.apk
             QuizLite-enhanced-parser.apk.sha256
           retention-days: 14
@@ -446,17 +498,25 @@ jobs:
           ENGINE_REBUILT: ${{ steps.rebuild.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
-          if [ -z "$APK" ]; then
-            echo "::error::未找到 debug APK，取消发布"
-            exit 1
+          # Prefer the SIGNED release APK. When signing secrets are absent we
+          # fall back to the debug build but say so loudly in the notes.
+          SIGNED_NOTE=""
+          if [ "${{ steps.signed_apk.outcome }}" = "success" ]; then
+            APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+            if [ -z "$APK" ]; then echo "::error::签名步骤成功但找不到 release APK"; exit 1; fi
+            echo "::notice::发布签名 release APK（私有 keystore，v2/v3，debuggable=false）"
+          else
+            APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+            if [ -z "$APK" ]; then echo "::error::未找到 debug APK，取消发布"; exit 1; fi
+            SIGNED_NOTE="\n- ⚠ 本次为 **debug 构建（未签名）**：仓库未配置 \`QL_KEYSTORE_BASE64\` / \`QL_KEYSTORE_PASSWORD\`，或签名校验未通过。正式签名版配置后会自动切换。"
+            echo "::warning::发布未签名 debug 构建"
           fi
           # Use the ACTUAL wasm that went into this APK. A successful opt-in
           # rebuild replaces it, so the locked sha256 is not necessarily it.
           ENGINE_SHA=$(sha256sum "$WASM_ASSET" | awk '{print $1}')
 
-          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，本次 sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
-            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_SHA" "$ENGINE_REBUILT")
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，本次 sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。%b\n' \
+            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_SHA" "$ENGINE_REBUILT" "$SIGNED_NOTE")
 
           if [ "$REF_TYPE" = "tag" ]; then
             TAG="$REF_NAME"
@@ -472,7 +532,7 @@ jobs:
             TAG="lite-nightly"
             PRERELEASE=true
             TITLE="轻答 QuizLite · 滚动构建"
-            OUT="QuizLite-debug.apk"
+            OUT="${{ steps.signed_apk.outcome == 'success' && 'QuizLite-release.apk' || 'QuizLite-debug.apk' }}"
           fi
 
           cp "$APK" "$OUT"

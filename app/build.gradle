@@ -2,6 +2,22 @@ plugins {
     id 'com.android.application'
 }
 
+// ---------------------------------------------------------------------------
+// Optional release signing.
+//
+// The private keystore is NEVER committed. CI restores it from the repository
+// secrets QL_KEYSTORE_BASE64 / QL_KEYSTORE_PASSWORD into app/release.keystore
+// (gitignored). When those are absent (local build, fork, PR) we deliberately
+// produce an UNSIGNED release APK instead of failing -- the workflow then
+// keeps publishing the debug build and marks it as unsigned in the notes.
+//
+// Only TWO secrets are needed: the key password equals the store password and
+// the alias is fixed below.
+// ---------------------------------------------------------------------------
+def releaseKeystore = file('release.keystore')
+def qlStorePassword = System.getenv('QL_KEYSTORE_PASSWORD')
+def canSignRelease = qlStorePassword != null && !qlStorePassword.isEmpty() && releaseKeystore.isFile()
+
 android {
     namespace 'com.samo.quizlite'
     compileSdk 36
@@ -10,13 +26,33 @@ android {
         applicationId 'com.samo.quizlite'
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName '0.10.2'
+        versionCode 16
+        versionName '0.10.3'
+    }
+
+    signingConfigs {
+        release {
+            if (canSignRelease) {
+                storeFile releaseKeystore
+                storePassword qlStorePassword
+                keyAlias 'quizlite'
+                keyPassword qlStorePassword
+                enableV1Signing false
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            // untouched: rolling builds without secrets still work
+        }
         release {
             minifyEnabled false
+            if (canSignRelease) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
