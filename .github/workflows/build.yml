@@ -70,7 +70,7 @@ jobs:
           fi
           echo "sha256=$ACTUAL" >> "$GITHUB_OUTPUT"
           echo "已提交引擎：$(stat -c%s "$WASM_ASSET") bytes · sha256=$ACTUAL · pin=$MOONSEEK_REF"
-          echo "- 引擎：已提交 WASM（SHA256 锁定，本次不重编）" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 引擎：已提交 WASM（SHA256 锁定，pin=$MOONSEEK_REF）" >> "$GITHUB_STEP_SUMMARY"
 
       - name: ABI + Chinese BM25 + facet + snapshot smoke test
         shell: bash
@@ -82,8 +82,9 @@ jobs:
 
       # ---------------------------------------------------------------- opt-in rebuild
       #
-      # Only for an explicit upgrade check. Trigger with the workflow_dispatch
-      # checkbox, or by including [rebuild-engine] in the commit message.
+      # ONLY the explicit workflow_dispatch checkbox enables this. No
+      # commit-message magic: documentation that mentions the flag would
+      # otherwise trigger a full rebuild by accident.
       # A successful rebuild replaces the wasm for THIS run's APK only; it is
       # never pushed back. To make an upgrade permanent, commit the new wasm
       # together with its updated moonbit/WASM_SHA256.
@@ -92,10 +93,9 @@ jobs:
         id: gate
         env:
           REBUILD_INPUT: ${{ inputs.rebuild_engine == true && 'true' || 'false' }}
-          HEAD_MSG: ${{ github.event.head_commit.message || '' }}
         shell: bash
         run: |
-          if [ "$REBUILD_INPUT" = "true" ] || [[ "$HEAD_MSG" == *"[rebuild-engine]"* ]]; then
+          if [ "$REBUILD_INPUT" = "true" ]; then
             echo "do=true" >> "$GITHUB_OUTPUT"
             echo "已请求源码重编；失败会回退到已提交的 wasm"
           else
@@ -250,7 +250,6 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-          ENGINE_SHA: ${{ steps.verify.outputs.sha256 }}
           ENGINE_REBUILT: ${{ steps.rebuild.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -259,8 +258,11 @@ jobs:
             echo "::error::未找到 debug APK，取消发布"
             exit 1
           fi
+          # Use the ACTUAL wasm that went into this APK. A successful opt-in
+          # rebuild replaces it, so the locked sha256 is not necessarily it.
+          ENGINE_SHA=$(sha256sum "$WASM_ASSET" | awk '{print $1}')
 
-          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，本次 sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
             "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_SHA" "$ENGINE_REBUILT")
 
           if [ "$REF_TYPE" = "tag" ]; then

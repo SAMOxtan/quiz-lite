@@ -25,14 +25,13 @@ QuizLite 的检索核心不在这个目录，也不在 Java 里。它在
 3. `node moonbit/smoke.mjs` — ABI / 中文 BM25 / facet / 快照硬闸门
 4. JVM 单测 → `assembleDebug` → 发 Release
 
-**不 clone 上游、不装 MoonBit 工具链、不跑 `moon build`**。原因很实际：MoonBit 仍是 pre-1.0，`latest` 工具链解析不到 pin commit 的 `moonbitlang/async@0.22.4`，实测每次源码编译都失败回退；既然产物已经可复现地锁定，每次空转只是浪费时间和增加一个故障点。
+**不 clone 上游、不装 MoonBit 工具链、不跑 `moon build`**。原因很实际：MoonBit 仍是 pre-1.0，全新工具链若不先 `moon update`，registry 缓存里解析不到 pin commit 依赖的 `moonbitlang/async@0.22.4`（前两轮 CI 就都卡在这里并回退）；补上 `moon update` 后可以编过，但产物既然已经可复现地锁定，每次重编仍然只是多花几十秒、多一个受上游 registry 影响的网络依赖点。
 
 ### 什么时候才需要重编
 
-只在**升级 moonseek** 时，两种方式任选：
+只在**升级 moonseek** 时：手动运行 workflow，勾选 `rebuild_engine`。
 
-- 手动运行 workflow，勾选 `rebuild_engine`
-- commit message 里带 `[rebuild-engine]`
+（刻意**不用** commit message 里的标记触发——文档里只要提到那个标记就会误触发一整轮编译，已经踩过一次。）
 
 这时才会 clone `MOONSEEK_REF`、装工具链、`moon update` + `moon build --target wasm-gc --release`，并对新二进制**再跑一遍 smoke**。重编产物只在**那一次 run 的 APK** 里生效，不会推回仓库；要永久升级必须同时提交新的 `web.wasm` 和 `WASM_SHA256`，否则下次默认路径会因哈希不一致直接失败（这是防「换了引擎没换锁」的硬闸门）。
 

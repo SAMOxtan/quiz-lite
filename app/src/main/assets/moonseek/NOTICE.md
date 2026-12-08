@@ -41,8 +41,9 @@ SHA256 is locked in `moonbit/WASM_SHA256`; CI verifies it and runs
 ranking, per-app facet filtering, snapshot round-trip) on every run.
 
 CI does **not** rebuild on every push — the binary is already reproducible
-from the pinned commit, and MoonBit's pre-1.0 toolchain frequently fails to
-resolve the pinned `moonbitlang/async` dependency. A source rebuild is opt-in
-(`rebuild_engine` dispatch input, or `[rebuild-engine]` in the commit message)
-and is only needed when upgrading moonseek. In that case also commit the new
-`web.wasm` together with an updated `moonbit/WASM_SHA256`.
+from the pinned commit. MoonBit's pre-1.0 toolchain also needs `moon update`
+before it can resolve the pinned `moonbitlang/async` dependency, so an
+unconditional rebuild adds a fragile network step for no benefit. A source
+rebuild is opt-in via the `rebuild_engine` workflow_dispatch input and is only
+needed when upgrading moonseek. In that case also commit the new `web.wasm`
+together with an updated `moonbit/WASM_SHA256`.

@@ -57,9 +57,9 @@
 
 **CI 编译流程**（`.github/workflows/build.yml`）是**单 job、默认零源码编译**：wasm 已经随仓库提交，并用 `moonbit/WASM_SHA256` 锁定字节，所以正常路径只有「校验 SHA256 → `node moonbit/smoke.mjs` 硬闸门 → JDK 17 + Android SDK 36 → JVM 单测 → `assembleDebug` → 自动发 Release」。不 clone 上游、不装 MoonBit 工具链、不跑 `moon build`、不跨 job 传 artifact。
 
-实测依据：MoonBit 仍是 pre-1.0，`latest` 工具链解析不到 pin commit 依赖的 `moonbitlang/async@0.22.4`，前两轮 CI 的源码编译步都以 `module was not found in the registry` 失败回退——产物既然已可复现地锁定，每次空转只是浪费时间和多一个故障点。
+实测依据：MoonBit 仍是 pre-1.0，全新工具链不先 `moon update` 就解析不到 pin commit 依赖的 `moonbitlang/async@0.22.4`，前两轮 CI 的源码编译步都以 `module was not found in the registry` 失败回退；补上 `moon update` 能编过，但产物既然已可复现地锁定，每次空转只是多花几十秒并多一个受上游 registry 影响的网络依赖点。
 
-**只有升级引擎时才重编**：手动运行 workflow 勾 `rebuild_engine`，或 commit message 带 `[rebuild-engine]`。这时才 clone `MOONSEEK_REF` → `moon update` + `moon build --target wasm-gc --release` → 对新 wasm 再跑一遍 smoke；产物只在**那次 run 的 APK** 里生效，要永久升级必须同时提交新 `web.wasm` 与 `WASM_SHA256`，否则下次默认路径会因哈希不一致直接失败。重编失败发 `::warning::` 并贴完整诊断，不阻断发布。Release 说明会记录引擎 sha256 与本次是否重编。
+**只有升级引擎时才重编**：手动运行 workflow 勾 `rebuild_engine`（刻意不用 commit message 标记——文档里提到它都会误触发一整轮编译，已经踩过一次）。这时才 clone `MOONSEEK_REF` → `moon update` + `moon build --target wasm-gc --release` → 对新 wasm 再跑一遍 smoke；产物只在**那次 run 的 APK** 里生效，要永久升级必须同时提交新 `web.wasm` 与 `WASM_SHA256`，否则下次默认路径会因哈希不一致直接失败。重编失败发 `::warning::` 并贴完整诊断，不阻断发布。Release 说明记录的是**实际打进本次 APK 的 wasm sha256** 与是否重编。
 
 **硬限制，先看清**：
 - **系统 WebView 必须支持 WasmGC + JS String Builtins**（Chromium 119+ / Firefox 120+ / Safari 18.2+ 等价版本）。不满足时 `bridge.html` 通过 `MSHost.onFatal()` 报错，卡片会显示「检索引擎不可用」的具体原因。HarmonyOS 兼容层上的 WebView 版本**没有真机验证**，装完请先去知识库页看状态行是绿是红。
