@@ -589,7 +589,8 @@ jobs:
           root = os.environ['RUNNER_TEMP']
           lines = []
           for name in ('engine-smoke.log', 'moon-update.log', 'moon-check.log',
-                       'moon-build.log', 'unit-tests.log', 'assemble.log'):
+                       'moon-build.log', 'unit-tests.log', 'assemble.log',
+                       'assemble-release.log', 'signature.log'):
               path = os.path.join(root, name)
               if os.path.isfile(path):
                   with open(path, encoding='utf-8', errors='ignore') as f:
