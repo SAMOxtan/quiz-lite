@@ -8,7 +8,7 @@ public class QuizApp extends Application {
     public void onCreate() {
         // Must be first: on devices without adb (HarmonyOS compatibility layer),
         // this is the only way to learn why a launch failed.
-        CrashLog.install(this);
+        try { CrashLog.install(this); } catch (Throwable ignored) {}
         super.onCreate();
         // On some vendor compatibility layers android.util.Xml can throw at
         // class-init time. Losing the accelerated parser is recoverable; a

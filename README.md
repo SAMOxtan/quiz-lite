@@ -1,3 +1,7 @@
+> **v0.10.6（2026-12-08）· 闪退定位与安全模式**：v0.10.5 装完仍「打开闪退」，根因是上一版的崩溃提示用了 `DecorView.post` + `AlertDialog`，在部分兼容层上窗口 token 尚未就绪，弹窗自身再抛 `BadTokenException`，形成「闪退 → 下次弹窗又崩 → 永远看不到日志」的死循环。本版把提示彻底换成**程序化全屏安全模式**：`MainActivity.onCreate` 先读 `crash.log`，有记录就直接 `setContentView` 一个零依赖页面（完整堆栈 + 复制 + 清除重试），完全不碰主题/布局资源；`setContentView(R.layout.activity_main)` 与其余全部初始化各包一层 `try/catch(Throwable)`，任一失败都记录堆栈并落到同一安全页。`QuizApp` 的崩溃处理器改为显式匿名类，避免启动最早的 lambda 反糖。新增 3 个启动安全单测。
+>
+> **请这样拿日志**：装 v0.10.6 → 打开（应停在「轻答 · 安全模式」而不是闪退）→ 点「复制日志」发我 → 点「清除日志并重试正常启动」可验证主界面是否恢复。
+>
 > **v0.10.5（2026-12-08）· 启动兼容修复**：① 把 `<monochrome>` 从 `mipmap-anydpi-v26` 移到 **`mipmap-anydpi-v33`**（Android 12 及以下与部分定制兼容层不再解析 themed-icon 标签），另补 5 档密度的 legacy PNG 图标，任何启动器都能拿到图标；② `QuizApp` / `MainActivity` 启动路径加容错，平台 XML 工厂、通知渠道、悬浮按钮初始化任一抛错都不再导致打不开；③ 新增 `CrashLog`：启动崩溃把机型 + 完整堆栈写进 app-private `crash.log`，下次打开自动弹出、一键复制，无需 adb；④ CI 改为显式 `apksigner` 签 v2/v3，并逐项打印 v1/v2/v3 与 APK 结构诊断。
 >
 > 关于签名：仍用同一把私有 keystore，**v0.10.3 / v0.10.4 可直接覆盖安装**；v0.10.2 及更早（AOSP debug key）必须先卸载。`minSdk 26` 上 apksigner 会跳过 v1（JAR）签名，这不影响标准 Android 设备安装，CI 会把结果写进诊断日志。

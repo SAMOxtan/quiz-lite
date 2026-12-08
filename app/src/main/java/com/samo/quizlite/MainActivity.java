@@ -77,10 +77,41 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-        // Deferred until the window is attached so the dialog can be shown even
-        // when the previous launch died inside Application.onCreate.
-        getWindow().getDecorView().post(() -> CrashLog.showIfAny(MainActivity.this));
+
+        // 1) A previous crash means the full UI is unsafe on this device. Show
+        //    a programmatic, dependency-free screen with the full stack trace.
+        String previous = CrashLog.read(this);
+        if (previous != null) {
+            CrashLog.showSafeScreen(this, "检测到上次启动崩溃", previous);
+            return;
+        }
+
+        // 2) Even layout inflation can fail on a compatibility layer (bad
+        //    theme attribute, vector drawable, missing style). Catch it.
+        boolean layoutOk;
+        try {
+            setContentView(R.layout.activity_main);
+            layoutOk = true;
+        } catch (Throwable t) {
+            CrashLog.record(this, t);
+            layoutOk = false;
+        }
+        if (!layoutOk) {
+            CrashLog.showSafeScreen(this, "主界面布局加载失败", CrashLog.read(this));
+            return;
+        }
+
+        // 3) Isolate every non-essential startup step. Any Throwable is
+        //    recorded and surfaced on a safe screen instead of killing launch.
+        try {
+            setupFull();
+        } catch (Throwable t) {
+            CrashLog.record(this, t);
+            CrashLog.showSafeScreen(this, "启动初始化失败", CrashLog.read(this));
+        }
+    }
+
+    private void setupFull() {
         prefs = new QuizPrefs(this);
 
         preset = findViewById(R.id.preset);
