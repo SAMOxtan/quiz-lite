@@ -97,6 +97,25 @@
 - 动态代码必须校验：下载包与同 Release 公布的 `.sha256` 不一致直接丢弃。下载地址可在对话框里改成自建镜像。
 - Rust 侧用 `catch_unwind` 兜住 panic，返回 `null` 时宿主自动回退，绝不把 native 崩溃传给 ART。
 
+### 端到端链路实测（知识库 → 增强解析 → moonseek → prompt）
+
+`python3 integration/run_pipeline.py` 是可复现的跨语言探针，不需要 Android SDK / Gradle / NDK / 网络：
+
+1. 用真实 `RagChunker / RagQuery / RagLabels / RagPrompt` 把「增强解析产出的文本」切成 chunk，生成与 `MoonseekIndex.rebuild()` **字节同构**的 JSON（`id/title/body/labels`），以及 `MoonseekIndex.search()` 会用的 query 与 facet 候选；
+2. 在 Node VM 里**执行仓库里那份 `bridge.html` 脚本**（不是直接调 wasm exports），用假 `MSHost` 走完整的 `init → add → save → search(query,label,limit) → init → load` 命令链；
+3. 把命中结果交回真实 `RagPrompt.assemble()`，断言来源名、防注入标注、跨 App 隔离、快照往返。
+
+该探针已挂进 CI。实测结果：3 个库（通用 `*` / `com.tencent.mm` / `com.other.app`）→ 3 chunk → 全部命令 `ok`；专属库与通用库**同时命中**，另一个 App 的文档不泄漏；`hits[].title` 确实存在（来源名不退化成「本地资料」）；MSK3 快照 4072 字符往返恢复 3/3；120 chunk 压测下 facet 分别返回 60 / 60 / 120 且快照恢复完整。**数据链路是通的。**
+
+实测同时暴露的边界（都不是链路断裂，但离「完美」有距离）：
+
+- **8000 字硬上限**：`parseDocument()` 把增强解析结果截到 `KnowledgeStore.MAX_CONTENT_CHARS`，入库只留前 8000 字。增强解析能读几十 MB，但后面的分块/索引看到的永远只有这 8000 字。要吃下大文件得改成「原文落文件 + 分块流式入库」，属于架构改动。
+- **`RagQuery` 每行只取前 8 个 bigram**：长题干的后半段关键词会被丢掉（实测「微信内交通费报销的单笔上限」→ `…"交通" OR "通费" OR "费报" OR "100"…`，「报销」「上限」没进 query）。短题干反而更准。当前仍能靠「交通」命中，但复杂长题有召回风险。
+- **面包屑不精确**：`RagChunker` 一个 chunk 跨多个标题时只记最后一个标题；标题与文件名相同时会出现「微信报销细则.xlsx · 微信报销细则.xlsx」这种重复来源。
+- **引擎不可用时不回退**：`QuizController.resolveKnowledge()` 明确没有 Java 检索回退，WasmGC 起不来就「不带资料作答」并在答案前打 ⚠。HarmonyOS 的系统 WebView 若不支持 WasmGC / js-string builtins，整个知识库功能会失效——这仍是**真机未验证**的最大风险点。
+- **UI 语义滞后**：知识库列表仍用 `KnowledgeMatcher.tierLabel()` 显示「精确匹配 / 全局兜底」，而实际检索是「通用组 + 专属组叠加取配额」。显示与行为不一致。
+- 探针覆盖的是**数据面**：JNI / `DexClassLoader` / Android WebView 生命周期 / 真机 WasmGC 支持仍只能靠装机自检确认。
+
 ### 知识库导入：支持哪些格式、质量如何
 
 **全部 8 种都能导入，但分两档**，界面会明确告诉你属于哪一档，不悄悄糊弄：

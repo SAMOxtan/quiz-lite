@@ -206,6 +206,14 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x ./gradlew
 
+      # Real cross-language probe: Java (RagChunker/RagQuery/RagLabels/
+      # RagPrompt) -> bridge.html dispatch -> committed moonseek WasmGC.
+      # Catches field-name drift, facet isolation leaks, empty citations and
+      # broken OR/bigram recall that the pure ABI smoke test cannot see.
+      - name: End-to-end pipeline probe (Java -> bridge -> WasmGC)
+        shell: bash
+        run: python3 integration/run_pipeline.py
+
       - name: Unit tests
         shell: bash
         run: |
