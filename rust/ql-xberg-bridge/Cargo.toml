@@ -30,11 +30,17 @@ name = "ql_xberg"
 crate-type = ["cdylib"]
 
 [dependencies]
-# `no-ort-target` is xberg's own no-ORT base used by wasm/android targets:
-# pdf + office + html + xml + email + archives + quality + chunking ... but
-# explicitly NO tree-sitter, NO ocr, NO tract, NO api/mcp, NO liter-llm.
+# Only the document formats QuizLite actually imports. `no-ort-target` was
+# still pulling resvg / tokenizers / model2vec / outlook-pst / hf-hub /
+# typst-syntax / icu_segmenter / jsonschema ... which made the .so 28.5 MB.
+# The *-types features are empty (pure type aliases) and satisfy cfg gates in
+# ExtractionConfig without linking anything.
 xberg = { path = "../xberg", default-features = false,
-          features = ["no-ort-target", "excel", "tokio-runtime"] }
+          features = ["pdf", "office", "excel", "html", "xml",
+                      "layout-types", "auto-rotate-types", "paddle-ocr-types",
+                      "transcription-types", "api-types", "tokio-runtime"] }
+# Fallback used by CI if the minimal set fails to compile:
+#   features = ["no-ort-target", "excel", "tokio-runtime"]
 # Pinned: 0.22 split JNIEnv into Env/EnvUnowned (FFI-safe) and requires
 # with_env() for get_string/convert_byte_array/new_string. We only need the
 # classic 0.21 API here; the JNI symbols we export are ours, so there is no

@@ -263,6 +263,14 @@ jobs:
             cargo ndk -t arm64-v8a -o "$OUT" \
               build --release --manifest-path crates/ql-xberg-bridge/Cargo.toml 2>&1 | tail -80
             SO=$(find "$OUT" -name 'libql_xberg.so' -print -quit)
+            if [ -z "$SO" ]; then
+              echo "MINIMAL_FEATURE_SET_FAILED -> retry with no-ort-target"
+              python3 "$GITHUB_WORKSPACE/tools/patch_fallback.py" \
+                crates/ql-xberg-bridge/Cargo.toml
+              cargo ndk -t arm64-v8a -o "$OUT" \
+                build --release --manifest-path crates/ql-xberg-bridge/Cargo.toml 2>&1 | tail -60
+              SO=$(find "$OUT" -name 'libql_xberg.so' -print -quit)
+            fi
             if [ -z "$SO" ]; then echo "NO_SO_PRODUCED"; exit 1; fi
             echo "slim .so: $(stat -c%s "$SO") bytes"
             echo '```'
@@ -329,6 +337,14 @@ jobs:
           sha256sum QuizLite-enhanced-parser.apk > QuizLite-enhanced-parser.apk.sha256
           echo "built=true" >> "$GITHUB_OUTPUT"
           echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes  ($(cat QuizLite-enhanced-parser.apk.sha256))"
+
+      - name: Max-deflate plugin APK
+        if: steps.enhanced.outputs.built == 'true'
+        shell: bash
+        run: |
+          python3 tools/slim_plugin.py QuizLite-enhanced-parser.apk 2>&1 \
+            | tee "$RUNNER_TEMP/slim.log"
+          tail -20 "$RUNNER_TEMP/slim.log" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify plugin payload
         if: steps.enhanced.outputs.built == 'true'
