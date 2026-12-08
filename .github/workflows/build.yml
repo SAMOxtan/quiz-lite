@@ -241,9 +241,25 @@ jobs:
       - name: Report optional plugin build failure
         if: steps.enhanced.outcome == 'failure'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::warning::增强解析插件编译失败（主 APK 不受影响）。xberg 1.5.5 的 Kotlin API 可能需要按日志调整 enhanced/Entry.kt。"
-          tail -80 "$RUNNER_TEMP/enhanced-build.log" >> "$GITHUB_STEP_SUMMARY" || true
+          echo "::warning::增强解析插件编译失败（主 APK 不受影响）。完整诊断见本次 commit comment。"
+          python3 - <<'PY'
+          import json, os
+          root = os.environ['RUNNER_TEMP']
+          p = os.path.join(root, 'enhanced-build.log')
+          body = open(p, encoding='utf-8', errors='ignore').read()[-30000:] \
+              if os.path.isfile(p) else '(未生成日志)'
+          text = '### 增强解析插件编译诊断\n\n```text\n' + body + '\n```\n'
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(text)
+          with open(os.path.join(root, 'enhanced-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': text}, f, ensure_ascii=False)
+          PY
+          gh api -X POST \
+            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            --input "$RUNNER_TEMP/enhanced-comment.json" 2>&1 || echo "commit comment failed (non-fatal)"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
