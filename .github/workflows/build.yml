@@ -37,7 +37,7 @@ jobs:
   build:
     name: Engine gate + unit tests + debug APK + Release
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -267,54 +267,106 @@ jobs:
             "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
             --input "$RUNNER_TEMP/slim-comment.json" 2>&1 || echo "comment failed (non-fatal)"
 
-      # A deflate-only approach cannot reach 10 MB if the .so is mostly code
-      # and rodata. Probe whether the pinned upstream exposes a feature-lean
-      # JNI crate we can rebuild without tree-sitter / mcp / api / OCR.
-      - name: Probe slim xberg source build
+      # -------------------------------------------------------------- slim native
+      #
+      # The published AAR builds xberg-jni with `android-target`, which pulls
+      # in the 371-language tree-sitter grammar pack, four tract inference
+      # backends, Tesseract OCR, axum/api and rmcp/mcp -- none of which a
+      # document-to-text parser needs. crates/xberg-jni/Cargo.toml chooses
+      # features per target, so replacing that ONE line with a minimal feature
+      # set keeps every JNI symbol (and therefore the Kotlin binding, Entry.kt
+      # and the host) unchanged while shrinking the .so dramatically.
+      - name: Build slim libxberg_jni.so from pinned xberg 1.5.5
+        id: slim_so
         if: steps.enhanced.outcome == 'success'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          CARGO_BUILD_JOBS: '2'
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         shell: bash
+        timeout-minutes: 70
         run: |
           set +e
-          rm -rf "$RUNNER_TEMP/xberg"
-          git clone --depth 1 --branch v1.5.5 \
-            https://github.com/xberg-io/xberg.git "$RUNNER_TEMP/xberg" \
-            > "$RUNNER_TEMP/xberg-clone.log" 2>&1 \
-            || git clone --depth 1 https://github.com/xberg-io/xberg.git \
-                 "$RUNNER_TEMP/xberg" >> "$RUNNER_TEMP/xberg-clone.log" 2>&1
+          ROOT="$RUNNER_TEMP/xberg-slim"
+          rm -rf "$ROOT"
           {
-            echo "### xberg 源码裁剪探针"
+            echo "### slim libxberg_jni.so 编译诊断"
             echo '```text'
-            cat "$RUNNER_TEMP/xberg-clone.log" | tail -5
-            cd "$RUNNER_TEMP/xberg" 2>/dev/null || exit 0
-            git log -1 --oneline
-            echo '-- top level --'; ls
-            echo '-- Cargo.toml files (jni / core) --'
-            find . -maxdepth 3 -name Cargo.toml | grep -Ei 'jni|crates/xberg|kotlin-android' | head -20
-            echo '-- jni crate manifest --'
-            for p in $(find . -maxdepth 4 -name Cargo.toml | grep -Ei 'jni' | head -3); do
-              echo "== $p =="; cat "$p" | head -80
-            done
-            echo '-- core feature list --'
-            grep -n -A 60 '^\[features\]' crates/xberg/Cargo.toml 2>/dev/null | head -90
-            echo '-- workspace members --'
-            grep -n -A 30 '^members' Cargo.toml 2>/dev/null | head -40
+            git clone --depth 1 --branch v1.5.5 \
+              https://github.com/xberg-io/xberg.git "$ROOT" 2>&1 | tail -3 || exit 1
+            cd "$ROOT" || exit 1
+            echo "commit: $(git log -1 --oneline)"
+            rm -f rust-toolchain.toml   # pin explicitly below instead
+
+            python3 - <<'PY'
+          import re
+          p = 'crates/xberg-jni/Cargo.toml'
+          s = open(p, encoding='utf-8').read()
+          feats = ["pdf", "office", "excel", "html", "xml", "chunking", "quality",
+                   "url-config-types", "api-types", "layout-types",
+                   "auto-rotate-types", "paddle-ocr-types", "transcription-types",
+                   "embedding-presets", "static-embeddings", "reranker-presets",
+                   "sparse-embedding-presets", "late-interaction-presets",
+                   "presets", "tokio-runtime", "simd-utf8"]
+          line = ('xberg = { version = "1.5.5", path = "../xberg", '
+                  'default-features = false, features = [' +
+                  ', '.join('"' + f + '"' for f in feats) + '] }')
+          pattern = (r"(\[target\.'cfg\(target_os = \"android\"\)'\.dependencies\]\s*\n)"
+                     r"xberg = \{[^\n]+\}")
+          s2, n = re.subn(pattern, lambda m: m.group(1) + line, s)
+          assert n == 1, f'android target block not found (n={n})'
+          open(p, 'w', encoding='utf-8').write(s2)
+          print('patched android features:', len(feats))
+          print(line)
+          PY
+
+            rustup toolchain install 1.100.0 --profile minimal 2>&1 | tail -3
+            rustup default 1.100.0
+            rustup target add aarch64-linux-android 2>&1 | tail -2
+            cargo install cargo-ndk --locked 2>&1 | tail -3
+
+            sdkmanager --install "ndk;27.0.12077973" > /dev/null 2>&1
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
+            export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+            test -d "$ANDROID_NDK_HOME" || { echo "NDK missing"; exit 1; }
+            echo "NDK: $ANDROID_NDK_HOME"
+
+            cargo ndk -t arm64-v8a -o "$GITHUB_WORKSPACE/slim-jni" \
+              build --release -p xberg-jni 2>&1 | tail -60
+            SO=$(find "$GITHUB_WORKSPACE/slim-jni" -name 'libxberg_jni.so' -print -quit)
+            if [ -z "$SO" ]; then echo "NO_SO_PRODUCED"; exit 1; fi
+            echo "slim .so: $(stat -c%s "$SO") bytes"
             echo '```'
-          } > "$RUNNER_TEMP/xberg-probe.md" 2>&1
-          tail -120 "$RUNNER_TEMP/xberg-probe.md" >> "$GITHUB_STEP_SUMMARY"
+          } > "$RUNNER_TEMP/slim-so.log" 2>&1
+          RC=$?
+          tail -70 "$RUNNER_TEMP/slim-so.log" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$RC" -eq 0 ]; then
+            SO=$(find "$GITHUB_WORKSPACE/slim-jni" -name 'libxberg_jni.so' -print -quit)
+            python3 tools/swap_so.py QuizLite-enhanced-parser.apk "$SO" 2>&1 \
+              | tee "$RUNNER_TEMP/swap.log"
+            tail -4 "$RUNNER_TEMP/swap.log" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::精简 .so 编译失败，插件仍使用官方 AAR 内的原生库；诊断见 commit comment。"
+          fi
+
           python3 - <<'PY'
           import json, os
           root = os.environ['RUNNER_TEMP']
-          body = open(os.path.join(root, 'xberg-probe.md'), encoding='utf-8',
-                      errors='ignore').read()[-30000:]
-          with open(os.path.join(root, 'probe-comment.json'), 'w', encoding='utf-8') as f:
-              json.dump({'body': body}, f, ensure_ascii=False)
+          parts = []
+          for n in ('slim-so.log', 'swap.log'):
+              p = os.path.join(root, n)
+              if os.path.isfile(p):
+                  parts.append(open(p, encoding='utf-8', errors='ignore').read()[-20000:])
+          body = '### 精简 .so 编译诊断\n\n```text\n' + '\n'.join(parts) + '\n```\n'
+          with open(os.path.join(root, 'slimso-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': body[-30000:]}, f, ensure_ascii=False)
           PY
           gh api -X POST \
             "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
-            --input "$RUNNER_TEMP/probe-comment.json" 2>&1 || echo "comment failed (non-fatal)"
+            --input "$RUNNER_TEMP/slimso-comment.json" 2>&1 || echo "comment failed (non-fatal)"
 
       - name: Verify plugin payload
         if: steps.enhanced.outcome == 'success'
