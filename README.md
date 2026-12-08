@@ -1,8 +1,8 @@
-> **v0.10.2（2026-12-08）**：moonseek WasmGC 本地混合检索（中文 BM25 + 按 App facet 前置过滤 + 快照）、xberg 1.5.5 可选增强解析插件（9.04 MB，按需下载）、增强解析全程流式（Rust 写文件、JNI 只回状态）、单文档 1 万片段上限与截断可见化。滚动版 `lite-nightly` 与正式 tag `v0.10.2` 同源构建。
+> **v0.10.3（2026-12-08）**：首个**私有 keystore 签名**的正式版（`debuggable=false`，APK Signature Scheme v2/v3，CI 里对证书 SHA-256 做硬校验）。功能与 v0.10.2 相同：moonseek WasmGC 本地混合检索（中文 BM25 + 按 App facet 前置过滤 + 快照）、xberg 1.5.5 可选增强解析插件（9.04 MB，按需下载）、增强解析全程流式（Rust 写文件、JNI 只回状态）、单文档 1 万片段上限与截断可见化。
 >
 > **签名（v0.10.3 起）**：CI 支持私有 keystore 签名的 release 包（`debuggable=false`、APK Signature Scheme v2/v3、证书指纹硬校验）。仓库 secrets `QL_KEYSTORE_BASE64` + `QL_KEYSTORE_PASSWORD` 配好后，tag 与滚动版都自动发布签名包；未配置时回退 debug 构建并在 Release 说明里显式标注。
 >
-> ⚠ **迁移成本**：签名身份从 AOSP 公共 debug key 换成私有 key，**已安装旧版无法覆盖升级**，必须先卸载（会清空本机知识库与历史，建议先在知识库页导出 MSK3 快照）。v0.10.2 及更早版本仍是 debug 构建 + 正式 tag。
+> ⚠ **迁移成本**：签名身份从 AOSP 公共 debug key 换成私有 key，**已安装 v0.10.2 及更早版本无法覆盖升级**，必须先卸载（会清空本机知识库、历史问答与设置，建议先在知识库页导出 MSK3 快照）。v0.1.0–v0.10.2 全部是 debug 构建 + 正式 tag。
 
 # 轻答 QuizLite
 
