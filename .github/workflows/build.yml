@@ -244,6 +244,8 @@ jobs:
         id: slim
         if: steps.enhanced.outcome == 'success'
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           sudo apt-get update -qq > /dev/null 2>&1 || true
@@ -252,6 +254,67 @@ jobs:
             | tee "$RUNNER_TEMP/slim.log"
           echo "--- slim summary ---" >> "$GITHUB_STEP_SUMMARY"
           tail -24 "$RUNNER_TEMP/slim.log" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os
+          root = os.environ['RUNNER_TEMP']
+          body = open(os.path.join(root, 'slim.log'), encoding='utf-8',
+                      errors='ignore').read()[-30000:]
+          text = '### 插件体积诊断\n\n```text\n' + body + '\n```\n'
+          with open(os.path.join(root, 'slim-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': text}, f, ensure_ascii=False)
+          PY
+          gh api -X POST \
+            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            --input "$RUNNER_TEMP/slim-comment.json" 2>&1 || echo "comment failed (non-fatal)"
+
+      # A deflate-only approach cannot reach 10 MB if the .so is mostly code
+      # and rodata. Probe whether the pinned upstream exposes a feature-lean
+      # JNI crate we can rebuild without tree-sitter / mcp / api / OCR.
+      - name: Probe slim xberg source build
+        if: steps.enhanced.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set +e
+          rm -rf "$RUNNER_TEMP/xberg"
+          git clone --depth 1 --branch v1.5.5 \
+            https://github.com/xberg-io/xberg.git "$RUNNER_TEMP/xberg" \
+            > "$RUNNER_TEMP/xberg-clone.log" 2>&1 \
+            || git clone --depth 1 https://github.com/xberg-io/xberg.git \
+                 "$RUNNER_TEMP/xberg" >> "$RUNNER_TEMP/xberg-clone.log" 2>&1
+          {
+            echo "### xberg 源码裁剪探针"
+            echo '```text'
+            cat "$RUNNER_TEMP/xberg-clone.log" | tail -5
+            cd "$RUNNER_TEMP/xberg" 2>/dev/null || exit 0
+            git log -1 --oneline
+            echo '-- top level --'; ls
+            echo '-- Cargo.toml files (jni / core) --'
+            find . -maxdepth 3 -name Cargo.toml | grep -Ei 'jni|crates/xberg|kotlin-android' | head -20
+            echo '-- jni crate manifest --'
+            for p in $(find . -maxdepth 4 -name Cargo.toml | grep -Ei 'jni' | head -3); do
+              echo "== $p =="; cat "$p" | head -80
+            done
+            echo '-- core feature list --'
+            grep -n -A 60 '^\[features\]' crates/xberg/Cargo.toml 2>/dev/null | head -90
+            echo '-- workspace members --'
+            grep -n -A 30 '^members' Cargo.toml 2>/dev/null | head -40
+            echo '```'
+          } > "$RUNNER_TEMP/xberg-probe.md" 2>&1
+          tail -120 "$RUNNER_TEMP/xberg-probe.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os
+          root = os.environ['RUNNER_TEMP']
+          body = open(os.path.join(root, 'xberg-probe.md'), encoding='utf-8',
+                      errors='ignore').read()[-30000:]
+          with open(os.path.join(root, 'probe-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': body}, f, ensure_ascii=False)
+          PY
+          gh api -X POST \
+            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            --input "$RUNNER_TEMP/probe-comment.json" 2>&1 || echo "comment failed (non-fatal)"
 
       - name: Verify plugin payload
         if: steps.enhanced.outcome == 'success'
