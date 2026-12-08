@@ -30,7 +30,7 @@ pub extern "system" fn Java_com_samo_quizlite_enhanced_Entry_nativeParse<'local>
 ) -> jstring {
     // Rust panics must never cross the FFI boundary into ART.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let file_name: String = env.get_string(name).ok()?.into();
+        let file_name: String = env.get_string(&name).ok()?.into();
         let data: Vec<u8> = env.convert_byte_array(bytes).ok()?;
         let (text, _tables) = xberg_logic::extract_text(data, file_name)?;
         env.new_string(text).ok().map(|s| s.into_raw())
@@ -50,9 +50,9 @@ pub extern "system" fn Java_com_samo_quizlite_enhanced_Entry_nativeParseToFile<'
     output_path: JString<'local>,
 ) -> jstring {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let file_name: String = env.get_string(name).ok()?.into();
-        let in_path: String = env.get_string(input_path).ok()?.into();
-        let out_path: String = env.get_string(output_path).ok()?.into();
+        let file_name: String = env.get_string(&name).ok()?.into();
+        let in_path: String = env.get_string(&input_path).ok()?.into();
+        let out_path: String = env.get_string(&output_path).ok()?.into();
         let status = xberg_logic::extract_to_file(&in_path, &out_path, file_name);
         env.new_string(status).ok().map(|s| s.into_raw())
     }));
