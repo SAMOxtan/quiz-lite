@@ -1,9 +1,11 @@
 package com.samo.quizlite.enhanced
 
+import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.xberg.ExtractionConfig
 import io.xberg.ExtractInput
-import io.xberg.ExtractInputKind
 import io.xberg.Xberg
+import kotlinx.coroutines.runBlocking
 import java.io.File
 
 /**
@@ -14,13 +16,13 @@ import java.io.File
  *       .getMethod("parse", String::class.java, ByteArray::class.java)
  *       .invoke(null, fileName, bytes) as String
  *
- * No shared module, no interface on the host classpath. The result envelope
- * is read reflectively so a minor xberg field/type change cannot break the
- * APK build; only the top-level extract() call is compile-time bound.
+ * xberg 1.5.5's Kotlin data classes have required constructor params and the
+ * generated docs build them with Jackson instead of calling the constructor.
+ * We follow that exact path, then read the result envelope reflectively so
+ * field renames cannot break the plugin build.
  */
 object Entry {
 
-    /** Tolerate Kotlin property naming differences across xberg releases. */
     private fun prop(any: Any, vararg names: String): Any? {
         for (n in names) {
             for (m in any.javaClass.methods) {
@@ -38,44 +40,59 @@ object Entry {
         else -> v.toString()
     }
 
+    private fun rowsOf(v: Any?): List<String> {
+        val out = ArrayList<String>()
+        val items = v as? Iterable<*> ?: return out
+        for (item in items) out.add(textOf(item))
+        return out
+    }
+
     @JvmStatic
     fun parse(fileName: String, bytes: ByteArray): String {
         require(bytes.isNotEmpty()) { "empty input" }
 
-        // Xberg's Android binding takes a URI. Write to a temp file and pass a
-        // file:// path; URL/crawl inputs are deliberately never used, so the
-        // parser opens no network surface at all.
+        // Local file only. URL/crawl inputs are never used, so the parser opens
+        // no network or SSRF surface. (The `url` object below is just config.)
         val ext = fileName.substringAfterLast('.', "bin")
         val tmp = File.createTempFile("ql_", ".$ext").apply {
             writeBytes(bytes)
             deleteOnExit()
         }
         return try {
-            val output = Xberg.extract(
-                ExtractInput(kind = ExtractInputKind.URI, uri = tmp.toURI().toString()),
-                ExtractionConfig()
+            val mapper = jacksonObjectMapper()
+                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            val inputJson = mapper.writeValueAsString(
+                mapOf("kind" to "uri", "uri" to tmp.toURI().toString(),
+                      "filename" to fileName)
             )
+            val input: ExtractInput = mapper.readValue(inputJson, ExtractInput::class.java)
+            val config: ExtractionConfig = mapper.readValue(
+                "{\"url\":{\"crawl\":{\"ssrf\":{}}}}", ExtractionConfig::class.java
+            )
+
+            val output: Any = runBlocking { Xberg.extract(input, config) }
             val results = prop(output, "results", "getResults") as? Iterable<*>
             val doc = results?.firstOrNull()
                 ?: throw IllegalStateException("xberg returned no document")
 
             val out = StringBuilder(textOf(prop(doc, "content", "text", "getContent")))
 
-            // Tables are the whole point of "enhanced" parsing. Walk them
-            // reflectively and flatten to plain rows so RagChunker / moonseek
-            // can index the cells exactly like any other text.
+            // Tables are the whole point of "enhanced" parsing: flatten them to
+            // plain rows so RagChunker / moonseek can index the cells as text.
             val tables = prop(doc, "tables", "getTables") as? Iterable<*>
-            for (t in tables.orEmpty()) {
-                if (t == null) continue
-                val rows = prop(t, "rows", "getRows") as? Iterable<*>
-                if (rows != null) {
-                    for (r in rows) {
-                        if (r == null) continue
-                        val cells = prop(r, "cells", "getCells") as? Iterable<*>
-                        out.append('\n').append(cells.orEmpty().joinToString(" | ") { textOf(it) })
+            if (tables != null) {
+                for (t in tables) {
+                    if (t == null) continue
+                    val rows = prop(t, "rows", "getRows") as? Iterable<*>
+                    if (rows != null) {
+                        for (r in rows) {
+                            if (r == null) continue
+                            val cells = rowsOf(prop(r, "cells", "getCells"))
+                            out.append('\n').append(cells.joinToString(" | "))
+                        }
+                    } else {
+                        out.append('\n').append(textOf(t))
                     }
-                } else {
-                    out.append('\n').append(textOf(t))
                 }
             }
             out.toString().trim()
