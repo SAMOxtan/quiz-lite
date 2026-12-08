@@ -450,6 +450,12 @@ public class KnowledgeActivity extends Activity {
             content.setText(existing.content);
             enabled.setChecked(existing.enabled);
             delete.setVisibility(View.VISIBLE);
+            if (existing.hasFullTextFile()) {
+                hint.setText("全文 " + existing.charCount() + " 字，编辑框只显示前 "
+                        + KnowledgeStore.MAX_CONTENT_CHARS + " 字预览。"
+                        + "仅改名称或绑定而不动内容，会保留全文；一旦编辑内容，"
+                        + "就会以编辑框里的文字替换整份资料。");
+            }
         } else if (imported != null) {
             String base = fileName == null ? "导入的知识库" : stripExt(fileName);
             name.setText(base);
@@ -458,10 +464,13 @@ public class KnowledgeActivity extends Activity {
             delete.setVisibility(View.GONE);
             int fullChars = imported.fullText.isEmpty()
                     ? imported.text.length() : imported.fullText.length();
-            hint.setText(DocumentParser.qualityLabel(imported.quality) + " · " + imported.note
-                    + "\n\n全文 " + fullChars + " 字；编辑框仅显示前 "
-                    + KnowledgeStore.MAX_CONTENT_CHARS + " 字预览，不修改内容直接保存会"
-                    + "保留全文并全部参与索引。");
+            String sizeNote = fullChars > KnowledgeStore.MAX_CONTENT_CHARS
+                    ? "\n\n全文 " + fullChars + " 字；编辑框仅显示前 "
+                      + KnowledgeStore.MAX_CONTENT_CHARS + " 字预览，不修改内容直接保存会"
+                      + "保留全文并全部参与索引。"
+                    : "\n\n共 " + fullChars + " 字，可直接在下面修改。";
+            hint.setText(DocumentParser.qualityLabel(imported.quality) + " · "
+                    + imported.note + sizeNote);
             hint.setTextColor(color(imported.quality == DocumentParser.Quality.GOOD
                     ? R.color.success_text : R.color.fail_text));
         } else {
