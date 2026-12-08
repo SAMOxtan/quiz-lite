@@ -87,9 +87,10 @@ jobs:
         run: |
           set -euo pipefail
           cd third_party/moonseek
-          # Upstream web/api.mbt carries known deprecation warnings; --deny-warn
-          # would force a fallback on every run. Warnings are still captured.
-          moon check --target wasm-gc 2>&1 | tee "$RUNNER_TEMP/moon-check.log"
+          # Upstream web/api.mbt carries known deprecation warnings and MoonBit
+          # is pre-1.0, so a strict check would force a fallback on every run.
+          # Only the actual wasm artifact decides success; diagnostics are kept.
+          (moon check --target wasm-gc 2>&1 || true) | tee "$RUNNER_TEMP/moon-check.log"
           moon build --target wasm-gc --release 2>&1 | tee "$RUNNER_TEMP/moon-build.log"
           WASM=$(find _build/wasm-gc/release/build -name 'web.wasm' -print -quit)
           if [ -z "$WASM" ]; then
@@ -102,14 +103,30 @@ jobs:
 
       - name: Warn when source build was unavailable
         if: steps.rebuild.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "::warning::moonseek 源码编译失败，使用仓库内已提交的预编译 web.wasm；ABI 冒烟仍为硬闸门。"
-          {
-            echo "### Engine build fallback"
-            echo ""
-            echo "Source rebuild failed (see moon build logs). Using the committed"
-            echo "\`$WASM_ASSET\` from commit \`$GITHUB_SHA\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os, glob
+          root = os.environ['RUNNER_TEMP']
+          parts = ['### moonseek 源码编译回退诊断', '']
+          for name in ('moon-version.log', 'moon-check.log', 'moon-build.log'):
+              p = os.path.join(root, name)
+              body = open(p, encoding='utf-8', errors='ignore').read()[-12000:] \
+                  if os.path.isfile(p) else '(未生成)'
+              parts += ['#### ' + name, '```text', body.strip() or '(空)', '```', '']
+          parts += ['使用仓库内已提交的预编译 `web.wasm`；Node ABI 冒烟仍为硬闸门。']
+          body = '\n'.join(parts)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(body + '\n')
+          with open(os.path.join(root, 'engine-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': body}, f, ensure_ascii=False)
+          PY
+          gh api -X POST \
+            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            --input "$RUNNER_TEMP/engine-comment.json" 2>&1 || echo "commit comment failed (non-fatal)"
 
       - name: ABI + Chinese BM25 + facet + snapshot smoke test
         shell: bash
