@@ -44,4 +44,13 @@ android {
 dependencies {
     // Pinned on purpose: this project ships ~70 releases in three months.
     implementation 'io.xberg:xberg-android:1.5.5'
+
+    // xberg's POM declares these as RUNTIME scope, so they are on the APK's
+    // runtime classpath but NOT on the Kotlin compileClasspath. Entry.kt uses
+    // them to build ExtractInput/ExtractionConfig the way xberg's own docs do.
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0'
+    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.0'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
 }
