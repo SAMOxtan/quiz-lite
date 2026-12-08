@@ -51,7 +51,8 @@ public final class MoonseekIndex {
     private static final String WASM_ASSET = "moonseek/web.wasm";
     private static final String SNAPSHOT = "moonseek_index.msk";
     private static final int INIT_TIMEOUT_S = 25;
-    private static final int BATCH = 40;
+    private static final int BATCH = 100;          // add chunks per bridge call
+    private static final int DELETE_BATCH = 400;   // ids per delete_many call
 
     private static volatile MoonseekIndex sInstance;
 
@@ -356,9 +357,15 @@ public final class MoonseekIndex {
         }
 
         if (!toDelete.isEmpty()) {
-            JSONArray ids = new JSONArray();
-            for (String id : toDelete) ids.put(id);
-            exec("delete_many", new JSONObject().put("ids", ids), 90);
+            // evaluateJavascript has a practical string-size ceiling; never
+            // hand it 20k ids in one call when a thousand documents change.
+            for (int i = 0; i < toDelete.size(); i += DELETE_BATCH) {
+                JSONArray ids = new JSONArray();
+                for (int j = i; j < Math.min(i + DELETE_BATCH, toDelete.size()); j++) {
+                    ids.put(toDelete.get(j));
+                }
+                exec("delete_many", new JSONObject().put("ids", ids), 90);
+            }
         }
         for (String d : staleDocs) docs.remove(d);
 

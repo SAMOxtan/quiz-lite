@@ -117,7 +117,7 @@
 | 2 | WasmGC 起不来就完全不带资料作答 | 新增「检索引擎不可用时回退整段注入」开关（默认开）。`KnowledgeMatcher.selectStacked()` 按**通用组 + 按 App 分组叠加**注入整份资料，答案前缀明确标注降级原因，不再裸答 |
 | 3 | 长题干每行只取前 8 个 bigram，「报销」「上限」被丢 | `RagQuery` 改为**全局收集 + 加权排序**：题目行加权、跨行重复加权、选项数字降权、单字 CJK 丢弃，取 top-32。实测长题干现在同时含「交通」「报销」「上限」 |
 | 4 | 面包屑只记最后一个标题，文件名与标题重复 | `RagChunker` 记录 chunk 覆盖的**全部标题**（跨多个时取首尾两个），去掉与文件名重复的标题；新增 `title()` 纯函数与单测 |
-| 5 | 每次导入都 `init` 清空后全量重建 | `MoonseekIndex` 增量重建：`rag_index_meta.json` 记录每库全文 sha256 与 chunk id 列表，未改动直接跳过，变化的用新增 `delete_many` 命令一次批量删除再流式重加；`MAX_LIBS` 30 → 1000 |
+| 5 | 每次导入都 `init` 清空后全量重建 | `MoonseekIndex` 增量重建：`rag_index_meta.json` 记录每库全文 sha256 与 chunk id 列表，未改动直接跳过，变化的用新增 `delete_many` 命令一次批量删除再流式重加；`MAX_LIBS` 30 → 1000；`MAX_CHUNKS_PER_DOC` 2000 → 10000，`add`/`delete_many` 均分批避免超长 JS 字符串 |
 | 6 | 列表显示「精确匹配 / 全局兜底」与叠加检索不符 | 改用 `RagLabels.bindingSummary()`，直接写「通用组 + N 个 App 分组叠加」；字数显示全文字数而非预览字数 |
 
 **存储模型**：`content` 列 ≤ 8000 字只用于编辑框预览与整段注入降级；全文在私有文件里，`content_chars` / `content_hash` 记录长度与摘要。DB 从 v1 平滑升级（`ALTER TABLE`，旧库不丢）。编辑大文档时若只改名称/绑定而不动编辑框，保存走 metadata-only 更新，不会把全文替换成预览；若确实改了内容，则以编辑框文本为准并在 UI 提示。

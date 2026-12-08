@@ -31,8 +31,13 @@ import java.util.function.Consumer;
 public final class RagChunker {
     public static final int DEFAULT_SIZE = 512;
     public static final int DEFAULT_OVERLAP = 80;
-    /** One runaway 20 MB document must not drown the index with tens of thousands of chunks. */
-    public static final int MAX_CHUNKS_PER_DOC = 2000;
+    /**
+     * Guard against a genuinely runaway document, but high enough that a
+     * multi-megabyte source is indexed IN FULL: 10000 x 512 chars ~= 5 million
+     * characters (~15 MB of Chinese plain text). A 20 MB docx/pdf yields far
+     * less text than its file size because most bytes are markup/fonts/images.
+     */
+    public static final int MAX_CHUNKS_PER_DOC = 10000;
     public static final int MAX_DOCS = 30;
 
     private RagChunker() {}
