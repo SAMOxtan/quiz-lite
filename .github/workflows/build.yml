@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       rebuild_engine:
-        description: '强制从 moonseek 源码重编 WasmGC 引擎（PR/main 也会重编）'
+        description: '可选：尝试从 moonseek 源码重编 WasmGC（默认关闭；失败会自动回退到已提交的 wasm）'
         required: false
         type: boolean
         default: false
@@ -26,21 +26,20 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Pin the upstream engine: MoonBit is pre-1.0 and moonseek iterates fast.
+  # The engine is a committed, SHA256-locked binary built from this exact
+  # upstream commit. Building it on every push is pure waste: the source
+  # rebuild is opt-in (see the gate step below), not part of the normal path.
   MOONSEEK_REPO: https://github.com/NaIWaniubi/moonseek.git
   MOONSEEK_REF: 857aeaf9a5fa2918abbd3fe9763a0cce82761022
   WASM_ASSET: app/src/main/assets/moonseek/web.wasm
 
 jobs:
-  # ------------------------------------------------------------------ engine
-  engine:
-    name: WasmGC engine (pinned moonseek source)
+  build:
+    name: Engine gate + unit tests + debug APK + Release
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    outputs:
-      rebuilt: ${{ steps.rebuild.outputs.rebuilt || 'false' }}
+    timeout-minutes: 45
     steps:
-      - name: Checkout QuizLite
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -50,7 +49,63 @@ jobs:
         with:
           node-version: '24'
 
+      # ---------------------------------------------------------------- engine gate
+      #
+      # Normal path: the wasm is already in the repo and pinned by SHA256.
+      # We only verify its integrity and run the ABI/behaviour smoke test.
+      # No clone, no MoonBit toolchain, no moon build, no second job.
+
+      - name: Verify committed wasm matches the pin lock
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$WASM_ASSET" || { echo "::error::仓库里缺少 web.wasm"; exit 1; }
+          EXPECT=$(awk 'NF {print $1; exit}' moonbit/WASM_SHA256)
+          ACTUAL=$(sha256sum "$WASM_ASSET" | awk '{print $1}')
+          if [ -z "$EXPECT" ] || [ "$EXPECT" != "$ACTUAL" ]; then
+            echo "::error::web.wasm 与 moonbit/WASM_SHA256 不一致（期望 $EXPECT，实际 $ACTUAL）。"
+            echo "::error::升级引擎时必须同时提交新 wasm 并更新锁文件，或在手动运行时勾选 rebuild_engine。"
+            exit 1
+          fi
+          echo "sha256=$ACTUAL" >> "$GITHUB_OUTPUT"
+          echo "已提交引擎：$(stat -c%s "$WASM_ASSET") bytes · sha256=$ACTUAL · pin=$MOONSEEK_REF"
+          echo "- 引擎：已提交 WASM（SHA256 锁定，本次不重编）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ABI + Chinese BM25 + facet + snapshot smoke test
+        shell: bash
+        run: |
+          set -o pipefail
+          node moonbit/smoke.mjs "$WASM_ASSET" \
+            app/src/main/assets/moonseek/bridge.html 2>&1 | tee "$RUNNER_TEMP/engine-smoke.log"
+          tail -6 "$RUNNER_TEMP/engine-smoke.log" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------------------------------------------------------------- opt-in rebuild
+      #
+      # Only for an explicit upgrade check. Trigger with the workflow_dispatch
+      # checkbox, or by including [rebuild-engine] in the commit message.
+      # A successful rebuild replaces the wasm for THIS run's APK only; it is
+      # never pushed back. To make an upgrade permanent, commit the new wasm
+      # together with its updated moonbit/WASM_SHA256.
+
+      - name: Decide engine source rebuild
+        id: gate
+        env:
+          REBUILD_INPUT: ${{ inputs.rebuild_engine == true && 'true' || 'false' }}
+          HEAD_MSG: ${{ github.event.head_commit.message || '' }}
+        shell: bash
+        run: |
+          if [ "$REBUILD_INPUT" = "true" ] || [[ "$HEAD_MSG" == *"[rebuild-engine]"* ]]; then
+            echo "do=true" >> "$GITHUB_OUTPUT"
+            echo "已请求源码重编；失败会回退到已提交的 wasm"
+          else
+            echo "do=false" >> "$GITHUB_OUTPUT"
+            echo "跳过源码重编：使用仓库内已锁定 SHA256 的 WasmGC 引擎"
+          fi
+
       - name: Checkout pinned moonseek source
+        if: steps.gate.outputs.do == 'true'
+        shell: bash
         run: |
           set -euo pipefail
           git clone --depth 1 "$MOONSEEK_REPO" third_party/moonseek
@@ -59,145 +114,72 @@ jobs:
             git fetch --depth 1 origin "$MOONSEEK_REF"
             git checkout --force FETCH_HEAD
           fi
-          echo "moonseek HEAD: $(git rev-parse HEAD)"
           test "$(git rev-parse HEAD)" = "$MOONSEEK_REF"
-          grep -E '^(name|version|preferred_target)' moon.mod
-
-      - name: Cache MoonBit toolchain
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.moon
-            third_party/moonseek/_build
-          key: moon-${{ runner.os }}-${{ env.MOONSEEK_REF }}-v1
+          echo "moonseek HEAD: $(git rev-parse HEAD)"
 
       - name: Install MoonBit toolchain
+        if: steps.gate.outputs.do == 'true'
+        shell: bash
         run: |
           set -euo pipefail
           if ! command -v moon >/dev/null 2>&1; then
             curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           fi
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-          "$HOME/.moon/bin/moon" version --all | tee "$RUNNER_TEMP/moon-version.log"
+          "$HOME/.moon/bin/moon" version --all 2>&1 | tee "$RUNNER_TEMP/moon-version.log"
 
       - name: Rebuild WasmGC engine from source
         id: rebuild
+        if: steps.gate.outputs.do == 'true'
         continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           cd third_party/moonseek
-          # Upstream web/api.mbt carries known deprecation warnings and MoonBit
-          # is pre-1.0, so a strict check would force a fallback on every run.
-          # Only the actual wasm artifact decides success; diagnostics are kept.
+          # moon update is required: the pinned commit depends on
+          # moonbitlang/async@0.22.4, which a fresh toolchain cannot resolve
+          # from an empty registry cache.
+          (moon update 2>&1 || true) | tee "$RUNNER_TEMP/moon-update.log"
           (moon check --target wasm-gc 2>&1 || true) | tee "$RUNNER_TEMP/moon-check.log"
           moon build --target wasm-gc --release 2>&1 | tee "$RUNNER_TEMP/moon-build.log"
           WASM=$(find _build/wasm-gc/release/build -name 'web.wasm' -print -quit)
-          if [ -z "$WASM" ]; then
-            echo "::error::moon build produced no web.wasm"
+          if [ -z "$WASM" ] || [ ! -s "$WASM" ]; then
+            echo "::error::moon build 未产出可用的 web.wasm"
             exit 1
           fi
           cp "$WASM" "$GITHUB_WORKSPACE/$WASM_ASSET"
-          echo "rebuilt=true" >> "$GITHUB_OUTPUT"
-          echo "Rebuilt engine from $MOONSEEK_REF: $(stat -c%s "$WASM") bytes"
 
-      - name: Warn when source build was unavailable
-        if: steps.rebuild.outcome == 'failure'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "::warning::moonseek 源码编译失败，使用仓库内已提交的预编译 web.wasm；ABI 冒烟仍为硬闸门。"
-          python3 - <<'PY'
-          import json, os, glob
-          root = os.environ['RUNNER_TEMP']
-          parts = ['### moonseek 源码编译回退诊断', '']
-          for name in ('moon-version.log', 'moon-check.log', 'moon-build.log'):
-              p = os.path.join(root, name)
-              body = open(p, encoding='utf-8', errors='ignore').read()[-12000:] \
-                  if os.path.isfile(p) else '(未生成)'
-              parts += ['#### ' + name, '```text', body.strip() or '(空)', '```', '']
-          parts += ['使用仓库内已提交的预编译 `web.wasm`；Node ABI 冒烟仍为硬闸门。']
-          body = '\n'.join(parts)
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
-              f.write(body + '\n')
-          with open(os.path.join(root, 'engine-comment.json'), 'w', encoding='utf-8') as f:
-              json.dump({'body': body}, f, ensure_ascii=False)
-          PY
-          gh api -X POST \
-            "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
-            --input "$RUNNER_TEMP/engine-comment.json" 2>&1 || echo "commit comment failed (non-fatal)"
-
-      - name: ABI + Chinese BM25 + facet + snapshot smoke test
+      - name: Re-run engine smoke on the rebuilt binary
+        if: steps.rebuild.outcome == 'success'
         shell: bash
         run: |
           set -o pipefail
           node moonbit/smoke.mjs "$WASM_ASSET" \
             app/src/main/assets/moonseek/bridge.html 2>&1 | tee "$RUNNER_TEMP/engine-smoke.log"
-          echo "Engine: $(stat -c%s "$WASM_ASSET") bytes · $(grep -E '^wasm:' "$RUNNER_TEMP/engine-smoke.log" | head -1)" \
-            >> "$GITHUB_STEP_SUMMARY"
+          NEW=$(sha256sum "$WASM_ASSET" | awk '{print $1}')
+          echo "::notice::源码重编成功。新 wasm sha256=$NEW；若要永久升级，请提交该二进制并更新 moonbit/WASM_SHA256。"
+          echo "- 引擎：源码重编成功（仅本次运行生效），新 sha256=$NEW" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload engine artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: moonseek-wasm-${{ github.sha }}
-          path: |
-            ${{ env.WASM_ASSET }}
-            app/src/main/assets/moonseek/bridge.html
-            app/src/main/assets/moonseek/LICENSE
-            app/src/main/assets/moonseek/NOTICE.md
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Upload engine logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: QuizLite-engine-logs-${{ github.sha }}
-          path: ${{ runner.temp }}/*.log
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # ------------------------------------------------------------------ apk
-  apk:
-    name: Unit tests + debug APK + Release
-    needs: engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Download rebuilt engine
-        uses: actions/download-artifact@v7
-        with:
-          name: moonseek-wasm-${{ github.sha }}
-          path: app/src/main/assets/moonseek
-
-      - name: Normalise engine artifact layout
+      - name: Report source rebuild fallback
+        if: steps.rebuild.outcome == 'failure'
         shell: bash
         run: |
-          set -euo pipefail
-          DST="app/src/main/assets/moonseek"
-          mkdir -p "$DST"
-          if [ ! -s "$DST/web.wasm" ]; then
-            SRC=$(find "$DST" -name 'web.wasm' -print -quit)
-            if [ -z "$SRC" ]; then echo "::error::artifact 里没有 web.wasm"; exit 1; fi
-            cp "$SRC" "$DST/web.wasm"
-          fi
-          for f in bridge.html LICENSE NOTICE.md; do
-            if [ ! -s "$DST/$f" ]; then
-              FOUND=$(find "$DST" -name "$f" -print -quit)
-              [ -n "$FOUND" ] && cp "$FOUND" "$DST/$f" || true
-            fi
-          done
+          echo "::warning::moonseek 源码重编失败，本次 APK 仍使用仓库内已提交的 wasm；ABI 冒烟已通过。"
+          python3 - <<'PY'
+          import os
+          root = os.environ['RUNNER_TEMP']
+          parts = ['### moonseek 源码重编回退诊断', '']
+          for name in ('moon-version.log', 'moon-update.log', 'moon-check.log', 'moon-build.log'):
+              p = os.path.join(root, name)
+              body = open(p, encoding='utf-8', errors='ignore').read()[-8000:] \
+                  if os.path.isfile(p) else '(未生成)'
+              parts += ['#### ' + name, '```text', body.strip() or '(空)', '```', '']
+          parts += ['已回退到仓库内已提交的 `web.wasm`；Node ABI 冒烟仍为硬闸门。']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('\n'.join(parts) + '\n')
+          PY
 
-      - name: Verify engine asset is present
-        run: |
-          test -s "$WASM_ASSET" || { echo "::error::missing web.wasm"; exit 1; }
-          echo "wasm: $(stat -c%s "$WASM_ASSET") bytes · rebuilt=${{ needs.engine.outputs.rebuilt }}"
+      # ---------------------------------------------------------------- android build
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -244,12 +226,15 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Gradle logs
+      - name: Upload engine + Gradle logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: QuizLite-gradle-logs-${{ github.sha }}
-          path: ${{ runner.temp }}/*.log
+          name: QuizLite-build-logs-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ env.WASM_ASSET }}
+            moonbit/WASM_SHA256
           retention-days: 7
           if-no-files-found: ignore
 
@@ -265,7 +250,8 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-          ENGINE_REBUILT: ${{ needs.engine.outputs.rebuilt }}
+          ENGINE_SHA: ${{ steps.verify.outputs.sha256 }}
+          ENGINE_REBUILT: ${{ steps.rebuild.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
@@ -274,8 +260,8 @@ jobs:
             exit 1
           fi
 
-          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
-            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_REBUILT")
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。\n' \
+            "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_SHA" "$ENGINE_REBUILT")
 
           if [ "$REF_TYPE" = "tag" ]; then
             TAG="$REF_NAME"
@@ -319,7 +305,7 @@ jobs:
             echo ""
             echo "- Tag: \`$TAG\`"
             echo "- APK: \`$OUT\`"
-            echo "- 引擎源码重编: \`$ENGINE_REBUILT\`"
+            echo "- 引擎 sha256: \`$ENGINE_SHA\`（源码重编=\`$ENGINE_REBUILT\`）"
             echo "- 地址: $RELEASE_URL"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -333,7 +319,8 @@ jobs:
           import json, os, re
           root = os.environ['RUNNER_TEMP']
           lines = []
-          for name in ('unit-tests.log', 'assemble.log'):
+          for name in ('engine-smoke.log', 'moon-update.log', 'moon-check.log',
+                       'moon-build.log', 'unit-tests.log', 'assemble.log'):
               path = os.path.join(root, name)
               if os.path.isfile(path):
                   with open(path, encoding='utf-8', errors='ignore') as f:

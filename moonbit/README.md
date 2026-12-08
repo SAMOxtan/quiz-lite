@@ -16,19 +16,27 @@ QuizLite 的检索核心不在这个目录，也不在 Java 里。它在
 **没有 Java 版检索实现**：引擎不可用时 QuizLite 会明确提示并空上下文作答，
 不会退回到整块资料注入。
 
-## CI
+## CI：默认不重编译引擎
 
-`.github/workflows/build.yml` 拆成两个 job：
+`web.wasm` 已经随仓库提交，并用本目录的 `WASM_SHA256` 锁定字节。`build.yml` 是**单 job**，正常路径只有：
 
-1. `engine` — 按 `MOONSEEK_REF` 拉取固定源码，装 MoonBit 工具链，
-   `moon check --target wasm-gc` + `moon build --target wasm-gc --release`，
-   产物覆盖 `web.wasm`，再跑本目录的 `smoke.mjs` 做 ABI 闸门，
-   最后把 wasm 作为 artifact 上传。
-2. `apk` — 下载该 artifact 放进 assets，再跑 JVM 单测、`assembleDebug`、
-   Release 发布。
+1. `checkout`（wasm 随源码一起来，不需要跨 job artifact）
+2. 校验 `sha256sum` 与 `WASM_SHA256` 一致
+3. `node moonbit/smoke.mjs` — ABI / 中文 BM25 / facet / 快照硬闸门
+4. JVM 单测 → `assembleDebug` → 发 Release
 
-源码编译失败时 workflow 会发 `::warning::` 并退回仓库内已提交的预编译
-`web.wasm`，但 **smoke 测试仍是硬闸门**，ABI 不匹配就一定失败。
+**不 clone 上游、不装 MoonBit 工具链、不跑 `moon build`**。原因很实际：MoonBit 仍是 pre-1.0，`latest` 工具链解析不到 pin commit 的 `moonbitlang/async@0.22.4`，实测每次源码编译都失败回退；既然产物已经可复现地锁定，每次空转只是浪费时间和增加一个故障点。
+
+### 什么时候才需要重编
+
+只在**升级 moonseek** 时，两种方式任选：
+
+- 手动运行 workflow，勾选 `rebuild_engine`
+- commit message 里带 `[rebuild-engine]`
+
+这时才会 clone `MOONSEEK_REF`、装工具链、`moon update` + `moon build --target wasm-gc --release`，并对新二进制**再跑一遍 smoke**。重编产物只在**那一次 run 的 APK** 里生效，不会推回仓库；要永久升级必须同时提交新的 `web.wasm` 和 `WASM_SHA256`，否则下次默认路径会因哈希不一致直接失败（这是防「换了引擎没换锁」的硬闸门）。
+
+源码重编失败会发 `::warning::` 并把 `moon-*.log` 贴进 run summary，APK 仍用已提交的 wasm，不阻断发布。Release 说明里会记录引擎 sha256 与本次是否重编。
 
 ## 本地验证
 

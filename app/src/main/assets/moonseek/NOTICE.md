@@ -33,10 +33,16 @@ WasmGC + JS String Builtins must be available in the system WebView
 reports a fatal error through `MSHost.onFatal()` otherwise, and QuizLite
 surfaces it on the answer card instead of silently dropping retrieval.
 
-## Rebuilding
+## Integrity and rebuilding
 
-`moonbit/smoke.mjs` is the CI gate: it verifies every `ms_*` symbol used by
-the bridge, Chinese BM25 ranking, per-app facet filtering and the snapshot
-round-trip. The `engine` job of `.github/workflows/build.yml` rebuilds from
-the pinned source and replaces this `web.wasm`; if that toolchain step is
-unavailable, the committed binary is used and the smoke test still runs.
+This `web.wasm` is a committed, release-mode build of the pinned source. Its
+SHA256 is locked in `moonbit/WASM_SHA256`; CI verifies it and runs
+`moonbit/smoke.mjs` (every `ms_*` symbol used by the bridge, Chinese BM25
+ranking, per-app facet filtering, snapshot round-trip) on every run.
+
+CI does **not** rebuild on every push — the binary is already reproducible
+from the pinned commit, and MoonBit's pre-1.0 toolchain frequently fails to
+resolve the pinned `moonbitlang/async` dependency. A source rebuild is opt-in
+(`rebuild_engine` dispatch input, or `[rebuild-engine]` in the commit message)
+and is only needed when upgrading moonseek. In that case also commit the new
+`web.wasm` together with an updated `moonbit/WASM_SHA256`.

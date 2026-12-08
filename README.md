@@ -55,12 +55,11 @@
 
 **索引生命周期**：新建/编辑/删除/停用知识库会自动触发全量重建（后台线程，带进度）；重建结束写一份 MSK3 快照，进程重启直接恢复，不用重新解析原文件。大批量资料请用 moonseek 的 native 版在电脑上预建快照，手机端「导入快照」载入。
 
-**CI 编译流程**（`.github/workflows/build.yml`）拆成两个 job：
+**CI 编译流程**（`.github/workflows/build.yml`）是**单 job、默认零源码编译**：wasm 已经随仓库提交，并用 `moonbit/WASM_SHA256` 锁定字节，所以正常路径只有「校验 SHA256 → `node moonbit/smoke.mjs` 硬闸门 → JDK 17 + Android SDK 36 → JVM 单测 → `assembleDebug` → 自动发 Release」。不 clone 上游、不装 MoonBit 工具链、不跑 `moon build`、不跨 job 传 artifact。
 
-1. `engine` — 按 `MOONSEEK_REF` 固定源码 checkout → 装 MoonBit 工具链 → `moon check --target wasm-gc` + `moon build --target wasm-gc --release` → 覆盖 `web.wasm` → `node moonbit/smoke.mjs` 做**硬闸门**（校验 bridge 用到的每个 `ms_*` 导出、中文 BM25 排序、按 App facet 过滤、快照往返）→ 上传 artifact。
-2. `apk` — 下载该 artifact 放进 assets → JDK 17 + Android SDK 36 → JVM 单测 → `assembleDebug` → 自动发 Release。
+实测依据：MoonBit 仍是 pre-1.0，`latest` 工具链解析不到 pin commit 依赖的 `moonbitlang/async@0.22.4`，前两轮 CI 的源码编译步都以 `module was not found in the registry` 失败回退——产物既然已可复现地锁定，每次空转只是浪费时间和多一个故障点。
 
-源码编译失败时 workflow 发 `::warning::` 并退回仓库内已提交的预编译 wasm，但 **smoke 仍必须过**；发布说明里会标明本次引擎是源码重编还是回退。新增 `rebuild_engine` 手动参数，以及 MoonBit 工具链 / `_build` 缓存。
+**只有升级引擎时才重编**：手动运行 workflow 勾 `rebuild_engine`，或 commit message 带 `[rebuild-engine]`。这时才 clone `MOONSEEK_REF` → `moon update` + `moon build --target wasm-gc --release` → 对新 wasm 再跑一遍 smoke；产物只在**那次 run 的 APK** 里生效，要永久升级必须同时提交新 `web.wasm` 与 `WASM_SHA256`，否则下次默认路径会因哈希不一致直接失败。重编失败发 `::warning::` 并贴完整诊断，不阻断发布。Release 说明会记录引擎 sha256 与本次是否重编。
 
 **硬限制，先看清**：
 - **系统 WebView 必须支持 WasmGC + JS String Builtins**（Chromium 119+ / Firefox 120+ / Safari 18.2+ 等价版本）。不满足时 `bridge.html` 通过 `MSHost.onFatal()` 报错，卡片会显示「检索引擎不可用」的具体原因。HarmonyOS 兼容层上的 WebView 版本**没有真机验证**，装完请先去知识库页看状态行是绿是红。
