@@ -518,6 +518,28 @@ jobs:
         run: |
           echo "::warning::增强解析插件未产出（主 APK 不受影响）；诊断见 run summary / commit comment。"
 
+      # Verify the BUILT APK, not just the source: the launcher must be the
+      # dependency-free SafeModeActivity and the theme must resolve.
+      - name: Verify launchable activity from compiled APK
+        shell: bash
+        run: |
+          APK=$(find app/build/outputs/apk -maxdepth 3 -name '*.apk' \
+                -newermt '5 minutes ago' -print -quit)
+          if [ -z "$APK" ]; then
+            APK=$(find app/build/outputs/apk -maxdepth 3 -name '*.apk' -print -quit)
+          fi
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 -print -quit)
+          if [ -z "$AAPT" ] || [ -z "$APK" ]; then
+            echo "::warning::aapt2/APK unavailable, skipping badging check"; exit 0
+          fi
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/badging.txt" 2>&1 \
+            || { cat "$RUNNER_TEMP/badging.txt"; echo "::error::aapt2 badging failed"; exit 1; }
+          cat "$RUNNER_TEMP/badging.txt" | head -12
+          grep -q "launchable-activity: name='com.samo.quizlite.SafeModeActivity'" \
+            "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::LAUNCHER 不是 SafeModeActivity"; exit 1; }
+          echo "LAUNCH_BADGING_OK SafeModeActivity is the launcher"
+
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:

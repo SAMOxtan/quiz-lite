@@ -37,7 +37,7 @@ public class QuizPrefs {
     // commit() (not apply()): the accessibility service / notification receiver can trigger
     // a run from a different component right after the user leaves Settings. A synchronous
     // disk write guarantees they never read a stale or half-written configuration.
-    public boolean isEnabled() { return sp.getBoolean("enabled", true); }
+    public boolean isEnabled() { return safeBoolean("enabled", true); }
     public void setEnabled(boolean v) { sp.edit().putBoolean("enabled", v).commit(); }
 
     // ---- multiple LLM profiles --------------------------------------------------
@@ -55,7 +55,7 @@ public class QuizPrefs {
         p.model = sp.getString("model", DEFAULT_MODEL);
         p.systemPrompt = sp.getString("system_prompt", TextAggregator.DEFAULT_SYSTEM_PROMPT);
         p.fullEndpoint = sp.getBoolean("full_endpoint", false);
-        p.timeoutSeconds = clamp(sp.getInt("timeout", 30),
+        p.timeoutSeconds = clamp(safeInt("timeout", 30),
                 LlmProfile.TIMEOUT_MIN, LlmProfile.TIMEOUT_MAX);
         java.util.List<LlmProfile> one = new java.util.ArrayList<>();
         one.add(p);
@@ -182,7 +182,7 @@ public class QuizPrefs {
     }
 
     /** wallpaper / indigo / teal / coral / violet */
-    public String getThemeMode() { return sp.getString("theme_mode", ThemeColors.WALLPAPER); }
+    public String getThemeMode() { return safeString("theme_mode", ThemeColors.WALLPAPER); }
     public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }
 
     /** Master switch for injecting the knowledge base matched to the foreground app. */
@@ -289,6 +289,40 @@ public class QuizPrefs {
             if (PRESETS[i][1].equalsIgnoreCase(savedUrl.trim())) return i;
         }
         return PRESETS.length - 1;
+    }
+
+    /**
+     * SharedPreferences throws ClassCastException (which is NOT caught by a
+     * normal catch(Exception) here on some ROMs it is fatal at startup) when a
+     * legacy build stored a different type under the same key. Reading through
+     * getAll() avoids the typed getter entirely.
+     */
+    private int safeInt(String key, int fallback) {
+        try {
+            Object v = sp.getAll().get(key);
+            if (v instanceof Number) return ((Number) v).intValue();
+            if (v instanceof String) {
+                try { return Integer.parseInt(((String) v).trim()); }
+                catch (NumberFormatException ignored) { return fallback; }
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
+    private String safeString(String key, String fallback) {
+        try {
+            Object v = sp.getAll().get(key);
+            if (v instanceof String) return (String) v;
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
+    private boolean safeBoolean(String key, boolean fallback) {
+        try {
+            Object v = sp.getAll().get(key);
+            if (v instanceof Boolean) return (Boolean) v;
+        } catch (Throwable ignored) {}
+        return fallback;
     }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }

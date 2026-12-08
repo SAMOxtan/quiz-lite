@@ -1,3 +1,9 @@
+> **v0.10.7（2026-12-08）· 全面启动审计**：不依赖真机日志，按「v0.8.0 → HEAD」逐文件 diff + 资源/ID/API level 静态审计，修掉 7 处确定性隐患。最要命的一处是 `AppTheme` 里的 `android:windowLightStatusBar` / `windowLightNavigationBar`（API 23/27 属性）——它们在 `Activity.performCreate` 阶段解析，**早于 `onCreate()`，所以 v0.10.5/0.10.6 里所有 `try/catch` 都拦不住**，正好解释「一点图标就闪退、也看不到日志」。本版把主题瘦到只剩 `windowBackground` + 文字色，系统栏外观全部交给已加 `Throwable` 兜底的 `ThemeColors.applySystemBarAppearance()`。
+>
+> 另外新增 **`SafeModeActivity` 作为真正的 LAUNCHER**：纯平台主题、零自定义资源、零 XML 布局，只做一件事——读 `crash.log`，有记录就显示程序化全屏安全页（堆栈 + 复制 + 清除重试），没有就转发 `MainActivity`。这样即使主界面的主题、布局、初始化全炸，也一定能看到日志，不再有「闪退循环」。其余修复：`QuizApp` 先 `super.onCreate()` 再装崩溃处理器；`QuizPrefs` 改用 `getAll()` 读历史值，避免旧版本遗留的类型不一致抛 `ClassCastException`；`QuizNotifier` 通知渠道创建加兜底；`KnowledgeStore` 的 `ALTER TABLE` 改幂等（PRAGMA 查列），避免中间版本 DB 残留导致「duplicate column」把知识库页打不开；后台回调加 `isFinishing/isDestroyed`。CI 新增 `aapt2 dump badging` 断言编译产物里的 LAUNCHER 确实是 `SafeModeActivity`。
+>
+> **装 v0.10.7 后**：若仍崩，会停在安全模式页；点「复制日志」把全文发我即可精确定位。v0.10.3–v0.10.6 可直接覆盖安装（同一把私有 key）。
+>
 > **v0.10.6（2026-12-08）· 闪退定位与安全模式**：v0.10.5 装完仍「打开闪退」，根因是上一版的崩溃提示用了 `DecorView.post` + `AlertDialog`，在部分兼容层上窗口 token 尚未就绪，弹窗自身再抛 `BadTokenException`，形成「闪退 → 下次弹窗又崩 → 永远看不到日志」的死循环。本版把提示彻底换成**程序化全屏安全模式**：`MainActivity.onCreate` 先读 `crash.log`，有记录就直接 `setContentView` 一个零依赖页面（完整堆栈 + 复制 + 清除重试），完全不碰主题/布局资源；`setContentView(R.layout.activity_main)` 与其余全部初始化各包一层 `try/catch(Throwable)`，任一失败都记录堆栈并落到同一安全页。`QuizApp` 的崩溃处理器改为显式匿名类，避免启动最早的 lambda 反糖。新增 3 个启动安全单测。
 >
 > **请这样拿日志**：装 v0.10.6 → 打开（应停在「轻答 · 安全模式」而不是闪退）→ 点「复制日志」发我 → 点「清除日志并重试正常启动」可验证主界面是否恢复。

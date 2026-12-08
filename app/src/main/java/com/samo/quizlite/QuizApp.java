@@ -6,10 +6,13 @@ import android.app.Application;
 public class QuizApp extends Application {
     @Override
     public void onCreate() {
-        // Must be first: on devices without adb (HarmonyOS compatibility layer),
-        // this is the only way to learn why a launch failed.
-        try { CrashLog.install(this); } catch (Throwable ignored) {}
+        // Framework initialisation first: some compatibility layers do not
+        // provide a usable Context (openFileOutput / getFilesDir) until
+        // Application.onCreate has run its superclass.
         super.onCreate();
+        // Install the crash recorder immediately afterwards. On devices
+        // without adb this is the only way to learn why a launch failed.
+        try { CrashLog.install(this); } catch (Throwable ignored) {}
         // On some vendor compatibility layers android.util.Xml can throw at
         // class-init time. Losing the accelerated parser is recoverable; a
         // crash here would make the app impossible to open at all.

@@ -15,16 +15,27 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
 
+        <!-- Pure platform theme, no custom style/drawable/layout: this is the
+             only entry the launcher ever starts. It reads crash.log and either
+             shows diagnostics or forwards to MainActivity. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".SafeModeActivity"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize">
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:noHistory="true"
+            android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".HistoryActivity"

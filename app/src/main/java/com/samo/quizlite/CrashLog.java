@@ -106,7 +106,7 @@ public final class CrashLog {
             in.close();
             String s = new String(buf.toByteArray(), StandardCharsets.UTF_8);
             return s.isEmpty() ? null : s;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }

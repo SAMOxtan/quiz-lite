@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+        <!-- Deliberately minimal.
+         android:windowLightStatusBar / windowLightNavigationBar / statusBarColor /
+         navigationBarColor are API 23/27 attributes. On vendor ROMs and
+         HarmonyOS compatibility layers that report a high SDK_INT but ship a
+         trimmed framework, resolving an unknown attribute happens in
+         Activity.performCreate -- BEFORE onCreate(), so no try/catch inside
+         onCreate can ever catch it. All system-bar appearance is instead
+         applied (defensively) by ThemeColors.applySystemBarAppearance(). -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
+    </style>
+
+    <!-- Even safer than AppTheme: used by the launcher Activity so that a
+         bad application-level theme cannot prevent the process from opening. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>

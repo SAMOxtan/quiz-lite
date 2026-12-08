@@ -952,7 +952,10 @@ public class MainActivity extends Activity {
                 if (ks != null) { try { ks.close(); } catch (Throwable ignored) {} }
             }
             final int t = total, e = on;
-            runOnUiThread(() -> renderKnowledgeStatus(t, e));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try { renderKnowledgeStatus(t, e); } catch (Throwable ignored) {}
+            });
         });
     }
 

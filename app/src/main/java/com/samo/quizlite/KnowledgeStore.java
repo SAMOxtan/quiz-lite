@@ -100,10 +100,28 @@ public class KnowledgeStore extends SQLiteOpenHelper {
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
             // Additive only: never drop the table, old knowledge bases survive.
-            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN content_file TEXT");
-            db.execSQL("ALTER TABLE " + TABLE
-                    + " ADD COLUMN content_chars INTEGER NOT NULL DEFAULT 0");
-            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN content_hash TEXT");
+            // PRAGMA check makes this idempotent -- a partially-upgraded DB
+            // from an intermediate build must not fail with
+            // "duplicate column name" and brick the knowledge screen.
+            java.util.Set<String> cols = new java.util.HashSet<>();
+            Cursor ci = null;
+            try {
+                ci = db.rawQuery("PRAGMA table_info(" + TABLE + ")", null);
+                int idx = ci.getColumnIndex("name");
+                while (ci.moveToNext()) {
+                    if (idx >= 0) cols.add(ci.getString(idx));
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (ci != null) { try { ci.close(); } catch (Throwable ignored) {} }
+            }
+            if (!cols.contains("content_file"))
+                db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN content_file TEXT");
+            if (!cols.contains("content_chars"))
+                db.execSQL("ALTER TABLE " + TABLE
+                        + " ADD COLUMN content_chars INTEGER NOT NULL DEFAULT 0");
+            if (!cols.contains("content_hash"))
+                db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN content_hash TEXT");
             // Old rows: full text == preview, so backfill the length/hash columns.
             Cursor c = db.query(TABLE, new String[]{"_id", "content"}, null, null,
                     null, null, null);

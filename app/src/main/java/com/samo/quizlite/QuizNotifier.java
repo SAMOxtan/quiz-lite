@@ -21,13 +21,18 @@ public final class QuizNotifier {
                 (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, app.getString(R.string.channel_name),
-                    NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription(app.getString(R.string.channel_desc));
-            ch.setSound(null, null);
-            ch.enableVibration(false);
-            nm.createNotificationChannel(ch);
+            // Some vendor ROMs reject a channel with a null sound or throw
+            // SecurityException; this is a background nicety, never fatal.
+            try {
+                NotificationChannel ch = new NotificationChannel(
+                        CHANNEL_ID, app.getString(R.string.channel_name),
+                        NotificationManager.IMPORTANCE_LOW);
+                try { ch.setDescription(app.getString(R.string.channel_desc)); }
+                catch (Throwable ignored) {}
+                try { ch.setSound(null, null); } catch (Throwable ignored) {}
+                try { ch.enableVibration(false); } catch (Throwable ignored) {}
+                nm.createNotificationChannel(ch);
+            } catch (Throwable ignored) {}
         }
 
         PendingIntent trigger = pending(app, QuizActionReceiver.ACTION_TRIGGER, 1);
