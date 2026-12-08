@@ -1,3 +1,5 @@
+> **v0.10.4（2026-12-08）**：重做启动图标。旧版是「高饱和渐变 + 白色闪电」，与 v0.8.0 之后的低饱和设计系统脱节，语义也只表达「快」。新版是一张**悬浮答案卡 + 三条答案文字 + 圆形「答」触发键 + 星芒**，配色对齐 `brand_start/center/end`；补了 `drawable-night` 深色背景和真正的 `monochrome` 主题图标（evenOdd 挖空，避免被系统统一着色后糊成实心块）。全部几何落在 adaptive icon 的 66dp 保证可见圆内，纯 vector、零体积、零新增依赖。
+>
 > **v0.10.3（2026-12-08）**：首个**私有 keystore 签名**的正式版（`debuggable=false`，APK Signature Scheme v2/v3，CI 里对证书 SHA-256 做硬校验）。功能与 v0.10.2 相同：moonseek WasmGC 本地混合检索（中文 BM25 + 按 App facet 前置过滤 + 快照）、xberg 1.5.5 可选增强解析插件（9.04 MB，按需下载）、增强解析全程流式（Rust 写文件、JNI 只回状态）、单文档 1 万片段上限与截断可见化。
 >
 > **签名（v0.10.3 起）**：CI 支持私有 keystore 签名的 release 包（`debuggable=false`、APK Signature Scheme v2/v3、证书指纹硬校验）。仓库 secrets `QL_KEYSTORE_BASE64` + `QL_KEYSTORE_PASSWORD` 配好后，tag 与滚动版都自动发布签名包；未配置时回退 debug 构建并在 Release 说明里显式标注。

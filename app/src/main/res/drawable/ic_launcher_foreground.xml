@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- QuizLite v0.10.4 icon. Every shape sits inside the 66dp guaranteed-visible
+     circle of a 108dp adaptive-icon canvas (farthest corner ~31.2dp from centre).
+     Reads as: a floating answer card + three answer lines + the round "答"
+     trigger, with a four-point spark where the answer appears. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M61,20 L33,58 L51,58 L45,88 L77,47 L58,47 Z" />
+
+    <path android:fillColor="#FFFFFFFF" android:pathData="M38,32 H70 A10,10 0 0 1 80,42 V70 A10,10 0 0 1 70,80 H38 A10,10 0 0 1 28,70 V42 A10,10 0 0 1 38,32 Z" />
+
+    <path android:strokeColor="#FFDCE2F2" android:strokeWidth="4.8"
+          android:strokeLineCap="round" android:pathData="M36.5,45 H70" />
+    <path android:strokeColor="#FFDCE2F2" android:strokeWidth="4.8"
+          android:strokeLineCap="round" android:pathData="M36.5,56 H63" />
+    <path android:strokeColor="#FFDCE2F2" android:strokeWidth="4.8"
+          android:strokeLineCap="round" android:pathData="M36.5,67 H55" />
+
+    <path android:fillColor="#FF3B54C4" android:pathData="M59.5,68 A8.5,8.5 0 1,0 76.5,68 A8.5,8.5 0 1,0 59.5,68 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M68,63.2 L69.55,66.45 L72.8,68 L69.55,69.55 L68,72.8 L66.45,69.55 L63.2,68 L66.45,66.45 Z" />
 </vector>

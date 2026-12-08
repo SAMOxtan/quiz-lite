@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deeper variant so the icon does not glare on a dark launcher. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#2A3784"
+        android:centerColor="#22306E"
+        android:endColor="#1B2559"
+        android:type="linear" />
+</shape>
