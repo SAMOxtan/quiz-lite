@@ -85,6 +85,11 @@
 
 宿主侧 `EnhancedParser.java` 就干四件事：下载 + 校验哈希 → 把 `.so` 解到 `filesDir` → `new DexClassLoader(apk, dexOut, libDir, parent)` → 反射调 `Entry.parse(name, bytes)`。**没有** Dynamic Feature Module、`SplitInstallManager`、Play Core、插件框架或代理 Activity——侧载 + 无 GMS 环境里前者根本拿不到，后者只对有界面的插件才需要。
 
+**解析能力验证（硬闸门）**：`rust/ql-xberg-bridge/examples/smoke.rs` 在 CI 里用与 arm64 `.so` **完全相同**的 feature 集，把 6 份最小真实文档喂给 `xberg::extract`，逐个断言能抽出预期文本：`txt / md / csv / docx / xlsx / pdf`（中文 token + 表格）。任一失败直接 `PARSE_SMOKE_FAILED`，插件不发布。这防的正是「为了压体积砍 feature，把某个 extractor 一起砍掉」这类静默回归——静态查注册列表不够，必须真跑一次。
+
+裁剪后**保留**：`PlainText / Markdown / Csv / Structured / AsciiDoc / WebVtt / DocTags`（baseline 无条件注册）、`Pdf / Excel(calamine，含 .xls) / office 全套（含 legacy .doc、docx、pptx、odt、rtf）/ Html / Xml`。
+**砍掉**：371 语言 tree-sitter 代码智能、OCR 与 4 个 tract 推理后端、layout-detection、email/pst、archives、hwp/iwork/wordperfect、notebook、mdx、sqlite、transcription、quality、chunking、language-detection、keywords、redaction、svg、qr-codes、api/mcp/liter-llm 服务端件。这些**都不在 QuizLite 承诺的 8 种导入格式里**；`ExtractionConfig::default()` 里 `enable_quality_processing: true` 在无 `quality` feature 时不会吞正文（已由上面的冒烟覆盖）。
+
 关键约束：
 - 主 APK 通过 `settings.gradle` 的 `-PwithEnhanced` 开关**默认不包含**插件模块；Rust 编译或插件打包失败只发 warning，主 APK 照常发布、Release 里只是少一个可选 asset。
 - 字节输入走 `file://` 之外完全不碰网络：Rust 侧用 `ExtractInput::from_bytes`，不启用 URL/crawl，无 SSRF 面。

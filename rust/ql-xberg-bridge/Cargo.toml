@@ -27,9 +27,10 @@ publish = false
 
 [lib]
 name = "ql_xberg"
-# `rlib` is only so `cargo run --example smoke` has a linkable lib target;
-# cargo-ndk still emits exactly one libql_xberg.so from the cdylib.
-crate-type = ["cdylib", "rlib"]
+# cdylib only: `cargo run --example smoke` is a standalone example target and
+# does not link this lib. Adding `rlib` here inflated libql_xberg.so by ~4 MB
+# (22.7 MB vs 18.4 MB) because fewer symbols could be dead-stripped.
+crate-type = ["cdylib"]
 
 [dependencies]
 # Only the document formats QuizLite actually imports. `no-ort-target` was
