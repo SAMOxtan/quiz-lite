@@ -254,6 +254,17 @@ jobs:
             rustup target add aarch64-linux-android 2>&1 | tail -2
             cargo install cargo-ndk --locked 2>&1 | tail -3
 
+            # HARD GATE: prove the trimmed feature set still parses every
+            # format QuizLite promises, before we ship a plugin built from it.
+            # Static "the extractor is registered" checks are not enough --
+            # this actually feeds tiny real documents through xberg::extract.
+            echo "=== parse smoke (host target, identical feature set) ==="
+            if ! cargo run --manifest-path crates/ql-xberg-bridge/Cargo.toml \\
+                 --example smoke 2>&1 | tail -60; then
+              echo "PARSE_SMOKE_FAILED -> refusing to ship the trimmed plugin"
+              exit 1
+            fi
+
             sdkmanager --install "ndk;27.0.12077973" > /dev/null 2>&1
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
             export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
