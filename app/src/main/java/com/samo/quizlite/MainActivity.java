@@ -78,6 +78,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        // Deferred until the window is attached so the dialog can be shown even
+        // when the previous launch died inside Application.onCreate.
+        getWindow().getDecorView().post(() -> CrashLog.showIfAny(MainActivity.this));
         prefs = new QuizPrefs(this);
 
         preset = findViewById(R.id.preset);

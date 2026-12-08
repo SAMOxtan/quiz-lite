@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Kept free of <monochrome>: Android 8-12 and several vendor / HarmonyOS
+     compatibility layers reject or mis-parse themed-icon tags in adaptive
+     icons. Themed icons live in mipmap-anydpi-v33 for API 33+ only. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_bg" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

@@ -1,3 +1,7 @@
+> **v0.10.5（2026-12-08）· 启动兼容修复**：针对「装了新版打不开 / 点图标没反应」做三项加固。① 签名恢复 **v1 + v2 + v3 全开**（v0.10.3/0.10.4 只签了 v2/v3，部分定制 ROM 与 HarmonyOS 兼容层要求 `META-INF/*.RSA` 才肯启动）；② `<monochrome>` 从 `mipmap-anydpi-v26` 移到 **`mipmap-anydpi-v33`**（Android 12 及以下不再解析 themed-icon 标签），并补齐 5 档密度的 legacy PNG 图标；③ 新增 `CrashLog`：启动崩溃会把机型 + 堆栈写进 app-private `crash.log`，下次打开自动弹出、可一键复制。CI 增加 v1/v2/v3 逐项校验与 APK 结构冒烟。
+>
+> 仍是同一把私有 keystore，**v0.10.3 / v0.10.4 用户可直接覆盖安装**；v0.10.2 及更早（AOSP debug key）必须先卸载。
+>
 > **v0.10.4（2026-12-08）**：重做启动图标。旧版是「高饱和渐变 + 白色闪电」，与 v0.8.0 之后的低饱和设计系统脱节，语义也只表达「快」。新版是一张**悬浮答案卡 + 三条答案文字 + 圆形「答」触发键 + 星芒**，配色对齐 `brand_start/center/end`；补了 `drawable-night` 深色背景和真正的 `monochrome` 主题图标（evenOdd 挖空，避免被系统统一着色后糊成实心块）。全部几何落在 adaptive icon 的 66dp 保证可见圆内，纯 vector、零体积、零新增依赖。
 >
 > **v0.10.3（2026-12-08）**：首个**私有 keystore 签名**的正式版（`debuggable=false`，APK Signature Scheme v2/v3，CI 里对证书 SHA-256 做硬校验）。功能与 v0.10.2 相同：moonseek WasmGC 本地混合检索（中文 BM25 + 按 App facet 前置过滤 + 快照）、xberg 1.5.5 可选增强解析插件（9.04 MB，按需下载）、增强解析全程流式（Rust 写文件、JNI 只回状态）、单文档 1 万片段上限与截断可见化。

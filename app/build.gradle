@@ -26,8 +26,8 @@ android {
         applicationId 'com.samo.quizlite'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '0.10.4'
+        versionCode 18
+        versionName '0.10.5'
     }
 
     signingConfigs {
@@ -37,7 +37,12 @@ android {
                 storePassword qlStorePassword
                 keyAlias 'quizlite'
                 keyPassword qlStorePassword
-                enableV1Signing false
+                // Keep v1 as well as v2/v3: several vendor ROMs and HarmonyOS
+                // compatibility layers refuse to launch an APK that has no
+                // META-INF/*.RSA JAR signature, even though v2 is standard
+                // from Android 7.0. Same private key, so v0.10.3+ users can
+                // still upgrade in place.
+                enableV1Signing true
                 enableV2Signing true
                 enableV3Signing true
             }

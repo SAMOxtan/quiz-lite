@@ -30,11 +30,42 @@ public class IconAssetsTest {
     @Test
     public void adaptiveIconWiresAllThreeLayers() throws Exception {
         for (String name : new String[]{"ic_launcher.xml", "ic_launcher_round.xml"}) {
-            String x = read(RES + "mipmap-anydpi-v26/" + name);
-            assertTrue(name + " background", x.contains("@drawable/ic_launcher_bg"));
-            assertTrue(name + " foreground", x.contains("@drawable/ic_launcher_foreground"));
-            assertTrue(name + " monochrome", x.contains("@drawable/ic_launcher_monochrome"));
+            // API 26-32 (and vendor compatibility layers): background + foreground only.
+            String v26 = read(RES + "mipmap-anydpi-v26/" + name);
+            assertTrue(name + " v26 background", v26.contains("@drawable/ic_launcher_bg"));
+            assertTrue(name + " v26 foreground", v26.contains("@drawable/ic_launcher_foreground"));
+            assertFalse(name + " v26 must NOT carry <monochrome>",
+                    v26.contains("<monochrome"));
+            // API 33+ gets the themed icon layer.
+            String v33 = read(RES + "mipmap-anydpi-v33/" + name);
+            assertTrue(name + " v33 background", v33.contains("@drawable/ic_launcher_bg"));
+            assertTrue(name + " v33 foreground", v33.contains("@drawable/ic_launcher_foreground"));
+            assertTrue(name + " v33 monochrome",
+                    v33.contains("@drawable/ic_launcher_monochrome"));
         }
+    }
+
+    @Test
+    public void legacyPngFallbacksExistForEveryDensity() throws Exception {
+        for (String folder : new String[]{"mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi",
+                "mipmap-xxhdpi", "mipmap-xxxhdpi"}) {
+            for (String name : new String[]{"ic_launcher.png", "ic_launcher_round.png"}) {
+                File f = find(RES + folder + "/" + name);
+                assertTrue(folder + "/" + name + " missing", f != null && f.isFile());
+                assertTrue(folder + "/" + name + " empty", f.length() > 200);
+            }
+        }
+    }
+
+    private static File find(String rel) {
+        File dir = new File(System.getProperty("user.dir"));
+        for (int up = 0; up < 5; up++) {
+            File c = new File(dir, rel);
+            if (c.isFile()) return c;
+            dir = dir.getParentFile();
+            if (dir == null) break;
+        }
+        return null;
     }
 
     @Test

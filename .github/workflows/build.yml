@@ -265,8 +265,32 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee "$RUNNER_TEMP/signature.log"
           grep -q "Verifies" "$RUNNER_TEMP/signature.log" \
             || { echo "::error::apksigner verify 未通过"; exit 1; }
-          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/signature.log" \
-            || { echo "::error::缺少 v2 签名"; exit 1; }
+          for scheme in "v1 scheme (JAR signing)" \
+                        "v2 scheme (APK Signature Scheme v2)" \
+                        "v3 scheme (APK Signature Scheme v3)"; do
+            grep -q "Verified using $scheme: true" "$RUNNER_TEMP/signature.log" \
+              || { echo "::error::缺少 $scheme 签名（部分 ROM 需要 v1 才能启动）"; exit 1; }
+          done
+          # Structural smoke: a launchable APK must carry a manifest, dex,
+          # compiled resources, the launcher PNG fallbacks and a v1 JAR signature.
+          python3 - "$APK" <<'PYZIP'
+          import sys, zipfile
+          apk = sys.argv[1]
+          z = zipfile.ZipFile(apk)
+          names = z.namelist()
+          for r in ('AndroidManifest.xml', 'resources.arsc'):
+              if r not in names:
+                  raise SystemExit('missing ' + r)
+          if not any(n.endswith('.dex') for n in names):
+              raise SystemExit('missing classes.dex')
+          if not any(n.startswith('META-INF/') and n.endswith('.RSA') for n in names):
+              raise SystemExit('missing v1 JAR signature (META-INF/*.RSA)')
+          pngs = [n for n in names if n.startswith('res/mipmap-') and n.endswith('.png')]
+          if len(pngs) < 10:
+              raise SystemExit('legacy launcher PNG fallbacks missing: %d' % len(pngs))
+          print('APK_STRUCTURE_OK dex=%d pngs=%d entries=%d'
+                % (sum(1 for n in names if n.endswith('.dex')), len(pngs), len(names)))
+          PYZIP
 
           # apksigner prints "Signer #1 certificate SHA-256 digest" for v1/v2
           # APKs but "V3.0 Signer: certificate SHA-256 digest" when v3 is on.
