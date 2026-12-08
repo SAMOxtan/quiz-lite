@@ -216,13 +216,19 @@ public class MainActivity extends Activity {
             catch (Exception e) { toast("无法打开读屏过滤器"); }
         });
 
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
-        QuizController.onSettingsChanged(this);
-        updateStatus();
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            }
+        } catch (Throwable ignored) {}
+        // Neither of these is essential to showing the settings screen. On
+        // unusual ROMs a notification channel or overlay prefs lookup can
+        // throw; swallow it so the user can still reach the UI and the crash
+        // log dialog.
+        try { QuizController.onSettingsChanged(this); } catch (Throwable ignored) {}
+        try { updateStatus(); } catch (Throwable ignored) {}
     }
 
     // ---------------------------------------------------------------- modernisation
@@ -231,16 +237,20 @@ public class MainActivity extends Activity {
      *  clears the navigation bar, and scrollable content ends above the save bar. */
     private void applyEdgeToEdge() {
         ThemeColors.applySystemBarAppearance(getWindow(), ThemeColors.isDark(this));
-        View header = findViewById(R.id.header);
-        header.setPadding(header.getPaddingLeft(),
-                header.getPaddingTop() + ThemeColors.statusBarHeight(this),
-                header.getPaddingRight(), header.getPaddingBottom());
+        int top = ThemeColors.statusBarHeight(this);
         int nav = ThemeColors.navigationBarHeight(this);
+        View header = findViewById(R.id.header);
+        if (header != null) {
+            header.setPadding(header.getPaddingLeft(), header.getPaddingTop() + top,
+                    header.getPaddingRight(), header.getPaddingBottom());
+        }
         View contentRoot = findViewById(R.id.content_root);
-        contentRoot.setPadding(0, 0, 0, dp(176) + nav);
+        if (contentRoot != null) contentRoot.setPadding(0, 0, 0, dp(176) + nav);
         View saveBar = findViewById(R.id.save_bar);
-        saveBar.setPadding(saveBar.getPaddingLeft(), saveBar.getPaddingTop(),
-                saveBar.getPaddingRight(), saveBar.getPaddingBottom() + nav);
+        if (saveBar != null) {
+            saveBar.setPadding(saveBar.getPaddingLeft(), saveBar.getPaddingTop(),
+                    saveBar.getPaddingRight(), saveBar.getPaddingBottom() + nav);
+        }
     }
 
     private void animateCards() {

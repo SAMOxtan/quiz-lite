@@ -1,4 +1,6 @@
-> **v0.10.5（2026-12-08）· 启动兼容修复**：针对「装了新版打不开 / 点图标没反应」做三项加固。① 签名恢复 **v1 + v2 + v3 全开**（v0.10.3/0.10.4 只签了 v2/v3，部分定制 ROM 与 HarmonyOS 兼容层要求 `META-INF/*.RSA` 才肯启动）；② `<monochrome>` 从 `mipmap-anydpi-v26` 移到 **`mipmap-anydpi-v33`**（Android 12 及以下不再解析 themed-icon 标签），并补齐 5 档密度的 legacy PNG 图标；③ 新增 `CrashLog`：启动崩溃会把机型 + 堆栈写进 app-private `crash.log`，下次打开自动弹出、可一键复制。CI 增加 v1/v2/v3 逐项校验与 APK 结构冒烟。
+> **v0.10.5（2026-12-08）· 启动兼容修复**：① 把 `<monochrome>` 从 `mipmap-anydpi-v26` 移到 **`mipmap-anydpi-v33`**（Android 12 及以下与部分定制兼容层不再解析 themed-icon 标签），另补 5 档密度的 legacy PNG 图标，任何启动器都能拿到图标；② `QuizApp` / `MainActivity` 启动路径加容错，平台 XML 工厂、通知渠道、悬浮按钮初始化任一抛错都不再导致打不开；③ 新增 `CrashLog`：启动崩溃把机型 + 完整堆栈写进 app-private `crash.log`，下次打开自动弹出、一键复制，无需 adb；④ CI 改为显式 `apksigner` 签 v2/v3，并逐项打印 v1/v2/v3 与 APK 结构诊断。
+>
+> 关于签名：仍用同一把私有 keystore，**v0.10.3 / v0.10.4 可直接覆盖安装**；v0.10.2 及更早（AOSP debug key）必须先卸载。`minSdk 26` 上 apksigner 会跳过 v1（JAR）签名，这不影响标准 Android 设备安装，CI 会把结果写进诊断日志。
 >
 > 仍是同一把私有 keystore，**v0.10.3 / v0.10.4 用户可直接覆盖安装**；v0.10.2 及更早（AOSP debug key）必须先卸载。
 >

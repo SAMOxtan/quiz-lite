@@ -10,6 +10,13 @@ public class QuizApp extends Application {
         // this is the only way to learn why a launch failed.
         CrashLog.install(this);
         super.onCreate();
-        DocumentParser.installFactory(AndroidXmlEvents.FACTORY);
+        // On some vendor compatibility layers android.util.Xml can throw at
+        // class-init time. Losing the accelerated parser is recoverable; a
+        // crash here would make the app impossible to open at all.
+        try {
+            DocumentParser.installFactory(AndroidXmlEvents.FACTORY);
+        } catch (Throwable t) {
+            android.util.Log.w("QuizLite", "platform XML parser unavailable", t);
+        }
     }
 }
