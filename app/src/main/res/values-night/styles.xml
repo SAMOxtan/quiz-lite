@@ -5,7 +5,7 @@
          navigationBarColor are API 23/27 attributes. On vendor ROMs and
          HarmonyOS compatibility layers that report a high SDK_INT but ship a
          trimmed framework, resolving an unknown attribute happens in
-         Activity.performCreate -- BEFORE onCreate(), so no try/catch inside
+         Activity.performCreate - BEFORE onCreate(), so no try/catch inside
          onCreate can ever catch it. All system-bar appearance is instead
          applied (defensively) by ThemeColors.applySystemBarAppearance(). -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
