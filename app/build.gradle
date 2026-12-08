@@ -3,21 +3,12 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Optional release signing.
-//
-// The private keystore is NEVER committed. CI restores it from the repository
-// secrets QL_KEYSTORE_BASE64 / QL_KEYSTORE_PASSWORD into app/release.keystore
-// (gitignored). When those are absent (local build, fork, PR) we deliberately
-// produce an UNSIGNED release APK instead of failing -- the workflow then
-// keeps publishing the debug build and marks it as unsigned in the notes.
-//
-// Only TWO secrets are needed: the key password equals the store password and
-// the alias is fixed below.
+// Release signing is done in CI with an explicit apksigner invocation, not via
+// AGP's signingConfig DSL (which drops v1 for minSdk >= 24). The keystore is
+// restored from QL_KEYSTORE_BASE64 / QL_KEYSTORE_PASSWORD into the gitignored
+// app/release.keystore; without those secrets the workflow publishes the debug
+// build and marks it as unsigned in the notes.
 // ---------------------------------------------------------------------------
-def releaseKeystore = file('release.keystore')
-def qlStorePassword = System.getenv('QL_KEYSTORE_PASSWORD')
-def canSignRelease = qlStorePassword != null && !qlStorePassword.isEmpty() && releaseKeystore.isFile()
-
 android {
     namespace 'com.samo.quizlite'
     compileSdk 36
@@ -30,34 +21,17 @@ android {
         versionName '0.10.5'
     }
 
-    signingConfigs {
-        release {
-            if (canSignRelease) {
-                storeFile releaseKeystore
-                storePassword qlStorePassword
-                keyAlias 'quizlite'
-                keyPassword qlStorePassword
-                // Keep v1 as well as v2/v3: several vendor ROMs and HarmonyOS
-                // compatibility layers refuse to launch an APK that has no
-                // META-INF/*.RSA JAR signature, even though v2 is standard
-                // from Android 7.0. Same private key, so v0.10.3+ users can
-                // still upgrade in place.
-                enableV1Signing true
-                enableV2Signing true
-                enableV3Signing true
-            }
-        }
-    }
-
     buildTypes {
         debug {
             // untouched: rolling builds without secrets still work
         }
         release {
             minifyEnabled false
-            if (canSignRelease) {
-                signingConfig signingConfigs.release
-            }
+            // Deliberately UNSIGNED here. AGP silently skips v1 (JAR) signing
+            // for minSdk >= 24 even when enableV1Signing=true, and several
+            // vendor ROMs / HarmonyOS compatibility layers refuse to launch
+            // an APK without META-INF/*.RSA. CI signs v1+v2+v3 explicitly with
+            // apksigner after this build.
         }
     }
 

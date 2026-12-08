@@ -257,11 +257,30 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble-release.log"
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
-          if [ -z "$APK" ]; then echo "::error::assembleRelease 没有产出 APK"; exit 1; fi
+          UNSIGNED=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          if [ -z "$UNSIGNED" ]; then echo "::error::assembleRelease 没有产出 APK"; exit 1; fi
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print -quit)
           if [ -z "$APKSIGNER" ]; then echo "::error::找不到 apksigner"; exit 1; fi
+
+          # AGP skips v1 for minSdk>=24. Sign all three schemes explicitly:
+          # v1 is still required by several vendor / HarmonyOS installers.
+          "$APKSIGNER" sign \
+            --ks app/release.keystore --ks-key-alias quizlite \
+            --ks-pass "pass:$QL_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$QL_KEYSTORE_PASSWORD" \
+            --min-sdk-version 26 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out "$RUNNER_TEMP/quizlite-signed.apk" "$UNSIGNED" 2>&1 \
+            | tee "$RUNNER_TEMP/apksigner-sign.log"
+          # Leave exactly ONE signed artifact for the upload/publish steps.
+          rm -f app/build/outputs/apk/release/*.apk
+          APK=app/build/outputs/apk/release/QuizLite-release.apk
+          cp "$RUNNER_TEMP/quizlite-signed.apk" "$APK"
+
           "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee "$RUNNER_TEMP/signature.log"
           grep -q "Verifies" "$RUNNER_TEMP/signature.log" \
             || { echo "::error::apksigner verify 未通过"; exit 1; }
@@ -618,7 +637,7 @@ jobs:
           lines = []
           for name in ('engine-smoke.log', 'moon-update.log', 'moon-check.log',
                        'moon-build.log', 'unit-tests.log', 'assemble.log',
-                       'assemble-release.log', 'signature.log'):
+                       'assemble-release.log', 'apksigner-sign.log', 'signature.log'):
               path = os.path.join(root, name)
               if os.path.isfile(path):
                   with open(path, encoding='utf-8', errors='ignore') as f:
