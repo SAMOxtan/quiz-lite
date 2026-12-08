@@ -48,6 +48,24 @@ public final class PipelineProbe {
           + "本资料属于另一个 App，绝不应该出现在微信答题的检索结果里。\n"
           + "保密等级：内部，禁止跨应用引用。\n";
 
+    /**
+     * Simulates an enhanced-parse result far beyond the old 8000-char cap.
+     * The unique tail marker only exists AFTER character 8000, so retrieving it
+     * proves the whole document reached the index (issue #1).
+     */
+    private static final String DOC_LARGE = makeLargeDoc();
+
+    private static String makeLargeDoc() {
+        StringBuilder b = new StringBuilder();
+        b.append("# 长篇资料\n");
+        for (int i = 0; i < 300; i++) {
+            b.append("第 ").append(i).append(" 节 常规条目内容，用于占位并撑开文档长度。\n");
+        }
+        b.append("附录 Z 结算口径\n");
+        b.append("文末密钥ABCD 是这份资料最后一节的唯一标记，只有全文入库才可检索到。\n");
+        return b.toString();
+    }
+
     private static final String SCREEN_TEXT =
             "微信\n返回  更多\n"
           + "[单选题] 微信内交通费报销的单笔上限是多少？\n"
@@ -66,7 +84,8 @@ public final class PipelineProbe {
     private static final List<Source> SOURCES = Arrays.asList(
             new Source(1, "员工手册.docx", "*", DOC_GENERAL),
             new Source(2, "微信报销细则.xlsx", "com.tencent.mm", DOC_WECHAT),
-            new Source(3, "无关资料.txt", "com.other.app", DOC_OTHER));
+            new Source(3, "无关资料.txt", "com.other.app", DOC_OTHER),
+            new Source(4, "长篇资料.docx", "com.tencent.mm", DOC_LARGE));
 
     private static String j(String s) {
         if (s == null) return "\"\"";
@@ -111,9 +130,22 @@ public final class PipelineProbe {
                 la.append(j(l)); first = false;
             }
             la.append(']');
-            List<RagChunker.Chunk> chunks = RagChunker.split(
-                    "kb" + s.id, s.name, s.content,
-                    RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP);
+            List<RagChunker.Chunk> chunks;
+            if (s.content.length() > 8000) {
+                // Same streaming path the Android indexer uses for private
+                // full-text files, so a 20 MB document never becomes a String.
+                final List<RagChunker.Chunk> streamed = new ArrayList<>();
+                try (java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.StringReader(s.content))) {
+                    RagChunker.splitStream("kb" + s.id, s.name, br,
+                            RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP,
+                            streamed::add);
+                }
+                chunks = streamed;
+            } else {
+                chunks = RagChunker.split("kb" + s.id, s.name, s.content,
+                        RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP);
+            }
             for (RagChunker.Chunk c : chunks) {
                 if (total > 0) docs.append(',');
                 docs.append("{\"id\":").append(j(c.id))
@@ -141,7 +173,9 @@ public final class PipelineProbe {
              .append(",\"limit\":").append(limit)
              .append(",\"quota\":").append(quota).append('}');
         }
-        q.append("]}");
+        q.append("]");   // close the candidates array first
+        q.append(",\"tailQuery\":\"\\\"文末\\\" OR \\\"密钥\\\" OR \\\"ABCD\\\"\"");
+        q.append("}");   // close the root object
         w(queriesPath, q.toString());
 
         System.out.println("TOTAL_CHUNKS " + total);
@@ -272,6 +306,11 @@ public final class PipelineProbe {
         if (pr.block.contains("另一个 App")) fails.add("facet isolation LEAKED another app's doc");
         if (pr.names.isEmpty() || pr.names.contains("本地资料"))
             fails.add("citation source names lost (hits[].title may be missing)");
+        // The tail marker lives after char 8000 of a 12k+ doc. If the old
+        // preview-only path were still in place this could never be indexed.
+        boolean tailFound = false;
+        for (RagHit h : all) if (h.body.contains("文末密钥ABCD")) tailFound = true;
+        if (!tailFound) fails.add("full-text tail was NOT indexed (8000-char cap regression)");
         if (emptySource > 0) fails.add(emptySource + " hits have empty source (bridge h.title missing)");
 
         if (!fails.isEmpty()) {

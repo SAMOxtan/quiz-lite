@@ -21,6 +21,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -306,21 +307,36 @@ public class KnowledgeActivity extends Activity {
             String error = "";
             try {
                 List<MoonseekIndex.Source> sources = new ArrayList<>();
-                for (KnowledgeStore.Entry e : store.listEnabled()) {
-                    MoonseekIndex.Source s = new MoonseekIndex.Source();
-                    s.id = e.id;
-                    s.name = e.name;
-                    s.packages = e.packages;
-                    s.content = e.content;
-                    sources.add(s);
+                List<BufferedReader> readers = new ArrayList<>();
+                try {
+                    for (KnowledgeStore.Entry e : store.listEnabled()) {
+                        MoonseekIndex.Source s = new MoonseekIndex.Source();
+                        s.id = e.id;
+                        s.name = e.name;
+                        s.packages = e.packages;
+                        s.content = e.content;
+                        s.hash = e.contentHash.isEmpty()
+                                ? KnowledgeStore.sha256(e.content) : e.contentHash;
+                        try { s.reader = store.openReader(e); }
+                        catch (Exception ignored) { s.reader = null; }
+                        if (s.reader != null) readers.add(s.reader);
+                        sources.add(s);
+                    }
+                    chunks = MoonseekIndex.get(getApplicationContext()).rebuild(sources,
+                            (n, name) -> runOnUiThread(() -> {
+                                if (dlg.isShowing()) {
+                                    dlg.setMessage("本次新增索引 " + n + " 个片段\n当前：" + name
+                                            + "\n\n未改动的资料会跳过；大批量资料也可在电脑上"
+                                            + "用 moonseek 原生版预建快照后导入。");
+                                }
+                            }));
+                } finally {
+                    // MoonseekIndex closes readers it consumes; close the rest
+                    // (e.g. unchanged docs or an early failure) so no FD leaks.
+                    for (BufferedReader r : readers) {
+                        try { r.close(); } catch (Exception ignored) {}
+                    }
                 }
-                chunks = MoonseekIndex.get(getApplicationContext()).rebuild(sources,
-                        (n, name) -> runOnUiThread(() -> {
-                            if (dlg.isShowing()) {
-                                dlg.setMessage("已索引 " + n + " 个片段\n当前：" + name
-                                        + "\n\n大批量资料建议在电脑上用 moonseek 原生版预建快照后导入。");
-                            }
-                        }));
             } catch (Throwable t) {
                 error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             }
@@ -440,9 +456,12 @@ public class KnowledgeActivity extends Activity {
             content.setText(imported.text);
             enabled.setChecked(true);
             delete.setVisibility(View.GONE);
+            int fullChars = imported.fullText.isEmpty()
+                    ? imported.text.length() : imported.fullText.length();
             hint.setText(DocumentParser.qualityLabel(imported.quality) + " · " + imported.note
-                    + "\n\n内容可直接在下面修改；单个库最多 "
-                    + KnowledgeStore.MAX_CONTENT_CHARS + " 字。");
+                    + "\n\n全文 " + fullChars + " 字；编辑框仅显示前 "
+                    + KnowledgeStore.MAX_CONTENT_CHARS + " 字预览，不修改内容直接保存会"
+                    + "保留全文并全部参与索引。");
             hint.setTextColor(color(imported.quality == DocumentParser.Quality.GOOD
                     ? R.color.success_text : R.color.fail_text));
         } else {
@@ -517,6 +536,11 @@ public class KnowledgeActivity extends Activity {
                     .show();
         });
 
+        // Remember what the editor started with: if the user only changes the
+        // name / binding, we must NOT replace a multi-megabyte full text with
+        // the 8000-char preview that happens to sit in the EditText.
+        final String baseText = content.getText().toString();
+
         save.setOnClickListener(btn -> {
             Motion.press(btn);
             String n = name.getText().toString().trim();
@@ -534,8 +558,17 @@ public class KnowledgeActivity extends Activity {
             e.packages = p;
             e.content = c;
             e.enabled = enabled.isChecked();
+            final boolean edited = !c.equals(baseText);
+            final String fullToStore;
+            if (!edited && imported != null && !imported.fullText.isEmpty()) {
+                fullToStore = imported.fullText;          // enhanced parse, whole document
+            } else if (!edited && existing != null && existing.hasFullTextFile()) {
+                fullToStore = null;                       // metadata-only edit, keep the file
+            } else {
+                fullToStore = c;                          // user edited -> that is the text
+            }
             io.execute(() -> {
-                long id = store.upsert(e);
+                long id = store.upsert(e, fullToStore);
                 runOnUiThread(() -> {
                     if (id < 0) {
                         toast("最多只能建 " + KnowledgeStore.MAX_LIBS + " 个知识库，请先删掉一个");
@@ -800,8 +833,9 @@ public class KnowledgeActivity extends Activity {
         if (text == null) return DocumentParser.parse(name, bytes);
 
         DocumentParser.Result r = new DocumentParser.Result();
-        r.text = text.length() > 8000
-                ? text.substring(0, 8000) + "\n[文件内容过长，导入时已截断]" : text;
+        r.fullText = text;                       // untruncated -> private file -> indexer
+        r.text = text.length() > KnowledgeStore.MAX_CONTENT_CHARS
+                ? text.substring(0, KnowledgeStore.MAX_CONTENT_CHARS) : text;
         r.quality = DocumentParser.Quality.GOOD;
         r.note = "增强解析（xberg 1.5.5）：完整提取正文与表格";
         r.detected = "增强解析";
@@ -860,7 +894,7 @@ public class KnowledgeActivity extends Activity {
             }
             h.binding.setText("绑定：" + KnowledgeMatcher.bindingLabel(e.packages));
             h.preview.setText(e.preview().isEmpty() ? "（内容为空）" : e.preview());
-            h.meta.setText(e.charCount() + " 字 · " + KnowledgeMatcher.tierLabel(topTier(e)));
+            h.meta.setText(e.charCount() + " 字 · 检索：" + RagLabels.bindingSummary(e.packages));
             h.name.setAlpha(e.enabled ? 1f : 0.6f);
 
             if (fresh && position < 8 && !Motion.reduced(KnowledgeActivity.this)) {
@@ -868,15 +902,6 @@ public class KnowledgeActivity extends Activity {
             }
             return v;
         }
-    }
-
-    private static int topTier(KnowledgeStore.Entry e) {
-        int best = 0;
-        for (String b : KnowledgeMatcher.parse(e.packages)) {
-            int t = "*".equals(b) ? 1 : (b.endsWith(".") ? 2 : 3);
-            if (t > best) best = t;
-        }
-        return best;
     }
 
     private static class Holder {

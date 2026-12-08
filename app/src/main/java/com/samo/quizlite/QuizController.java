@@ -135,7 +135,8 @@ public final class QuizController {
         String loading = "已读取 " + screen.nodeCount + " 条界面文字";
         if (screen.filteredCount > 0) loading += " · 已过滤 " + screen.filteredCount + " 条";
         if (kb.matched) loading += " · 检索到 " + kb.chunks + " 个片段「" + kb.names + "」";
-        else if (!kb.error.isEmpty()) loading += " · 检索引擎不可用";
+        else if (!kb.error.isEmpty()) loading += kb.fallback
+                ? " · 检索引擎不可用，改用整段注入" : " · 检索引擎不可用";
         else if (p.knowledgeEnabled) loading += " · 未检索到相关资料";
         card.show(loading + "，正在识别题目…", true, p, actions(app));
 
@@ -146,7 +147,10 @@ public final class QuizController {
             String answer = AnswerCleaner.clean(raw);
             if (answer.isEmpty()) answer = "模型返回为空，请检查模型名称与接口地址。";
             if (!kb.error.isEmpty()) {
-                answer = "⚠ 本次未带资料作答（检索引擎不可用）：" + kb.error + "\n\n" + answer;
+                answer = (kb.fallback
+                        ? "⚠ 检索引擎不可用，已改用知识库整段注入："
+                        : "⚠ 本次未带资料作答（检索引擎不可用）：")
+                        + kb.error + "\n\n" + answer;
             }
             card.update(answer, false);
             record(app, p, screen.packageName, screen.text, answer, true, "", kb.names, started);
@@ -178,10 +182,11 @@ public final class QuizController {
     /**
      * Retrieve ranked chunks from the local moonseek WasmGC engine.
      *
-     * There is deliberately NO Java retrieval fallback here: tokenisation,
-     * BM25, facet filtering and ranking all happen inside the engine. If the
-     * engine is unavailable we surface the reason and answer without context
-     * rather than silently reverting to whole-library injection.
+     * Tokenisation, BM25, facet filtering and ranking all happen inside the
+     * engine -- there is deliberately NO Java reimplementation of retrieval.
+     * If the engine is unavailable we either inject the whole matching
+     * libraries (user-configurable, on by default) or answer without context
+     * with an explicit warning. Never silently.
      */
     private static KnowledgeMatcher.Result resolveKnowledge(Context app,
                                                               QuizPrefs.Snapshot p,
@@ -204,6 +209,32 @@ public final class QuizController {
             String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             Log.w(TAG, "moonseek retrieval failed: " + t);
             r.error = msg.length() > 220 ? msg.substring(0, 220) + "…" : msg;
+
+            // WasmGC is the single point of failure on ROMs with an old System
+            // WebView. Rather than answering with zero context, degrade to the
+            // whole-library injection path (general + app-specific groups
+            // STACKED, same semantics as the live retrieval path).
+            if (p.ragFallbackWholeLibrary) {
+                KnowledgeStore store = null;
+                try {
+                    store = new KnowledgeStore(app);
+                    List<KnowledgeMatcher.Item> items = new ArrayList<>();
+                    for (KnowledgeStore.Entry e : store.listEnabled()) {
+                        items.add(new KnowledgeMatcher.Item(
+                                e.name, e.packages, e.content, e.enabled));
+                    }
+                    KnowledgeMatcher.Result fb = KnowledgeMatcher.selectStacked(
+                            items, foregroundPkg, p.knowledgeMaxChars);
+                    if (fb.matched) {
+                        fb.error = r.error;
+                        return fb;
+                    }
+                } catch (Throwable fbErr) {
+                    Log.w(TAG, "whole-library fallback failed: " + fbErr);
+                } finally {
+                    if (store != null) { try { store.close(); } catch (Throwable ignored) {} }
+                }
+            }
             return r;
         }
     }

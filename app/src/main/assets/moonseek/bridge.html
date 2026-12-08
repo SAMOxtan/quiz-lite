@@ -100,6 +100,14 @@
       }
       case 'get':    return ok({ text: need().ms_get(args.id || '', args.field || 'body') });
       case 'delete': return ok({ removed: need().ms_delete(args.id || '') });
+      // Incremental rebuild: drop every chunk of a changed/deleted document in
+      // ONE bridge call instead of thousands of evaluateJavascript round-trips.
+      case 'delete_many': {
+        var ids = args.ids || [];
+        var ex2 = need();
+        for (var k = 0; k < ids.length; k++) ex2.ms_delete(ids[k]);
+        return ok({ removed: ids.length, count: ex2.ms_count() });
+      }
       default:       return bad('unknown command: ' + cmd);
     }
   }

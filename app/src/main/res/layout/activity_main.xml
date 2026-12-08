@@ -243,9 +243,13 @@
                     <LinearLayout android:id="@+id/card_knowledge" style="@style/Card">
                         <TextView style="@style/CardTitle" android:text="知识库" />
                         <TextView style="@style/SectionNote"
-                            android:text="按前台 App 自动命中一份资料，注入给模型。" />
+                            android:text="通用组与按 App 分组叠加检索，命中片段注入给模型。" />
                         <CheckBox android:id="@+id/knowledge_enabled" style="@style/Check"
                             android:text="启用知识库注入" />
+                        <CheckBox android:id="@+id/rag_fallback_whole_library" style="@style/Check"
+                            android:text="检索引擎不可用时回退整段注入" />
+                        <TextView style="@style/HintText"
+                            android:text="系统 WebView 不支持 WasmGC 时，改为把匹配的整份资料注入，避免完全不带资料作答。" />
                         <LinearLayout style="@style/Row">
                             <TextView style="@style/RowLabel" android:text="注入上限（字）" />
                             <EditText android:id="@+id/knowledge_max_chars" style="@style/RowInput" />

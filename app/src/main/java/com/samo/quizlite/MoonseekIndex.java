@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -281,60 +282,200 @@ public final class MoonseekIndex {
 
     // ------------------------------------------------------------------ indexing
 
+    /** Metadata for incremental rebuilds, stored next to the MSK3 snapshot. */
+    private static final String META = "rag_index_meta.json";
+
     public static final class Source {
         public long id;
         public String name = "";
         public String packages = "";
-        public String content = "";
+        /** sha256 of the UNTRUNCATED full text (KnowledgeStore.Entry.contentHash). */
+        public String hash = "";
+        /** Stream of the full text; this class closes it. Null -> use `content`. */
+        public java.io.BufferedReader reader;
+        public String content = "";   // preview fallback
     }
 
     public interface Progress { void on(int indexedChunks, String currentSource); }
 
-    /** Full rebuild from the local knowledge bases. Returns indexed chunk count. */
+    /**
+     * Incremental rebuild from the local knowledge bases.
+     *
+     * A full rebuild (init + re-index everything) happens only on first run or
+     * after an external snapshot import. Otherwise unchanged documents are
+     * skipped entirely: only changed / deleted docs have their old chunks
+     * removed via one batched `delete_many`, then the changed docs are streamed
+     * in with {@link RagChunker#splitStream} so a multi-megabyte document never
+     * becomes one giant String in memory.
+     *
+     * @return number of chunks newly indexed in this run
+     */
     public int rebuild(List<Source> sources, Progress progress) throws Exception {
-        exec("init", new JSONObject(), 30);
-        int total = 0;
-        JSONArray batch = new JSONArray();
+        JSONObject meta = readMeta();
+        JSONObject docs = meta.optJSONObject("docs");
+        if (docs == null) docs = new JSONObject();
+
+        JSONObject ping = exec("ping", new JSONObject(), 20);
+        int engineCount = ping.optInt("count", 0);
+        boolean full = docs.length() == 0 || engineCount == 0;
+        if (full) {
+            exec("init", new JSONObject(), 30);
+            docs = new JSONObject();
+        }
+
+        // 1. Work out which documents changed and collect their old chunk ids.
+        java.util.Set<String> incoming = new java.util.LinkedHashSet<>();
+        for (Source s : sources) if (s != null) incoming.add("kb" + s.id);
+
+        java.util.List<String> toDelete = new java.util.ArrayList<>();
+        java.util.List<String> staleDocs = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = docs.keys();
+        while (it.hasNext()) {
+            String docId = it.next();
+            JSONObject rec = docs.optJSONObject(docId);
+            if (rec == null) { staleDocs.add(docId); continue; }
+            if (!incoming.contains(docId)) {
+                staleDocs.add(docId);
+                addIds(toDelete, rec.optJSONArray("ids"));
+            }
+        }
+
+        java.util.List<Source> toIndex = new java.util.ArrayList<>();
         for (Source s : sources) {
-            if (s == null || s.content == null || s.content.trim().isEmpty()) continue;
-            Set<String> labels = new LinkedHashSet<>(RagLabels.labelsFor(s.packages));
+            if (s == null) continue;
+            String docId = "kb" + s.id;
+            String hash = s.hash == null || s.hash.isEmpty()
+                    ? KnowledgeStore.sha256(s.content == null ? "" : s.content) : s.hash;
+            s.hash = hash;
+            JSONObject rec = docs.optJSONObject(docId);
+            if (full || rec == null || !hash.equals(rec.optString("hash", ""))) {
+                toIndex.add(s);
+                if (rec != null) addIds(toDelete, rec.optJSONArray("ids"));
+                staleDocs.add(docId);   // replaced below with the new record
+            }
+        }
+
+        if (!toDelete.isEmpty()) {
+            JSONArray ids = new JSONArray();
+            for (String id : toDelete) ids.put(id);
+            exec("delete_many", new JSONObject().put("ids", ids), 90);
+        }
+        for (String d : staleDocs) docs.remove(d);
+
+        // 2. Stream the changed documents in, 40 chunks per bridge call.
+        // Arrays as mutable holders: a lambda can only capture effectively-final
+        // locals, but the batch/counter are replaced as we go.
+        final int[] total = {0};
+        final JSONArray[] batch = {new JSONArray()};
+        for (Source s : toIndex) {
+            String docId = "kb" + s.id;
+            java.util.Set<String> labels = new java.util.LinkedHashSet<>(
+                    RagLabels.labelsFor(s.packages));
             if (labels.isEmpty()) labels.add(RagLabels.GLOBAL);
             JSONArray labelArr = new JSONArray();
             for (String l : labels) labelArr.put(l);
-            String docId = "kb" + s.id;
-            List<RagChunker.Chunk> chunks = RagChunker.split(
-                    docId, s.name, s.content,
-                    RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP);
-            for (RagChunker.Chunk c : chunks) {
-                JSONObject o = new JSONObject()
-                        .put("id", c.id)
-                        .put("title", c.title)
-                        .put("body", c.body)
-                        .put("labels", labelArr);
-                batch.put(o);
-                if (batch.length() >= BATCH) {
-                    exec("add", new JSONObject().put("docs", batch), 90);
-                    total += batch.length();
-                    batch = new JSONArray();
-                    if (progress != null) progress.on(total, s.name);
-                }
+            JSONArray ids = new JSONArray();
+
+            java.io.BufferedReader reader = s.reader;
+            if (reader == null) {
+                reader = new java.io.BufferedReader(new java.io.StringReader(
+                        s.content == null ? "" : s.content));
             }
+            try {
+                RagChunker.splitStream(docId, s.name, reader,
+                        RagChunker.DEFAULT_SIZE, RagChunker.DEFAULT_OVERLAP, c -> {
+                            try {
+                                batch[0].put(new JSONObject()
+                                        .put("id", c.id)
+                                        .put("title", c.title)
+                                        .put("body", c.body)
+                                        .put("labels", labelArr));
+                                ids.put(c.id);
+                                if (batch[0].length() >= BATCH) {
+                                    execChecked("add", new JSONObject().put("docs", batch[0]));
+                                    total[0] += batch[0].length();
+                                    batch[0] = new JSONArray();
+                                    if (progress != null) progress.on(total[0], s.name);
+                                }
+                            } catch (Exception e) {
+                                throw new RuntimeException("index batch failed", e);
+                            }
+                        });
+            } finally {
+                try { reader.close(); } catch (IOException ignored) {}
+            }
+            if (batch[0].length() > 0) {
+                exec("add", new JSONObject().put("docs", batch[0]), 90);
+                total[0] += batch[0].length();
+                batch[0] = new JSONArray();
+            }
+            JSONObject rec = new JSONObject().put("hash", s.hash).put("ids", ids);
+            docs.put(docId, rec);
+            if (progress != null) progress.on(total[0], s.name);
         }
-        if (batch.length() > 0) {
-            exec("add", new JSONObject().put("docs", batch), 90);
-            total += batch.length();
-        }
+
+        // 3. Persist snapshot + metadata atomically enough for a phone kill.
         JSONObject saved = exec("save", new JSONObject(), 180);
         writeSnapshot(saved.optString("b64", ""));
-        docCount = saved.optInt("count", total);
-        if (progress != null) progress.on(total, "完成");
-        return total;
+        writeMeta(new JSONObject().put("docs", docs));
+        docCount = exec("ping", new JSONObject(), 20).optInt("count", docCount);
+        if (progress != null) progress.on(total[0], "完成");
+        return total[0];
+    }
+
+    private void execChecked(String cmd, JSONObject args) throws Exception {
+        exec(cmd, args, 90);
+    }
+
+    private static void addIds(java.util.List<String> out, JSONArray arr) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            String v = arr.optString(i, "");
+            if (!v.isEmpty()) out.add(v);
+        }
+    }
+
+    private File metaFile() { return new File(app.getFilesDir(), META); }
+
+    private JSONObject readMeta() {
+        File f = metaFile();
+        if (!f.isFile()) return new JSONObject();
+        try (FileInputStream in = new FileInputStream(f);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Log.w(TAG, "index meta read failed, forcing full rebuild", t);
+            return new JSONObject();
+        }
+    }
+
+    private void writeMeta(JSONObject o) {
+        File f = metaFile();
+        File tmp = new File(app.getFilesDir(), META + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            if (f.isFile() && !f.delete()) Log.w(TAG, "old meta delete failed");
+            if (!tmp.renameTo(f)) Log.w(TAG, "meta rename failed");
+        } catch (Throwable t) {
+            Log.w(TAG, "index meta write failed", t);
+        }
+    }
+
+    private void deleteMeta() {
+        File f = metaFile();
+        if (f.isFile() && !f.delete()) Log.w(TAG, "meta delete failed");
     }
 
     /**
      * Import a pre-built MSK3 snapshot (binary or base64 text). This is the
      * path for hundreds of large documents: build the index on a PC with
      * moonseek's native binary, copy the file over, load it read-only here.
+     * Local metadata is dropped: it cannot describe an externally built index,
+     * so the next rebuild starts clean rather than deleting unknown chunks.
      */
     public Status loadSnapshot(byte[] fileBytes) throws Exception {
         if (fileBytes == null || fileBytes.length == 0) {
@@ -348,6 +489,7 @@ public final class MoonseekIndex {
 
         JSONObject data = exec("load", new JSONObject().put("b64", b64), 180);
         writeSnapshot(b64);
+        deleteMeta();
         docCount = data.optInt("count", 0);
         JSONObject p = exec("ping", new JSONObject(), 20);
         termCount = p.optInt("terms", 0);
@@ -403,6 +545,7 @@ public final class MoonseekIndex {
         try { exec("init", new JSONObject(), 30); } catch (Throwable ignored) {}
         File f = snapshotFile();
         if (f.isFile()) { if (!f.delete()) Log.w(TAG, "snapshot delete failed"); }
+        deleteMeta();
         docCount = 0;
         termCount = 0;
     }

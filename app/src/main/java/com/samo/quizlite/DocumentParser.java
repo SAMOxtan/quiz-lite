@@ -55,7 +55,15 @@ public final class DocumentParser {
 
     public static class Result {
         public Quality quality = Quality.FAILED;
+        /** Preview shown in the editor (<= MAX_CONTENT_CHARS). */
         public String text = "";
+        /**
+         * Untruncated text from the enhanced parser. Empty when the built-in
+         * parser produced the result (it already caps at MAX_OUTPUT_CHARS).
+         * KnowledgeActivity stores this in a private file so the indexer sees
+         * the WHOLE document instead of only the first 8000 characters.
+         */
+        public String fullText = "";
         public String note = "";
         public String detected = "";
         /** Populated for every parse: the UI shows this so quality is never implicit. */

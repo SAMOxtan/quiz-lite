@@ -206,6 +206,19 @@ public class QuizPrefs {
         sp.edit().putInt("rag_top_k", clamp(v, 1, 10)).commit();
     }
 
+    /**
+     * When the WasmGC engine cannot start (e.g. a HarmonyOS WebView without
+     * WasmGC / js-string builtins), fall back to whole-library injection rather
+     * than answering with no context at all. On by default: correctness of the
+     * question matters more than a slightly larger prompt.
+     */
+    public boolean isRagFallbackWholeLibrary() {
+        return sp.getBoolean("rag_fallback_whole_library", true);
+    }
+    public void setRagFallbackWholeLibrary(boolean v) {
+        sp.edit().putBoolean("rag_fallback_whole_library", v).commit();
+    }
+
     // ---- floating trigger button appearance ------------------------------------
 
     public int getTriggerSizeDp() {
@@ -298,6 +311,7 @@ public class QuizPrefs {
         public boolean knowledgeEnabled;
         public int knowledgeMaxChars;
         public int ragTopK;
+        public boolean ragFallbackWholeLibrary;
         public int triggerSizeDp;
         public String triggerShape;
         public String triggerColorMode;
@@ -324,6 +338,7 @@ public class QuizPrefs {
         s.knowledgeEnabled = isKnowledgeEnabled();
         s.knowledgeMaxChars = getKnowledgeMaxChars();
         s.ragTopK = getRagTopK();
+        s.ragFallbackWholeLibrary = isRagFallbackWholeLibrary();
         s.triggerSizeDp = getTriggerSizeDp();
         s.triggerShape = getTriggerShape();
         s.triggerColorMode = getTriggerColorMode();

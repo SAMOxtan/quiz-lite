@@ -59,4 +59,22 @@ public final class RagLabels {
         if (index == total - 1) return 2;
         return 2;
     }
+
+    /**
+     * Human-readable description of how this knowledge base participates in
+     * retrieval. The engine now STACKS the general group and the app-specific
+     * group (each queried separately, merged by quota) instead of letting a
+     * higher tier replace lower ones -- the list row must say the same thing.
+     */
+    public static String bindingSummary(String rawBinding) {
+        Set<String> set = labelsFor(rawBinding);
+        if (set.isEmpty()) return "未绑定（不会进索引）";
+        boolean global = set.contains(GLOBAL);
+        List<String> specific = new ArrayList<>();
+        for (String s : set) if (!GLOBAL.equals(s)) specific.add(s);
+        if (global && specific.isEmpty()) return "通用组（所有 App）";
+        if (global) return "通用组 + " + specific.size() + " 个 App 分组叠加";
+        return specific.size() == 1 ? "App 分组：" + specific.get(0)
+                : specific.size() + " 个 App 分组叠加";
+    }
 }

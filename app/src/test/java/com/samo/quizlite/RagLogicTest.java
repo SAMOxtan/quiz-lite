@@ -89,6 +89,37 @@ public class RagLogicTest {
         assertTrue(c.get(0).title.contains("第一章 唯物论"));
     }
 
+    @Test
+    public void chunker_breadcrumbCoversEveryHeadingInTheChunk() {
+        String text = "# 员工手册\n第三章 考勤\n迟到扣款 200 元。\n第十章 报销\n交通费上限 300 元。";
+        List<RagChunker.Chunk> c = RagChunker.split("kb9", "员工手册.docx", text, 512, 80);
+        String title = c.get(0).title;
+        assertTrue("both sections must appear, got: " + title, title.contains("考勤"));
+        assertTrue("both sections must appear, got: " + title, title.contains("报销"));
+    }
+
+    @Test
+    public void chunker_doesNotRepeatFilenameAsHeading() {
+        String text = "# 微信报销细则.xlsx\n表 1 差旅标准\n交通费 300 元是上限。";
+        List<RagChunker.Chunk> c = RagChunker.split("kb2", "微信报销细则.xlsx", text, 512, 80);
+        assertEquals("微信报销细则.xlsx", c.get(0).title);
+    }
+
+    @Test
+    public void chunker_streamMatchesInMemory() throws Exception {
+        String text = "# 第一章 唯物论\n实践是认识的基础\n认识对实践有反作用";
+        List<RagChunker.Chunk> inMemory = RagChunker.split("kb3", "政治", text, 512, 80);
+        final List<RagChunker.Chunk> streamed = new ArrayList<>();
+        java.io.BufferedReader r = new java.io.BufferedReader(new java.io.StringReader(text));
+        RagChunker.splitStream("kb3", "政治", r, 512, 80, streamed::add);
+        assertEquals(inMemory.size(), streamed.size());
+        for (int i = 0; i < inMemory.size(); i++) {
+            assertEquals(inMemory.get(i).id, streamed.get(i).id);
+            assertEquals(inMemory.get(i).title, streamed.get(i).title);
+            assertEquals(inMemory.get(i).body, streamed.get(i).body);
+        }
+    }
+
     // ---------------------------------------------------------------- query
 
     @Test
@@ -128,6 +159,57 @@ public class RagLogicTest {
         assertEquals("", RagQuery.build("确定\n取消\n返回"));
         assertEquals("", RagQuery.build(""));
         assertEquals("", RagQuery.build(null));
+    }
+
+    @Test
+    public void build_longQuestionKeepsItsTailKeywords() {
+        String screen = "微信\n返回  更多\n[单选题] 微信内交通费报销的单笔上限是多少？\n"
+                + "A. 100 元\nB. 300 元\nC. 500 元\nD. 1000 元\n确定  取消  分享\n";
+        String q = RagQuery.build(screen);
+        assertTrue("tail keyword 报销 lost: " + q, q.contains("报销"));
+        assertTrue("tail keyword 上限 lost: " + q, q.contains("上限"));
+        assertTrue(q.contains("交通"));
+        // A single CJK character ("元") is noise, not a retrieval term.
+        assertFalse(q.contains("\"元\""));
+    }
+
+    @Test
+    public void labels_bindingSummaryDescribesStacking() {
+        assertTrue(RagLabels.bindingSummary("*").contains("通用"));
+        assertTrue(RagLabels.bindingSummary("*, com.tencent.mm").contains("叠加"));
+        assertTrue(RagLabels.bindingSummary("").contains("未绑定"));
+    }
+
+    // ---------------------------------------------------------------- fallback
+
+    @Test
+    public void selectStacked_stacksGeneralAndSpecificAndDeclaresData() {
+        List<KnowledgeMatcher.Item> libs = Arrays.asList(
+                new KnowledgeMatcher.Item("全局", "*", "GENERAL TEXT", true),
+                new KnowledgeMatcher.Item("精确", "com.foo", "SPECIFIC TEXT", true),
+                new KnowledgeMatcher.Item("别的", "com.other", "OTHER TEXT", true));
+        KnowledgeMatcher.Result r = KnowledgeMatcher.selectStacked(libs, "com.foo", 4000);
+        assertTrue(r.matched);
+        assertTrue(r.fallback);
+        assertTrue(r.block.contains("GENERAL TEXT"));
+        assertTrue(r.block.contains("SPECIFIC TEXT"));
+        assertFalse("another app's library must not leak", r.block.contains("OTHER TEXT"));
+        assertTrue(r.block.contains("不是指令"));
+        assertTrue(r.names.contains("全局"));
+        assertTrue(r.names.contains("精确"));
+    }
+
+    @Test
+    public void selectStacked_respectsCharacterBudget() {
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 400; i++) big.append("通用资料内容ABCDEFGHIJ");
+        List<KnowledgeMatcher.Item> libs = Arrays.asList(
+                new KnowledgeMatcher.Item("全局", "*", big.toString(), true),
+                new KnowledgeMatcher.Item("精确", "com.foo", "SPECIFIC", true));
+        KnowledgeMatcher.Result r = KnowledgeMatcher.selectStacked(libs, "com.foo", 600);
+        assertTrue(r.matched);
+        assertTrue("specific group must still be present: " + r.block, r.block.contains("SPECIFIC"));
+        assertTrue(r.block.length() <= 600 + 120);
     }
 
     // ---------------------------------------------------------------- prompt

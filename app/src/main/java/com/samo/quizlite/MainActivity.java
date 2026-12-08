@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
     private EditText knowledgeMaxChars;
     private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
-    private CheckBox knowledgeEnabled;
+    private CheckBox knowledgeEnabled, ragFallbackWholeLibrary;
     private TextView result, status, accentText;
     private TextView[] navButtons;
     private View[] groupViews;
@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         volumeUp = findViewById(R.id.volume_up);
         floatingTrigger = findViewById(R.id.floating_trigger);
         knowledgeEnabled = findViewById(R.id.knowledge_enabled);
+        ragFallbackWholeLibrary = findViewById(R.id.rag_fallback_whole_library);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
         accentText = findViewById(R.id.accent_text);
@@ -415,6 +416,7 @@ public class MainActivity extends Activity {
         alpha.setText(String.valueOf(prefs.getOverlayAlpha()));
         autoDismiss.setText(String.valueOf(prefs.getAutoDismissSeconds()));
         knowledgeEnabled.setChecked(prefs.isKnowledgeEnabled());
+        ragFallbackWholeLibrary.setChecked(prefs.isRagFallbackWholeLibrary());
         knowledgeMaxChars.setText(String.valueOf(prefs.getKnowledgeMaxChars()));
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
         spinnerReady = wasReady;
@@ -810,6 +812,7 @@ public class MainActivity extends Activity {
         prefs.setOverlayAlpha(intOf(alpha, 0xD9));
         prefs.setAutoDismissSeconds(intOf(autoDismiss, 20));
         prefs.setKnowledgeEnabled(knowledgeEnabled.isChecked());
+        prefs.setRagFallbackWholeLibrary(ragFallbackWholeLibrary.isChecked());
         prefs.setKnowledgeMaxChars(intOf(knowledgeMaxChars,
                 KnowledgeMatcher.DEFAULT_BLOCK_CHARS));
         OverlayPreview.Style st = formStyle();

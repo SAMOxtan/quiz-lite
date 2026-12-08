@@ -105,7 +105,31 @@ for (const c of queries.candidates) {
   }
 }
 
-// Snapshot round-trip through the bridge's load command.
+// Issue #1: the unique tail marker sits AFTER char 8000 of a 12k+ document.
+// If only the SQLite preview were indexed, this search would return nothing.
+const tailRes = await exec('search', {
+  query: queries.tailQuery, label: 'com.tencent.mm', limit: 8,
+});
+const tailHits = (tailRes.data && tailRes.data.hits) || [];
+console.log('TAIL SEARCH (full-text tail):', tailHits.length, 'hits');
+for (const h of tailHits.slice(0, 3)) {
+  hits.push({ id: h.id, score: h.score, source: h.source, body: h.body,
+              label: 'com.tencent.mm' });
+}
+const tailMarkerIndexed = tailHits.some(h => (h.body || '').includes('文末密钥ABCD'));
+
+// Issue #5: incremental rebuild drops a changed document's chunks in ONE call.
+const beforeDelete = (await exec('ping', {})).data.count;
+const victimIds = docs.docs.filter(d => d.id.startsWith('kb3:')).map(d => d.id);
+results.delete_many = await exec('delete_many', { ids: victimIds });
+const afterDelete = (await exec('ping', {})).data.count;
+console.log('DELETE_MANY:', beforeDelete, '->', afterDelete,
+            'expected -' + victimIds.length, 'ok=', results.delete_many.ok);
+const incrementalDeleteOk = results.delete_many.ok
+    && afterDelete === beforeDelete - victimIds.length;
+
+// Snapshot round-trip through the bridge's load command (restores everything,
+// including the chunk we just deleted -- proving save/load is lossless).
 results.reinit = await exec('init', {});
 results.load = await exec('load', { b64 });
 results.ping = await exec('ping', {});
@@ -140,6 +164,8 @@ fs.writeFileSync(hitsPath, JSON.stringify({
   rawHasTitle,
   query: queries.query,
   commands: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.ok])),
+  tailMarkerIndexed,
+  incrementalDeleteOk,
 }, null, 2));
 
 const fails = [];
@@ -147,6 +173,8 @@ if (!results.init.ok || !results.add.ok || !results.save.ok || !results.load.ok)
 if (!b64 || b64.length < 32) fails.push('snapshot empty');
 if (restored !== docs.docs.length) fails.push('snapshot did not restore all ' + docs.docs.length + ' chunks');
 if (hits.length === 0) fails.push('no hits across any label');
+if (!tailMarkerIndexed) fails.push('full text beyond 8000 chars was NOT indexed');
+if (!incrementalDeleteOk) fails.push('delete_many incremental rebuild command broken');
 
 if (fails.length) {
   for (const f of fails) console.error('FAIL:', f);
