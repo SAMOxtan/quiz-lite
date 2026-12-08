@@ -238,6 +238,27 @@ jobs:
           echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes"
           echo "$(cat QuizLite-enhanced-parser.apk.sha256)"
 
+      - name: Verify plugin payload
+        if: steps.enhanced.outcome == 'success'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile('QuizLite-enhanced-parser.apk')
+          names = z.namelist()
+          dex = [n for n in names if n.endswith('.dex')]
+          so = [(n, z.getinfo(n).file_size) for n in names if n.endswith('.so')]
+          print('dex:', dex)
+          print('so:', so)
+          print('entries:', len(names))
+          assert dex, 'plugin APK has no classes.dex'
+          assert so, 'plugin APK has no JNI .so'
+          blob = b''.join(z.read(n) for n in dex)
+          assert b'Lcom/samo/quizlite/enhanced/Entry;' in blob, \
+              'reflection entry class missing from dex'
+          print('OK: dex + JNI .so + Entry present')
+          PY
+
       - name: Report optional plugin build failure
         if: steps.enhanced.outcome == 'failure'
         shell: bash
