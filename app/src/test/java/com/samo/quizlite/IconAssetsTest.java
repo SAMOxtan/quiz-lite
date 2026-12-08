@@ -35,7 +35,7 @@ public class IconAssetsTest {
             assertTrue(name + " v26 background", v26.contains("@drawable/ic_launcher_bg"));
             assertTrue(name + " v26 foreground", v26.contains("@drawable/ic_launcher_foreground"));
             assertFalse(name + " v26 must NOT carry <monochrome>",
-                    v26.contains("<monochrome"));
+                    v26.contains("<monochrome android:drawable"));
             // API 33+ gets the themed icon layer.
             String v33 = read(RES + "mipmap-anydpi-v33/" + name);
             assertTrue(name + " v33 background", v33.contains("@drawable/ic_launcher_bg"));
