@@ -238,6 +238,21 @@ jobs:
           echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes"
           echo "$(cat QuizLite-enhanced-parser.apk.sha256)"
 
+      # AGP logs "Unable to strip ... packaging them as they are" for
+      # libxberg_jni.so. Do it explicitly and repack with max deflate.
+      - name: Slim plugin payload
+        id: slim
+        if: steps.enhanced.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          sudo apt-get update -qq > /dev/null 2>&1 || true
+          sudo apt-get install -y -qq binutils-aarch64-linux-gnu > /dev/null 2>&1 || true
+          python3 tools/slim_plugin.py QuizLite-enhanced-parser.apk 2>&1 \
+            | tee "$RUNNER_TEMP/slim.log"
+          echo "--- slim summary ---" >> "$GITHUB_STEP_SUMMARY"
+          tail -24 "$RUNNER_TEMP/slim.log" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify plugin payload
         if: steps.enhanced.outcome == 'success'
         shell: bash
