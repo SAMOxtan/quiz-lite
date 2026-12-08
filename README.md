@@ -1,3 +1,7 @@
+> **v0.10.2（2026-12-08）**：moonseek WasmGC 本地混合检索（中文 BM25 + 按 App facet 前置过滤 + 快照）、xberg 1.5.5 可选增强解析插件（9.04 MB，按需下载）、增强解析全程流式（Rust 写文件、JNI 只回状态）、单文档 1 万片段上限与截断可见化。滚动版 `lite-nightly` 与正式 tag `v0.10.2` 同源构建。
+>
+> 注意：与历史 `v0.1.0`–`v0.8.0` 一致，Release 里的 APK 仍是 **debug 构建 + 正式 tag**（`debuggable=true`、AOSP 公共 debug 签名），尚未配置私有 keystore 做签名 release。
+
 # 轻答 QuizLite
 
 一个**只做一件事**的 Android App：点右下角悬浮「答」按钮（或连按 3 下音量键、点通知栏）→ 读取当前前台界面文字 → **从本地 moonseek 索引里按题目检索最相关的几段资料** → 发给你自己配置的模型 → 答案显示在一个半透明、不遮满屏的悬浮小卡片里。
