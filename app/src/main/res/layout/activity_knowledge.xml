@@ -91,6 +91,21 @@
         android:textSize="12sp"
         android:lineSpacingExtra="3dp" />
 
+    <TextView
+        android:id="@+id/enhanced_status"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_row_ripple"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:text="● 增强解析：未安装（点击按需下载）"
+        android:textColor="@color/accent"
+        android:textSize="12sp" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

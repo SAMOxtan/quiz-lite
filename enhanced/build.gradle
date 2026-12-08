@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+    // Declared here (not in the root) so the main :app build never resolves it.
+    id 'org.jetbrains.kotlin.android' version '2.2.10'
+}
+
+// This module is NOT part of the main APK. CI builds it into a standalone APK
+// that QuizLite downloads on demand and loads with DexClassLoader. Gradle does
+// here what Maven cannot do at runtime: resolve the AAR's transitive deps,
+// dex every classes.jar, and place the JNI .so under lib/arm64-v8a/.
+android {
+    namespace 'com.samo.quizlite.enhanced'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.samo.quizlite.enhanced'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.5.5'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false   // xberg ships consumer-rules.pro; keep it simple
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES',
+                         'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+}
+
+dependencies {
+    // Pinned on purpose: this project ships ~70 releases in three months.
+    implementation 'io.xberg:xberg-android:1.5.5'
+}

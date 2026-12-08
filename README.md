@@ -69,6 +69,21 @@
 
 **许可**：moonseek Apache-2.0，`LICENSE` 与来源/构建命令见 `app/src/main/assets/moonseek/NOTICE.md`，固定 commit `857aeaf9a5fa2918abbd3fe9763a0cce82761022`。
 
+### v0.10.0：按需下载的增强解析（xberg 1.5.5）
+
+内置 `DocumentParser` 对老 `.xls/.doc`、CID 字体 PDF 只能「尽力解析」。知识库页新增「增强解析」入口：点一下下载插件包 → 校验 SHA256 → 本地加载 → 之后导入文件优先走 [xberg-android](https://central.sonatype.com/artifact/io.xberg/xberg-android/dependencies)（Rust 核心，107 种格式，正文 + 表格）。**没装、装了但加载失败、解析抛错，一律自动回退内置解析**，导入流程不会卡住。
+
+**为什么不是运行时直连 Maven**：Maven 是构建期解析器。运行时 HTTP 拉下来的 `.aar` 里只有 `classes.jar`（不是 dex）和 `jniLibs/*.so`（不在任何 `nativeLibraryPath`），Kotlin stdlib / Jackson 也还缺——Android 没有执行 AAR 的 API。所以 CI 用 Gradle 把 `io.xberg:xberg-android:1.5.5` 及其传递依赖**预编译成一个普通 APK**（`:enhanced:assembleRelease -PwithEnhanced`），连同 `.sha256` 作为 Release asset 发布；手机上只做一次 HTTPS 下载。
+
+宿主侧 `EnhancedParser.java` 就干四件事：下载 + 校验哈希 → 把 `lib/arm64-v8a/*.so` 解到 `filesDir` → `new DexClassLoader(apk, dexOut, libDir, parent)` → 反射调 `Entry.parse(name, bytes)`。**没有** Dynamic Feature Module、`SplitInstallManager`、Play Core、插件框架或代理 Activity——侧载 + 无 GMS 环境里前者根本拿不到，后者只对有界面的插件才需要。
+
+关键约束：
+- 主 APK 通过 `settings.gradle` 的 `-PwithEnhanced` 开关**默认不包含**插件模块，xberg 或 Maven 出问题不会拖垮主构建；插件编译失败 CI 只发 warning，主 APK 照常发布。
+- 插件入口用反射读取 `content` / `tables`，对 xberg 字段小改不敏感；只有顶层 `Xberg.extract` 是编译期绑定，版本升级若改了签名，改 `enhanced/Entry.kt` 一处即可。
+- 只喂 `file://` 临时文件，不启用 URL/crawl 输入，不打开网络与 SSRF 面。
+- Android 绑定官方只发 `arm64-v8a` / `x86_64`，且是 **ORT-free**（无 ONNX Runtime embeddings / PaddleOCR-via-ORT），扫描件 OCR 能力有限；插件只打 arm64 一份 `.so`。
+- 动态代码必须校验：下载包与同 Release 公布的 `.sha256` 不一致直接丢弃。下载地址可在对话框里改成自建镜像。
+
 ### 知识库导入：支持哪些格式、质量如何
 
 **全部 8 种都能导入，但分两档**，界面会明确告诉你属于哪一档，不悄悄糊弄：

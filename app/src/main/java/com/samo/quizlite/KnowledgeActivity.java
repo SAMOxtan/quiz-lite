@@ -80,7 +80,106 @@ public class KnowledgeActivity extends Activity {
             pickSnapshot();
         });
         findViewById(R.id.rag_status).setOnClickListener(v -> openRagOptions());
+        findViewById(R.id.enhanced_status).setOnClickListener(v -> openEnhancedOptions());
         updateRagStatus();
+        updateEnhancedStatus();
+    }
+
+    private void updateEnhancedStatus() {
+        final TextView v = findViewById(R.id.enhanced_status);
+        io.execute(() -> {
+            String state = EnhancedParser.probe(KnowledgeActivity.this);
+            final String line = EnhancedParser.installed(KnowledgeActivity.this)
+                    ? "● 增强解析：已安装 · " + state
+                      + " · " + (EnhancedParser.enabled(KnowledgeActivity.this) ? "已启用" : "已停用")
+                      + "（点击管理）"
+                    : "● 增强解析：未安装（xberg 1.5.5，点击按需下载）";
+            runOnUiThread(() -> {
+                if (alive && v != null) v.setText(line);
+            });
+        });
+    }
+
+    /** One dialog: download, toggle, self-check, custom URL, uninstall. */
+    private void openEnhancedOptions() {
+        boolean has = EnhancedParser.installed(KnowledgeActivity.this);
+        CharSequence[] items = has
+                ? new CharSequence[]{
+                    EnhancedParser.enabled(this) ? "停用增强解析（回退内置解析）" : "启用增强解析",
+                    "自检（验证插件能否加载）", "设置下载地址", "卸载并删除插件"}
+                : new CharSequence[]{"下载并安装增强解析（xberg 1.5.5）", "设置下载地址"};
+
+        new AlertDialog.Builder(this)
+                .setTitle("增强解析 · 按需下载")
+                .setMessage("插件包由 CI 从 Maven 构建并发布到本仓库 Release；"
+                        + "App 只下载一次、校验 SHA256 后本地加载，运行时不访问 Maven。"
+                        + "\n未安装或加载失败时自动回退内置解析，不影响导入。")
+                .setItems(items, (d, which) -> {
+                    if (!has) {
+                        if (which == 0) downloadEnhanced();
+                        else editEnhancedUrl();
+                        return;
+                    }
+                    switch (which) {
+                        case 0:
+                            EnhancedParser.setEnabled(this, !EnhancedParser.enabled(this));
+                            toast(EnhancedParser.enabled(this) ? "已启用增强解析" : "已停用");
+                            updateEnhancedStatus();
+                            break;
+                        case 1:
+                            toast("自检：" + EnhancedParser.probe(this));
+                            updateEnhancedStatus();
+                            break;
+                        case 2: editEnhancedUrl(); break;
+                        case 3:
+                            EnhancedParser.uninstall(this);
+                            toast("已卸载增强解析");
+                            updateEnhancedStatus();
+                            break;
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void editEnhancedUrl() {
+        final EditText et = new EditText(this);
+        et.setText(EnhancedParser.baseUrl(this));
+        et.setHint(EnhancedParser.DEFAULT_BASE);
+        new AlertDialog.Builder(this)
+                .setTitle("插件包下载地址（到文件名之前，以 / 结尾）")
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    EnhancedParser.setBaseUrl(this, et.getText().toString());
+                    toast("下载地址已保存");
+                })
+                .show();
+    }
+
+    private void downloadEnhanced() {
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("正在下载增强解析插件")
+                .setMessage("从 Release 下载插件包与 SHA256 → 校验 → 解出原生库…\n\n"
+                        + "首次下载可能十几 MB，请保持网络畅通。")
+                .setCancelable(false)
+                .show();
+        io.execute(() -> {
+            EnhancedParser.InstallResult r = new EnhancedParser.InstallResult();
+            try {
+                r = EnhancedParser.install(KnowledgeActivity.this);
+            } catch (Throwable t) {
+                r.message = "下载失败：" + (t.getMessage() == null ? "网络错误" : t.getMessage());
+            }
+            final EnhancedParser.InstallResult out = r;
+            runOnUiThread(() -> {
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) {}
+                if (!alive) return;
+                if (out.ok) EnhancedParser.setEnabled(KnowledgeActivity.this, true);
+                toast(out.message);
+                updateEnhancedStatus();
+            });
+        });
     }
 
     /** Tap the status row for the retrieval budget and full engine diagnostics. */
@@ -532,12 +631,17 @@ public class KnowledgeActivity extends Activity {
         io.execute(() -> {
             // SAF: always via ContentResolver.openInputStream, never uri.getPath().
             // The bytes are a snapshot -- we never keep the URI or take a persistent grant.
-            byte[] bytes = readAll(uri);
+            // Enhanced parsing needs the full file (tens of MB are normal there).
+            int maxBytes = EnhancedParser.enabled(KnowledgeActivity.this)
+                    ? 64 * 1024 * 1024 : DocumentParser.MAX_FILE_BYTES;
+            byte[] bytes = readAll(uri, maxBytes);
             if (cancelled.get() || !alive) { finishImport(); return; }
 
-            DocumentParser.Result parsed = DocumentParser.parse(name, bytes);
+            DocumentParser.Result parsed = parseDocument(name, bytes);
             PdfScanProbe.Result scan = null;
-            if (isPdfBytes(bytes)) {
+            // The enhanced engine already resolved PDFs (incl. OCR-capable
+            // builds); the built-in scan probe would only produce false alarms.
+            if (!lastEnhancedUsed && isPdfBytes(bytes)) {
                 int chars = parsed.text == null ? 0 : parsed.text.trim().length();
                 scan = PdfScanProbe.probe(KnowledgeActivity.this, bytes, chars);
                 // A garbled text layer is NOT a scan: the quality gate already refused it.
@@ -671,7 +775,7 @@ public class KnowledgeActivity extends Activity {
         return path == null ? "imported.txt" : path;
     }
 
-    private byte[] readAll(Uri uri) {
+    private byte[] readAll(Uri uri, int maxBytes) {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) return new byte[0];
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -679,12 +783,30 @@ public class KnowledgeActivity extends Activity {
             int n;
             while ((n = in.read(buf)) > 0) {
                 bos.write(buf, 0, n);
-                if (bos.size() > DocumentParser.MAX_FILE_BYTES) break;
+                if (bos.size() > maxBytes) break;
             }
             return bos.toByteArray();
         } catch (Throwable t) {
             return new byte[0];
         }
+    }
+
+    /** Enhanced parser first; ANY failure silently falls back to the built-in one. */
+    private boolean lastEnhancedUsed;
+
+    private DocumentParser.Result parseDocument(String name, byte[] bytes) {
+        String text = EnhancedParser.parse(this, name, bytes);
+        lastEnhancedUsed = text != null;
+        if (text == null) return DocumentParser.parse(name, bytes);
+
+        DocumentParser.Result r = new DocumentParser.Result();
+        r.text = text.length() > 8000
+                ? text.substring(0, 8000) + "\n[文件内容过长，导入时已截断]" : text;
+        r.quality = DocumentParser.Quality.GOOD;
+        r.note = "增强解析（xberg 1.5.5）：完整提取正文与表格";
+        r.detected = "增强解析";
+        r.metrics = ExtractionQuality.of(r.text);
+        return r;
     }
 
     private static String stripExt(String name) {

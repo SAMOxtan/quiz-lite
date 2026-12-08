@@ -218,11 +218,41 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log"
 
+      # ---------------------------------------------------------------- optional plugin
+      # Gradle resolves io.xberg:xberg-android:1.5.5 here (BUILD TIME), dexes
+      # the AAR + Kotlin/Jackson transitive deps and puts libxberg_jni.so into
+      # lib/arm64-v8a. The result is one ordinary APK that the host can load
+      # with DexClassLoader after a single HTTPS download. No Play Core, no DFM.
+      - name: Build optional enhanced parser APK
+        id: enhanced
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :enhanced:assembleRelease -PwithEnhanced --stacktrace 2>&1 \
+            | tee "$RUNNER_TEMP/enhanced-build.log"
+          SRC=$(find enhanced/build/outputs/apk/release -name '*.apk' -print -quit)
+          if [ -z "$SRC" ]; then echo "::error::未产出插件 APK"; exit 1; fi
+          cp "$SRC" QuizLite-enhanced-parser.apk
+          sha256sum QuizLite-enhanced-parser.apk > QuizLite-enhanced-parser.apk.sha256
+          echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes"
+          echo "$(cat QuizLite-enhanced-parser.apk.sha256)"
+
+      - name: Report optional plugin build failure
+        if: steps.enhanced.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::增强解析插件编译失败（主 APK 不受影响）。xberg 1.5.5 的 Kotlin API 可能需要按日志调整 enhanced/Entry.kt。"
+          tail -80 "$RUNNER_TEMP/enhanced-build.log" >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
           name: QuizLite-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            QuizLite-enhanced-parser.apk
+            QuizLite-enhanced-parser.apk.sha256
           retention-days: 14
           if-no-files-found: error
 
@@ -298,6 +328,20 @@ jobs:
             gh release create "$TAG" "$OUT" \
               --title "$TITLE" --notes "$NOTES" \
               ${EXTRA[@]+"${EXTRA[@]}"}
+          fi
+
+          # Optional parser plugin + its published checksum. The app verifies
+          # the downloaded APK against this exact file before loading any code.
+          PLUGIN_UPLOADED=false
+          if [ -s QuizLite-enhanced-parser.apk ] && [ -s QuizLite-enhanced-parser.apk.sha256 ]; then
+            gh release upload "$TAG" \
+              QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256 --clobber
+            PLUGIN_UPLOADED=true
+            echo "插件包已发布：$(stat -c%s QuizLite-enhanced-parser.apk) bytes"
+            NOTES=$(printf '%s\n\n- 可选增强解析插件：`QuizLite-enhanced-parser.apk`（xberg 1.5.5）+ `.sha256`，在知识库页点击下载，主 APK 不受影响。' "$NOTES")
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            echo "::notice::本次未产出增强解析插件，Release 仅包含主 APK"
           fi
 
           RELEASE_URL=$(gh release view "$TAG" --json url -q .url)

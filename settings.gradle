@@ -16,3 +16,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "QuizLite"
 include ':app'
+
+// Only CI includes this, via -PwithEnhanced. Keeping it out of the default
+// build means a Maven/xberg problem can never break the main APK build.
+if (gradle.startParameter.projectProperties.containsKey('withEnhanced')) {
+    include ':enhanced'
+}
