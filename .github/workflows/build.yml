@@ -268,11 +268,15 @@ jobs:
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/signature.log" \
             || { echo "::error::缺少 v2 签名"; exit 1; }
 
-          GOT=$(grep 'Signer #1 certificate SHA-256 digest' "$RUNNER_TEMP/signature.log" \
-                | head -1 | sed 's/.*: //' | tr -d ':' | tr 'a-f' 'A-F')
+          # apksigner prints "Signer #1 certificate SHA-256 digest" for v1/v2
+          # APKs but "V3.0 Signer: certificate SHA-256 digest" when v3 is on.
+          # Match the suffix, not the prefix, so either form is accepted.
+          GOT=$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/signature.log" \
+                | sed 's/.*: //' | tr -d ':' | tr 'a-f' 'A-F')
           WANT="$QL_EXPECTED_CERT_SHA256"
-          if [ "$GOT" != "$WANT" ]; then
-            echo "::error::证书指纹不匹配 got=$GOT want=$WANT；拒绝发布（密钥可能被替换）"
+          echo "证书指纹: got=$GOT want=$WANT"
+          if [ -z "$GOT" ] || [ "$GOT" != "$WANT" ]; then
+            echo "::error::证书指纹不匹配或提取失败 got=$GOT want=$WANT；拒绝发布（密钥可能被替换）"
             exit 1
           fi
           echo "::notice::签名校验通过 证书 SHA-256=$GOT  size=$(stat -c%s "$APK") bytes"
