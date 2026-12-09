@@ -217,7 +217,7 @@ public final class OverlayPreview {
         TextView bodyView = new TextView(c);
         bodyView.setText(bodyText);
         bodyView.setTextColor(Ui.color(c, R.color.answer_text));
-        bodyView.setTextSize(Ui.sp(c, R.dimen.text_body));
+        bodyView.setTextSize(Ui.sp(c, R.dimen.answer_body_size));
         bodyView.setLineSpacing(Ui.dimen(c, R.dimen.badge_pad_v), 1f);
         scroll.addView(bodyView, new LinearLayout.LayoutParams(MATCH, WRAP));
         card.addView(scroll);

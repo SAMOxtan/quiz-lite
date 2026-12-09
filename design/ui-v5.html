@@ -315,6 +315,10 @@ html[data-theme="dark"] .notes{background:#1A1E2B}
 html[data-theme="dark"] .answer { background:var(--surface);color:var(--text);border:1px solid var(--line) }
 html[data-theme="dark"] .answer b { color:var(--brand) }
 html[data-theme="dark"] .toast { background:#232A3C;color:#fff }
+/* The implementation uses on_brand #12162A on the light dark-mode brand
+   #A8B4FF (9:1); white text there is only 1.9:1. Keep the prototype in sync
+   for BOTH primary button variants so nobody "fixes" the APK back to white. */
+html[data-theme="dark"] .btn.primary,
 html[data-theme="dark"] .mini.primary { color:#12162a }
 html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background:var(--surface-2);border-color:var(--line) }
 /* One disabled rule for both mini variants (was .5 / .45). */

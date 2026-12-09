@@ -291,8 +291,10 @@ public final class UiSheet {
         row.setOrientation(LinearLayout.VERTICAL);
         row.setBackgroundResource(R.drawable.bg_option);
         row.setMinimumHeight(Ui.dimen(a, R.dimen.row_min_height));
-        int p = Ui.dimen(a, R.dimen.option_pad);
-        row.setPadding(p, p, p, p);
+        // .opt { padding:6px 10px }
+        int ph = Ui.dimen(a, R.dimen.option_pad_h);
+        int pv = Ui.dimen(a, R.dimen.option_pad_v);
+        row.setPadding(ph, pv, ph, pv);
 
         LinearLayout top = new LinearLayout(a);
         top.setOrientation(LinearLayout.HORIZONTAL);

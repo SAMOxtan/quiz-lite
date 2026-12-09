@@ -95,6 +95,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_1"
+            android:layout_marginBottom="@dimen/histdetail_margin_bottom"
             android:orientation="vertical"
             android:visibility="gone" />
 

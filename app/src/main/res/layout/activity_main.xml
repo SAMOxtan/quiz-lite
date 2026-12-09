@@ -96,7 +96,7 @@
                     android:id="@+id/nav_group"
                     android:layout_width="match_parent"
                     android:layout_height="@dimen/detail_backbar_height"
-                    android:layout_marginTop="@dimen/space_3"
+                    android:layout_marginTop="@dimen/nav_margin_top"
                     android:orientation="horizontal"
                     android:background="@drawable/bg_segment"
                     android:padding="@dimen/segment_inset">
@@ -120,7 +120,11 @@
 
                     <!-- Required permissions: two at a glance, each actionable. -->
                     <LinearLayout style="@style/Card">
-                        <TextView style="@style/GroupLabel" android:text="@string/ui_main_05" />
+                        <LinearLayout style="@style/GroupTitleRow">
+                            <TextView style="@style/GroupLabel"
+                                android:text="@string/ui_main_05" />
+                            <View style="@style/GroupTitleRule" />
+                        </LinearLayout>
                         <ProgressBar
                             android:id="@+id/perm_bar"
                             style="@style/PermBar" />
@@ -222,7 +226,11 @@
 
                     <!-- .status : one horizontal state strip, dot + two lines,
                          tap anywhere to open the connection detail page. -->
-                    <TextView style="@style/GroupLabel" android:text="@string/ui_main_13" />
+                    <LinearLayout style="@style/GroupTitleRow">
+                        <TextView style="@style/GroupLabel"
+                            android:text="@string/ui_main_13" />
+                        <View style="@style/GroupTitleRule" />
+                    </LinearLayout>
                     <LinearLayout
                         android:id="@+id/model_strip"
                         style="@style/StatusStrip"
@@ -599,7 +607,11 @@
 
                     <!-- Active profile, always visible at the top of the editor. -->
                     <LinearLayout style="@style/Card">
-                        <TextView style="@style/GroupLabel" android:text="@string/ui_main_43" />
+                        <LinearLayout style="@style/GroupTitleRow">
+                            <TextView style="@style/GroupLabel"
+                                android:text="@string/ui_main_43" />
+                            <View style="@style/GroupTitleRule" />
+                        </LinearLayout>
                         <TextView
                             android:id="@+id/active_strip_label"
                             android:layout_width="match_parent"
@@ -697,7 +709,11 @@
                             android:inputType="textMultiLine" android:lines="3" />
 
                         <View style="@style/InnerDivider" />
-                        <TextView style="@style/GroupLabel" android:text="@string/ui_main_58" />
+                        <LinearLayout style="@style/GroupTitleRow">
+                            <TextView style="@style/GroupLabel"
+                                android:text="@string/ui_main_58" />
+                            <View style="@style/GroupTitleRule" />
+                        </LinearLayout>
 
                         <LinearLayout style="@style/Row">
                             <TextView style="@style/RowLabel" android:text="@string/ui_main_59" />
@@ -713,7 +729,11 @@
                         </LinearLayout>
 
                         <View style="@style/InnerDivider" />
-                        <TextView style="@style/GroupLabel" android:text="@string/ui_main_62" />
+                        <LinearLayout style="@style/GroupTitleRow">
+                            <TextView style="@style/GroupLabel"
+                                android:text="@string/ui_main_62" />
+                            <View style="@style/GroupTitleRule" />
+                        </LinearLayout>
                         <TextView style="@style/HintText"
                             android:text="@string/ui_main_63" />
                         <Button android:id="@+id/test_in_card" style="@style/TonalButton"

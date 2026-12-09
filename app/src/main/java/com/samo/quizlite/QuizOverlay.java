@@ -358,7 +358,7 @@ public class QuizOverlay {
         scroll.setVerticalScrollBarEnabled(true);
         TextView bodyView = new TextView(context);
         bodyView.setTextColor(Ui.color(context, R.color.answer_text));
-        bodyView.setTextSize(Ui.sp(context, R.dimen.text_body));
+        bodyView.setTextSize(Ui.sp(context, R.dimen.answer_body_size));
         bodyView.setLineSpacing(Ui.dimen(context, R.dimen.badge_pad_v), 1f);
         scroll.addView(bodyView, new LinearLayout.LayoutParams(MATCH, WRAP));
         card.addView(scroll);

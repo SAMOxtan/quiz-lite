@@ -206,9 +206,10 @@ public class HistoryActivity extends Activity {
     /** .histdetail: answer + provenance chips + one copy action. */
     private void renderDetail(LinearLayout host, HistoryStore.Entry e) {
         host.removeAllViews();
-        host.setBackgroundResource(R.drawable.bg_card_flat);
-        int pad = Ui.dimen(this, R.dimen.space_2);
-        host.setPadding(pad, pad, pad, pad);
+        host.setBackgroundResource(R.drawable.bg_histdetail);
+        int padH = Ui.dimen(this, R.dimen.histdetail_pad_h);
+        int padV = Ui.dimen(this, R.dimen.histdetail_pad_v);
+        host.setPadding(padH, padV, padH, padV);
 
         TextView ans = new TextView(this);
         ans.setText(e.ok

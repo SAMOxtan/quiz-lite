@@ -142,9 +142,11 @@
         android:background="@drawable/bg_card"
         android:padding="@dimen/space_2">
 
-        <TextView style="@style/GroupLabel"
-            android:layout_marginTop="0dp"
-            android:text="@string/ui_kb_08" />
+        <LinearLayout style="@style/GroupTitleRow" android:layout_marginTop="0dp">
+            <TextView style="@style/GroupLabel"
+                android:text="@string/ui_kb_08" />
+            <View style="@style/GroupTitleRule" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -280,7 +282,11 @@
         android:orientation="vertical"
         android:background="@drawable/bg_card"
         android:padding="@dimen/space_2">
-        <TextView style="@style/GroupLabel" android:text="@string/ui_kb_18" />
+        <LinearLayout style="@style/GroupTitleRow">
+            <TextView style="@style/GroupLabel"
+                android:text="@string/ui_kb_18" />
+            <View style="@style/GroupTitleRule" />
+        </LinearLayout>
         <TextView
             android:id="@+id/export_snapshot"
             style="@style/GhostButton"

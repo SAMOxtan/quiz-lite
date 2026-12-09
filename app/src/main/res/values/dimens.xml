@@ -153,4 +153,19 @@
     <dimen name="answer_title_gap">2dp</dimen>
     <dimen name="answer_hint_gap">6dp</dimen>
     <dimen name="answer_scroll_height">72dp</dimen>
+    <!-- per-component values taken straight from design/ui-v5.html -->
+    <dimen name="answer_body_size">12sp</dimen>
+    <dimen name="field_label_gap">6dp</dimen>
+    <dimen name="input_min_height">46dp</dimen>
+    <dimen name="status_strip_pad_h">16dp</dimen>
+    <dimen name="nav_margin_top">12dp</dimen>
+    <dimen name="mini_pad_h">12dp</dimen>
+    <dimen name="text_mini_strong">11.5sp</dimen>
+    <dimen name="option_pad_v">6dp</dimen>
+    <dimen name="option_pad_h">10dp</dimen>
+    <!-- .histdetail { radius:14px; padding:12px 14px; margin-bottom:12px } -->
+    <dimen name="radius_histdetail">14dp</dimen>
+    <dimen name="histdetail_pad_h">14dp</dimen>
+    <dimen name="histdetail_pad_v">12dp</dimen>
+    <dimen name="histdetail_margin_bottom">12dp</dimen>
 </resources>
