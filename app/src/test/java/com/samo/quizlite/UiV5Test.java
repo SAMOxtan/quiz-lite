@@ -1,0 +1,170 @@
+package com.samo.quizlite;
+
+import org.junit.Test;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+import static org.junit.Assert.*;
+
+/** Locks the v5 redesign so a later edit cannot silently restore the old UI. */
+public class UiV5Test {
+
+    private static String read(String rel) throws Exception {
+        File dir = new File(System.getProperty("user.dir"));
+        for (int up = 0; up < 5; up++) {
+            File candidate = new File(dir, rel);
+            if (candidate.isFile()) {
+                return new String(Files.readAllBytes(candidate.toPath()), StandardCharsets.UTF_8);
+            }
+            dir = dir.getParentFile();
+            if (dir == null) break;
+        }
+        fail("missing source: " + rel);
+        return "";
+    }
+
+    private static final String SRC = "app/src/main/java/com/samo/quizlite/";
+    private static final String LAYOUT = "app/src/main/res/layout/";
+
+    @Test
+    public void headerAndBrandingAreGone() throws Exception {
+        String x = read(LAYOUT + "activity_main.xml");
+        assertTrue("legacy header id retained for the Java binding",
+                x.contains("android:id=\"@+id/header\""));
+        assertTrue("header is hidden",
+                x.matches("(?s).*?android:id=\"@\\+id/header\".*?android:visibility=\"gone\".*"));
+        assertFalse("no app title", x.contains("android:text=\"轻答\""));
+        assertFalse("no brand caption", x.contains("配置只保存在本机"));
+        assertTrue("status bar padding moved into code",
+                read(SRC + "MainActivity.java")
+                        .contains("contentRoot.setPadding(0, top, 0, dp(48) + nav)"));
+    }
+
+    @Test
+    public void exactlyThreeDestinations() throws Exception {
+        String x = read(LAYOUT + "activity_main.xml");
+        assertTrue("service", x.contains("android:id=\"@+id/nav_answer\"")
+                && x.contains("android:text=\"服务\""));
+        assertTrue("data", x.contains("android:text=\"资料\""));
+        assertTrue("appearance", x.contains("android:text=\"外观\""));
+        assertTrue("legacy connect tab hidden",
+                x.matches("(?s).*?android:id=\"@\\+id/nav_connect\".*?android:visibility=\"gone\".*"));
+        String m = read(SRC + "MainActivity.java");
+        assertTrue("nav array has three entries",
+                m.contains("navButtons = new TextView[]{\n"
+                        + "                findViewById(R.id.nav_answer), findViewById(R.id.nav_data),\n"
+                        + "                findViewById(R.id.nav_appearance)}"));
+        assertFalse("connect is not a top-level group", m.contains("R.id.group_connect),"));
+    }
+
+    @Test
+    public void servicePageHasPermissionsAndActiveModel() throws Exception {
+        String x = read(LAYOUT + "activity_main.xml");
+        assertTrue("permission summary", x.contains("@+id/perm_summary"));
+        assertTrue("accessibility row", x.contains("@+id/perm_a11y_row"));
+        assertTrue("overlay row", x.contains("@+id/perm_overlay_row"));
+        assertTrue("active model card", x.contains("@+id/model_strip"));
+        assertTrue("manage button", x.contains("@+id/open_connection")
+                && x.contains("android:text=\"管理模型配置\""));
+        assertFalse("no service status block on the service page",
+                x.contains("android:text=\"服务状态\""));
+        String m = read(SRC + "MainActivity.java");
+        assertTrue("permission state is computed", m.contains("private void updatePermissions()"));
+        assertTrue("overlay permission is checked", m.contains("Settings.canDrawOverlays(this)"));
+        assertTrue("model strip is refreshed", m.contains("private void updateModelStrip()"));
+    }
+
+    @Test
+    public void connectionSettingsIsADetailPage() throws Exception {
+        String x = read(LAYOUT + "activity_main.xml");
+        assertTrue("detail back row", x.contains("@+id/detail_backbar"));
+        assertTrue("save bar hidden by default",
+                x.matches("(?s).*?android:id=\"@\\+id/save_bar\".*?android:visibility=\"gone\".*"));
+        assertTrue("save button renamed", x.contains("android:text=\"保存并启用\""));
+        assertTrue("test connection lives in the merged card", x.contains("@+id/test_in_card"));
+        assertTrue("radio list replaces the spinner", x.contains("@+id/profile_list"));
+        assertTrue("hidden spinner kept for bindings", x.contains("@+id/profile_spinner"));
+        assertFalse("no separate switch-config button", x.contains("切换生效配置"));
+        String m = read(SRC + "MainActivity.java");
+        assertTrue("detail mode", m.contains("private void setDetailMode(boolean on)"));
+        assertTrue("radio switching", m.contains("private void switchToProfile(String target)"));
+        assertTrue("edit without activating", m.contains("private void editProfile(LlmProfile p)"));
+        assertTrue("save activates the edited profile",
+                m.contains("prefs.setActiveProfileId(editingProfileId)"));
+        assertTrue("back closes the detail page", m.contains("public void onBackPressed()"));
+    }
+
+    @Test
+    public void unifiedSheetReplacesMixedDialogs() throws Exception {
+        String u = read(SRC + "UiSheet.java");
+        assertTrue("single select", u.contains("public static void select("));
+        assertTrue("confirm", u.contains("public static void confirm("));
+        assertTrue("prompt", u.contains("public static void prompt("));
+        assertTrue("form", u.contains("public static void form("));
+        assertTrue("one surface", u.contains("w.setBackgroundDrawableResource(R.drawable.bg_sheet)"));
+        String f = read(SRC + "FilterActivity.java");
+        assertFalse("no system Spinner", f.contains("new Spinner("));
+        assertFalse("no platform AlertDialog", f.contains("new AlertDialog"));
+        assertTrue("uses the shared sheet", f.contains("UiSheet.form("));
+    }
+
+    @Test
+    public void knowledgePluginIsExactlyTwoInlineRows() throws Exception {
+        String x = read(LAYOUT + "activity_knowledge.xml");
+        assertTrue("plugin row", x.contains("@+id/plugin_title_row"));
+        assertTrue("description without status tag", x.contains("@+id/kb_plugin_line"));
+        assertTrue("enable toggle", x.contains("@+id/kb_plugin_enable"));
+        assertTrue("install/update", x.contains("@+id/kb_plugin_main"));
+        assertTrue("rebuild inside the same card", x.contains("@+id/rebuild_index"));
+        assertTrue("legacy status id hidden",
+                x.matches("(?s).*?android:id=\"@\\+id/enhanced_status\".*?android:visibility=\"gone\".*"));
+        assertFalse("no oversized standalone rebuild button",
+                x.contains("重建本地索引（资料改动后自动执行）"));
+        String k = read(SRC + "KnowledgeActivity.java");
+        assertTrue("state renderer", k.contains("private void renderPlugin(boolean has"));
+        assertTrue("inline toggle", k.contains("private void toggleEnhanced()"));
+        assertFalse("no long explanation paragraph", k.contains("资料被切成片段后"));
+    }
+
+    @Test
+    public void knowledgeBaseUsesTheSameGroupingModel() throws Exception {
+        String x = read(LAYOUT + "activity_knowledge.xml");
+        assertTrue("all chip", x.contains("@+id/kb_chip_all"));
+        assertTrue("general chip", x.contains("@+id/kb_chip_general"));
+        assertTrue("app chip", x.contains("@+id/kb_chip_app"));
+        String k = read(SRC + "KnowledgeActivity.java");
+        assertTrue("filter state", k.contains("private int kbFilter"));
+        assertTrue("filter applies on reload", k.contains("if (kbFilter == 1 && app) continue"));
+        assertTrue("wildcard is general", k.contains("!p.contains(\"*\")"));
+    }
+
+    @Test
+    public void filterRulesShowPackageInFirstColumn() throws Exception {
+        String f = read(SRC + "FilterActivity.java");
+        assertTrue("two chips only", f.contains("chipView(\"全部\")")
+                && f.contains("chipView(\"按 App\")"));
+        assertFalse("no redundant all-apps chip", f.contains("chipView(\"全部 App\")"));
+        assertTrue("app filter constant", f.contains("FILTER_APP"));
+        assertTrue("first column badge", f.contains("UiSheet.scopeBadge(this, app ? r.scopePkg : \"全部 App\", app)"));
+        assertTrue("group picker in editor", f.contains("new CharSequence[]{\"全部 App\", \"按 App\"}"));
+        assertTrue("package required for app rules",
+                f.contains("if (appScoped[0] && pkg.isEmpty())"));
+        // The data model already carries the scope; no migration is needed.
+        String r = read(SRC + "FilterRule.java");
+        assertTrue("scope field exists", r.contains("public String scopePkg"));
+        assertTrue("scope is encoded", r.contains("case \"s\": r.scopePkg = v;"));
+    }
+
+    @Test
+    public void noLegacyWaffleLeftInPrimaryScreens() throws Exception {
+        String m = read(SRC + "MainActivity.java");
+        assertFalse("no remember-to-save note", m.contains("记得点「保存设置」"));
+        assertFalse("no gateway disclaimer", m.contains("该网关可能不提供 GET /models"));
+        assertFalse("no auto-move explanation", m.contains("按钮会自动上移到卡片上方"));
+        assertFalse("no raw alpha value", m.contains("/255）"));
+        String k = read(SRC + "KnowledgeActivity.java");
+        assertFalse("no duplicated shared-settings prose", k.contains("每套独立保存地址"));
+    }
+}

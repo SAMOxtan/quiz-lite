@@ -50,6 +50,14 @@ public class MainActivity extends Activity {
     private TextView knowledgeStatus;
     private boolean spinnerReady = false;
 
+    // v5: service page status, connection detail page and radio profile list
+    private boolean detailMode = false;
+    private TextView permSummary, permA11yState, permOverlayState;
+    private TextView modelStripName, modelStripMeta, activeStripLabel, editTitle, connResult;
+    private LinearLayout profileList;
+    private Button testInCard;
+    private View detailBackbar, saveBar;
+
     // Live answer-card style preview
     private SeekBar alphaSeek;
     private TextView alphaPercent, previewLength, previewDismissLabel;
@@ -166,6 +174,19 @@ public class MainActivity extends Activity {
         triggerColors = findViewById(R.id.trigger_colors);
         triggerPreviewHost = findViewById(R.id.trigger_preview_host);
 
+        permSummary = findViewById(R.id.perm_summary);
+        permA11yState = findViewById(R.id.perm_a11y_state);
+        permOverlayState = findViewById(R.id.perm_overlay_state);
+        modelStripName = findViewById(R.id.model_strip_name);
+        modelStripMeta = findViewById(R.id.model_strip_meta);
+        activeStripLabel = findViewById(R.id.active_strip_label);
+        editTitle = findViewById(R.id.edit_title);
+        connResult = findViewById(R.id.conn_result);
+        profileList = findViewById(R.id.profile_list);
+        testInCard = findViewById(R.id.test_in_card);
+        detailBackbar = findViewById(R.id.detail_backbar);
+        saveBar = findViewById(R.id.save_bar);
+
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
         applyEdgeToEdge();
         buildThemeDots();
@@ -226,20 +247,15 @@ public class MainActivity extends Activity {
             Motion.press(v);
             testConnection();
         });
-        findViewById(R.id.open_a11y).setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception e) { toast("无法打开无障碍设置"); }
+        findViewById(R.id.open_a11y).setOnClickListener(v -> openAccessibilitySettings());
+        findViewById(R.id.open_overlay).setOnClickListener(v -> openOverlaySettings());
+        findViewById(R.id.open_connection).setOnClickListener(v -> {
+            Motion.press(v); openConnection();
         });
-        findViewById(R.id.open_overlay).setOnClickListener(v -> {
-            try {
-                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-            } catch (Exception e) { toast("无法打开悬浮窗设置"); }
-        });
+        findViewById(R.id.detail_back).setOnClickListener(v -> closeConnection());
+        findViewById(R.id.perm_a11y_row).setOnClickListener(v -> openAccessibilitySettings());
+        findViewById(R.id.perm_overlay_row).setOnClickListener(v -> openOverlaySettings());
+        testInCard.setOnClickListener(v -> { Motion.press(v); testConnection(); });
         findViewById(R.id.open_knowledge).setOnClickListener(v -> {
             Motion.press(v);
             try { startActivity(new Intent(this, KnowledgeActivity.class)); }
@@ -280,7 +296,9 @@ public class MainActivity extends Activity {
                     header.getPaddingRight(), header.getPaddingBottom());
         }
         View contentRoot = findViewById(R.id.content_root);
-        if (contentRoot != null) contentRoot.setPadding(0, 0, 0, dp(176) + nav);
+        if (contentRoot != null) {
+            contentRoot.setPadding(0, top, 0, dp(48) + nav);
+        }
         View saveBar = findViewById(R.id.save_bar);
         if (saveBar != null) {
             saveBar.setPadding(saveBar.getPaddingLeft(), saveBar.getPaddingTop(),
@@ -293,14 +311,15 @@ public class MainActivity extends Activity {
         if (groupViews != null) Motion.popIn(groupViews[0], 0);
     }
 
-    /** Four task-oriented groups, one visible at a time. */
+    /** Three equal destinations: service / data / appearance. Connection
+     *  settings is a detail page, not a fourth top-level tab. */
     private void setupNav() {
         navButtons = new TextView[]{
-                findViewById(R.id.nav_connect), findViewById(R.id.nav_answer),
-                findViewById(R.id.nav_appearance), findViewById(R.id.nav_data)};
+                findViewById(R.id.nav_answer), findViewById(R.id.nav_data),
+                findViewById(R.id.nav_appearance)};
         groupViews = new View[]{
-                findViewById(R.id.group_connect), findViewById(R.id.group_answer),
-                findViewById(R.id.group_appearance), findViewById(R.id.group_data)};
+                findViewById(R.id.group_answer), findViewById(R.id.group_data),
+                findViewById(R.id.group_appearance)};
         for (int i = 0; i < navButtons.length; i++) {
             final int idx = i;
             navButtons[i].setOnClickListener(v -> { Motion.press(v); showGroup(idx, true); });
@@ -414,7 +433,7 @@ public class MainActivity extends Activity {
         updateStatus();
         updateKnowledgeStatus();
         updateFilterStatus();
-        if (navButtons != null) showGroup(currentGroup, false);
+        if (!detailMode && navButtons != null) showGroup(currentGroup, false);
         updatePreviewButton();
         refreshPreview();
     }
@@ -432,9 +451,7 @@ public class MainActivity extends Activity {
         } finally {
             if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
         }
-        t.setText("启用规则 " + rules + " 条　·　待处理建议 " + suggestions
-                + " 条\n统计只在本机：同一控件连续 3 次读屏内容不变才会建议；"
-                + "规则支持文本正则 / 精确文本 / 控件 ID / 类名 / 包名，可按 App 限定作用域。");
+        t.setText("启用 " + rules + " 条 · 建议 " + suggestions + " 条");
     }
 
     @Override
@@ -474,90 +491,56 @@ public class MainActivity extends Activity {
 
     private void setupProfileSpinner() {
         refreshProfileSpinner();
+        // v5: the visible radio list owns profile switching. The hidden Spinner
+        // stays only as a compatibility binding, so its listener is inert.
         profileSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
-                                                 int position, long id) {
-                if (!profileSpinnerReady) return;
-                List<LlmProfile> list = prefs.listProfiles();
-                if (position < 0 || position >= list.size()) return;
-                String target = list.get(position).id;
-                if (target.equals(editingProfileId)) return;
-                // Switching must not silently discard edits made in the form.
-                prefs.upsertProfile(formLlmProfile(editingProfileId));
-                prefs.setActiveProfileId(target);
-                editingProfileId = target;
-                load();
-                refreshProfileSpinner();
-                updateStatus();
-                toast("已切换到「" + list.get(position).displayName() + "」，答题立即使用这套配置");
-            }
+                                                 int position, long id) {}
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
 
         profileNew.setOnClickListener(v -> {
             Motion.press(v);
-            final EditText input = new EditText(this);
-            input.setHint("例如：工作用 DeepSeek / 本地 Ollama");
-            input.setInputType(InputType.TYPE_CLASS_TEXT);
-            new AlertDialog.Builder(this)
-                    .setTitle("新建 LLM 配置")
-                    .setMessage("会以当前表单的地址 / Key / 模型为起点，之后各套独立保存。")
-                    .setView(input)
-                    .setPositiveButton("创建", (d, w) -> {
-                        String name = input.getText() == null
-                                ? "" : input.getText().toString().trim();
-                        if (name.isEmpty()) name = "配置 " + (prefs.profileCount() + 1);
-                        LlmProfile p = LlmProfile.defaults(LlmProfile.newId(), name);
-                        p.adoptFrom(formLlmProfile(editingProfileId));
-                        prefs.upsertProfile(p);
-                        prefs.setActiveProfileId(p.id);
-                        editingProfileId = p.id;
-                        load();
-                        refreshProfileSpinner();
-                        updateStatus();
-                        toast("已创建并切换到「" + p.displayName() + "」");
-                    })
-                    .setNegativeButton("取消", null).show();
+            UiSheet.prompt(this, "新建配置", "例如：工作用 DeepSeek / 本地 Ollama", "", name -> {
+                if (name.isEmpty()) name = "配置 " + (prefs.profileCount() + 1);
+                LlmProfile p = LlmProfile.defaults(LlmProfile.newId(), name);
+                p.adoptFrom(formLlmProfile(editingProfileId));
+                prefs.upsertProfile(p);
+                prefs.setActiveProfileId(p.id);
+                editingProfileId = p.id;
+                load();
+                refreshProfileSpinner();
+                updateStatus();
+                toast("已创建并启用「" + p.displayName() + "」");
+            });
         });
 
         profileRename.setOnClickListener(v -> {
             Motion.press(v);
             LlmProfile active = prefs.activeProfile();
-            final EditText input = new EditText(this);
-            input.setText(active.name);
-            input.setInputType(InputType.TYPE_CLASS_TEXT);
-            new AlertDialog.Builder(this)
-                    .setTitle("重命名当前配置")
-                    .setView(input)
-                    .setPositiveButton("保存", (d, w) -> {
-                        String name = input.getText() == null
-                                ? "" : input.getText().toString().trim();
-                        if (name.isEmpty()) { toast("名称不能为空"); return; }
-                        active.name = name;
-                        prefs.upsertProfile(active);
-                        refreshProfileSpinner();
-                        updateStatus();
-                    })
-                    .setNegativeButton("取消", null).show();
+            UiSheet.prompt(this, "重命名配置", "配置名称", active.name, name -> {
+                if (name.isEmpty()) { toast("名称不能为空"); return; }
+                active.name = name;
+                prefs.upsertProfile(active);
+                refreshProfileSpinner();
+                updateStatus();
+            });
         });
 
         profileDelete.setOnClickListener(v -> {
             Motion.press(v);
             if (prefs.profileCount() <= 1) { toast("至少保留一套配置"); return; }
             LlmProfile active = prefs.activeProfile();
-            new AlertDialog.Builder(this)
-                    .setTitle("删除「" + active.displayName() + "」？")
-                    .setMessage("该套配置里的地址 / Key / 模型会一起删除，无法恢复。")
-                    .setPositiveButton("删除", (d, w) -> {
+            UiSheet.confirm(this, "删除「" + active.displayName() + "」？",
+                    "这套配置会从本机移除，知识库与历史不受影响。", "删除", () -> {
                         if (prefs.deleteProfile(active.id)) {
                             editingProfileId = prefs.activeProfileId();
                             load();
                             refreshProfileSpinner();
                             updateStatus();
-                            toast("已删除，自动切换到剩余配置");
+                            toast("已删除");
                         }
-                    })
-                    .setNegativeButton("取消", null).show();
+                    });
         });
     }
 
@@ -571,11 +554,10 @@ public class MainActivity extends Activity {
         int idx = ProfileCodec.indexOfId(list, editingProfileId);
         if (idx < 0) { idx = 0; editingProfileId = list.get(0).id; }
         profileSpinner.setSelection(idx, false);
-        LlmProfile active = ProfileCodec.pickActive(list, editingProfileId);
-        profileHint.setText("共 " + list.size() + " 套配置，当前「"
-                + (active == null ? "?" : active.displayName())
-                + "」。每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。");
+        profileHint.setText("共 " + list.size() + " 套 · 点圆圈切换生效，点名称进入编辑。");
         profileSpinnerReady = true;
+        renderProfileList();
+        updateActiveStrip();
     }
 
     /** Build a profile from the CURRENT form without touching global settings. */
@@ -679,27 +661,17 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 fetchModels.setEnabled(true);
                 if (err != null || result == null || result.isEmpty()) {
-                    setResultText("❌ 获取模型失败：" + (err == null ? "列表为空" : err)
-                            + "\n\n该网关可能不提供 GET /models。模型名称仍可手动填写，"
-                            + "填完点「保存设置」即可。", false);
+                    setResultText("获取失败，可手动填写模型名", false);
+                    modelsHint.setText("获取失败，可手动填写");
                     return;
                 }
-                modelsHint.setText("最近一次获取到 " + result.size()
-                        + " 个模型（读取的是表单当前地址 / Key，未保存也能拉取）。"
-                        + "网关不支持 GET /models 时可手动填写。");
+                modelsHint.setText("已获取 " + result.size() + " 个模型");
                 String[] items = result.toArray(new String[0]);
-                new AlertDialog.Builder(this)
-                        .setTitle("选择模型（共 " + result.size() + " 个）")
-                        .setItems(items, (d, which) -> {
-                            model.setText(result.get(which));
-                            setResultText("已选择模型：" + result.get(which)
-                                    + "\n记得点「保存设置」才会对答题生效。", true);
-                            toast("已填入模型名称");
-                        })
-                        .setNegativeButton("取消", null)
-                        .show();
-                setResultText("✅ 获取到 " + result.size()
-                        + " 个模型，请在弹窗里选一个（当前模型：" + text(model) + "）。", true);
+                UiSheet.select(this, "选择模型", items, -1, which -> {
+                    model.setText(result.get(which));
+                    setResultText("已填入 " + result.get(which), true);
+                });
+                setResultText("已获取 " + result.size() + " 个模型", true);
             });
         });
     }
@@ -749,8 +721,7 @@ public class MainActivity extends Activity {
             previewLong = !previewLong;
             previewLength.setText(previewLong ? "切换短答案" : "切换长答案");
             refreshPreview();
-            toast(previewLong ? "长答案：卡片向上生长、正文内部滚动"
-                    : "短答案：卡片保持最小高度");
+            toast(previewLong ? "长答案" : "短答案");
         });
 
         previewFloat.setOnClickListener(v -> {
@@ -785,16 +756,14 @@ public class MainActivity extends Activity {
         int dismiss = formDismiss();
         OverlayPreview.Style st = formStyle();
 
-        alphaPercent.setText("当前不透明度 " + OverlayStyle.alphaPercent(a)
-                + "%（" + a + "/255）");
-        previewDismissLabel.setText(OverlayStyle.dismissLabel(dismiss)
-                + " · 正式答题时右下角「答」按钮会自动上移到卡片上方。");
+        alphaPercent.setText("不透明度 " + OverlayStyle.alphaPercent(a) + "%");
+        previewDismissLabel.setText(OverlayStyle.dismissLabel(dismiss));
         triggerSizeLabel.setText("尺寸：" + st.sizeDp + "dp");
         triggerShape.setText("形状：" + TriggerStyle.shapeLabel(st.shape));
         triggerColorLabel.setText("颜色："
                 + TriggerStyle.COLOR_LABELS[TriggerStyle.indexOfColor(st.colorMode)]);
         triggerAlphaLabel.setText("按钮不透明度："
-                + TriggerStyle.alphaPercent(st.alpha) + "%（" + st.alpha + "/255）");
+                + TriggerStyle.alphaPercent(st.alpha) + "%");
         cardTextLabel.setText("卡片内按钮字号：" + st.cardTextSp + "sp");
 
         previewHost.removeAllViews();
@@ -840,7 +809,7 @@ public class MainActivity extends Activity {
         overlayPreview.show(formAlpha(), formDismiss(), previewLong,
                 formStyle(), this::updatePreviewButton);
         updatePreviewButton();
-        toast("真实悬浮预览已显示：拖动标题栏可移动，框外仍可操作其它 App");
+        toast("悬浮预览已显示");
     }
 
     private void updatePreviewButton() {
@@ -850,8 +819,9 @@ public class MainActivity extends Activity {
     }
 
     private void save() {
-        // One synchronous write for all LLM fields of the active profile.
-        prefs.saveActiveLlmFields(formLlmProfile(prefs.activeProfileId()));
+        // "保存并启用": the profile shown in the form becomes the active one.
+        prefs.upsertProfile(formLlmProfile(editingProfileId));
+        prefs.setActiveProfileId(editingProfileId);
         prefs.setEnabled(enabled.isChecked());
         prefs.setVolumeTriggerEnabled(volumeTrigger.isChecked());
         prefs.setVolumeUpTrigger(volumeUp.isChecked());
@@ -873,8 +843,9 @@ public class MainActivity extends Activity {
         updateStatus();
         updateKnowledgeStatus();
         refreshPreview();
-        setResultText("已保存。现在可以点右下角「答」按钮或连按 3 下音量键。", true);
-        toast("设置已保存");
+        setResultText("已保存并启用", true);
+        toast("已保存并启用");
+        closeConnection();
     }
 
     private QuizPrefs.Snapshot formSnapshot() {
@@ -891,9 +862,8 @@ public class MainActivity extends Activity {
 
     private void testConnection() {
         QuizPrefs.Snapshot s = formSnapshot();
-        setResultText("正在测试：" + safeEndpoint(s), true);
-        Button test = findViewById(R.id.test);
-        test.setEnabled(false);
+        showConnResult("正在测试：" + safeEndpoint(s), true);
+        testInCard.setEnabled(false);
         network.execute(() -> {
             String message;
             boolean ok;
@@ -908,10 +878,19 @@ public class MainActivity extends Activity {
             final String out = message;
             final boolean good = ok;
             runOnUiThread(() -> {
-                setResultText(out, good);
-                test.setEnabled(true);
+                showConnResult(out, good);
+                testInCard.setEnabled(true);
             });
         });
+    }
+
+    private void showConnResult(String s, boolean ok) {
+        if (connResult == null) return;
+        connResult.setVisibility(View.VISIBLE);
+        connResult.setText(s);
+        connResult.setBackgroundResource(ok ? R.drawable.bg_chip : R.drawable.bg_badge_fail);
+        connResult.setTextColor(getColorCompat(ok ? R.color.text_on_variant : R.color.fail_text));
+        result.setText(s);
     }
 
     private void setResultText(String s, boolean ok) {
@@ -923,6 +902,191 @@ public class MainActivity extends Activity {
     private String safeEndpoint(QuizPrefs.Snapshot s) {
         try { return EndpointNormalizer.normalize(s.baseUrl, s.fullEndpoint); }
         catch (Exception e) { return "(地址不合法：" + e.getMessage() + ")"; }
+    }
+
+    // ---------------------------------------------------------------- v5 navigation
+
+    /** Connection settings is a detail page, not a fourth tab. */
+    private void openConnection() {
+        setDetailMode(true);
+        ScrollView scroll = findViewById(R.id.scroll_root);
+        if (scroll != null) scroll.post(() -> scroll.smoothScrollTo(0, 0));
+    }
+
+    private void closeConnection() {
+        setDetailMode(false);
+    }
+
+    private void setDetailMode(boolean on) {
+        detailMode = on;
+        View nav = findViewById(R.id.nav_group);
+        View connect = findViewById(R.id.group_connect);
+        if (nav != null) nav.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (detailBackbar != null) detailBackbar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (connect != null) connect.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (saveBar != null) saveBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (groupViews != null) {
+            for (int i = 0; i < groupViews.length; i++) {
+                if (groupViews[i] == null) continue;
+                groupViews[i].setVisibility(on ? View.GONE
+                        : (i == currentGroup ? View.VISIBLE : View.GONE));
+            }
+        }
+        View contentRoot = findViewById(R.id.content_root);
+        if (contentRoot != null) {
+            int navH = ThemeColors.navigationBarHeight(this);
+            contentRoot.setPadding(0, ThemeColors.statusBarHeight(this), 0,
+                    dp(on ? 176 : 48) + navH);
+        }
+        if (on) {
+            renderProfileList();
+            updateActiveStrip();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (detailMode) { closeConnection(); return; }
+        super.onBackPressed();
+    }
+
+    // ---------------------------------------------------------------- required permissions
+
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) { toast("无法打开无障碍设置"); }
+    }
+
+    private void openOverlaySettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) { toast("无法打开悬浮窗设置"); }
+    }
+
+    private boolean overlayGranted() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+    }
+
+    /** Two required permissions, each row actionable, no prose explaining them. */
+    private void updatePermissions() {
+        boolean a11y = accessibilityEnabled();
+        boolean overlay = overlayGranted();
+        int ready = (a11y ? 1 : 0) + (overlay ? 1 : 0);
+        if (permSummary != null) permSummary.setText(ready + " / 2 已就绪");
+        statePill(permA11yState, a11y, "已开启", "去开启");
+        statePill(permOverlayState, overlay, "已授权", "去授权");
+    }
+
+    private void statePill(TextView v, boolean ok, String yes, String no) {
+        if (v == null) return;
+        v.setText(ok ? yes : no);
+        v.setBackgroundResource(ok ? R.drawable.bg_pill_ok : R.drawable.bg_pill_warn);
+        v.setTextColor(getColorCompat(ok ? R.color.success_text : R.color.fail_text));
+    }
+
+    // ---------------------------------------------------------------- active model card
+
+    private void updateModelStrip() {
+        LlmProfile p = prefs.activeProfile();
+        String m = p.model == null || p.model.isEmpty() ? "未设置模型" : p.model;
+        if (modelStripName != null) modelStripName.setText(p.displayName() + " · " + m);
+        if (modelStripMeta != null) modelStripMeta.setText(hostOf(p.baseUrl) + " · 生效中");
+        updateActiveStrip();
+    }
+
+    private void updateActiveStrip() {
+        if (activeStripLabel == null) return;
+        LlmProfile p = prefs.activeProfile();
+        String m = p.model == null || p.model.isEmpty() ? "未设置模型" : p.model;
+        activeStripLabel.setText(p.displayName() + " · " + m);
+    }
+
+    private static String hostOf(String url) {
+        if (url == null || url.trim().isEmpty()) return "未填写地址";
+        String u = url.trim().replaceFirst("^https?://", "");
+        int slash = u.indexOf('/');
+        if (slash > 0) u = u.substring(0, slash);
+        return u.isEmpty() ? "未填写地址" : u;
+    }
+
+    // ---------------------------------------------------------------- radio profile list
+
+    /** Visible replacement for the hidden Spinner: circle switches active,
+     *  row body loads that profile into the editor without activating it. */
+    private void renderProfileList() {
+        if (profileList == null) return;
+        profileList.removeAllViews();
+        List<LlmProfile> list = prefs.listProfiles();
+        String activeId = prefs.activeProfileId();
+        for (LlmProfile p : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_row_ripple);
+            row.setMinimumHeight(getResources().getDimensionPixelSize(R.dimen.touch_target));
+
+            TextView radio = UiSheet.radio(this, p.id.equals(activeId));
+            radio.setContentDescription("启用 " + p.displayName());
+            final String id = p.id;
+            radio.setOnClickListener(v -> switchToProfile(id));
+            row.addView(radio);
+
+            LinearLayout text = new LinearLayout(this);
+            text.setOrientation(LinearLayout.VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(p.displayName());
+            name.setTextColor(getColorCompat(R.color.text_primary));
+            name.setTextSize(14f);
+            name.setTypeface(name.getTypeface(), android.graphics.Typeface.BOLD);
+            TextView meta = new TextView(this);
+            meta.setText(hostOf(p.baseUrl) + " · " + (p.model == null ? "" : p.model));
+            meta.setTextColor(getColorCompat(R.color.text_hint));
+            meta.setTextSize(12f);
+            text.addView(name);
+            text.addView(meta);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(text, lp);
+            row.setOnClickListener(v -> editProfile(p));
+            profileList.addView(row);
+        }
+    }
+
+    private void switchToProfile(String target) {
+        if (target.equals(editingProfileId) && target.equals(prefs.activeProfileId())) {
+            toast("已在使用这套配置");
+            return;
+        }
+        prefs.upsertProfile(formLlmProfile(editingProfileId));
+        prefs.setActiveProfileId(target);
+        editingProfileId = target;
+        load();
+        refreshProfileSpinner();
+        updateStatus();
+        toast("已启用「" + prefs.activeProfile().displayName() + "」");
+    }
+
+    /** Load a profile into the form without changing which one is active. */
+    private void editProfile(LlmProfile p) {
+        if (p == null) return;
+        editingProfileId = p.id;
+        baseUrl.setText(p.baseUrl == null ? "" : p.baseUrl);
+        apiKey.setText(p.apiKey == null ? "" : p.apiKey);
+        model.setText(p.model == null ? "" : p.model);
+        systemPrompt.setText(p.systemPrompt == null ? "" : p.systemPrompt);
+        fullEndpoint.setChecked(p.fullEndpoint);
+        timeout.setText(String.valueOf(p.timeoutSeconds));
+        if (editTitle != null) editTitle.setText("编辑 · " + p.displayName());
+        ScrollView scroll = findViewById(R.id.scroll_root);
+        View card = findViewById(R.id.card_endpoint);
+        if (scroll != null && card != null) {
+            scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, card.getTop() - dp(16))));
+        }
     }
 
     private void updateStatus() {
@@ -940,6 +1104,8 @@ public class MainActivity extends Activity {
                 .append("   ·   过滤规则：").append(FilterRuleStore.enabledCount(this))
                 .append("   ·   外观：").append(labelOf(prefs.getThemeMode()));
         status.setText(b.toString());
+        updatePermissions();
+        updateModelStrip();
     }
 
     private void updateKnowledgeStatus() {
@@ -967,14 +1133,7 @@ public class MainActivity extends Activity {
         int scans = prefs.getScanDetections();
         int ocrDemands = prefs.getScanDeepTaps();
         StringBuilder s = new StringBuilder();
-        s.append("已建 ").append(total).append(" 个 · 启用 ").append(enabled)
-                .append(" 个　|　支持导入：").append(DocumentParser.SUPPORTED)
-                .append("\n解析：真 XML 解析器（防 XXE）＋ 乱码拦截；乱码内容不会入库。");
-        if (scans > 0 || ocrDemands > 0) {
-            s.append("\n扫描件探测 ").append(scans).append(" 次 · 深度识别需求 ")
-                    .append(ocrDemands).append(" 次（用于决定是否做端侧 OCR 包）");
-        }
-        s.append("\n旧版 xls / doc 与 PDF 为尽力解析，中文可能乱码，建议另存为 docx / xlsx / txt。");
+        s.append(total).append(" 个资料 · ").append(enabled).append(" 个启用");
         knowledgeStatus.setText(s.toString());
     }
 

@@ -1,15 +1,13 @@
 package com.samo.quizlite;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -17,26 +15,29 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Screen-reading filter settings.
+ * Screen-reading filter rules.
  *
- *  - Manual rules: text regex / exact text / control id / class name / package,
- *    optionally scoped to one foreground app. Invalid regex is rejected at edit time
- *    (and never silently drops content at read time).
- *  - Suggestions: a control seen >=3 times with unchanged short text is offered as a
- *    one-tap rule, or can be ignored permanently.
+ * v5: rules are grouped exactly like the knowledge base. Two chips only
+ * ("全部" and "按 App"), and every app-scoped rule shows its package name in
+ * the FIRST column instead of a vague "按 App" label. New rules pick their
+ * group and, when app-scoped, must supply a package name.
  *
  * Pure platform widgets, no XML layout, no third-party dependency.
  */
 public class FilterActivity extends Activity {
+    private static final int FILTER_ALL = 0;
+    private static final int FILTER_APP = 1;
+
     private LinearLayout adviceBox, rulesBox;
-    private TextView summary;
+    private TextView summary, chipAll, chipApp;
     private List<FilterRule> rules = new ArrayList<>();
     private List<ScreenFilter.Advice> advices = new ArrayList<>();
+    private int scopeFilter = FILTER_ALL;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ThemeColors.apply(this, 0);
-        setTitle("读屏过滤器");
+        setTitle("读屏过滤规则");
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
@@ -47,19 +48,18 @@ public class FilterActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
-        root.addView(title("读屏过滤器"));
+        root.addView(title("读屏过滤规则"));
         summary = hint("");
         root.addView(summary);
-        root.addView(hint("规则在每次读屏时生效：命中的控件不会进入发给模型的界面文字。"
-                + "统计只存本机 SQLite，用来发现「每次都一样」的固定控件，不联网、不上传。"));
 
-        root.addView(section("智能建议（同一控件多次出现且内容不变）"));
+        root.addView(section("智能建议"));
         adviceBox = new LinearLayout(this);
         adviceBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(adviceBox);
-        root.addView(actionRow(new String[]{"清空统计与忽略记录"}, new Runnable[]{this::clearStats}));
+        root.addView(actionRow(new String[]{"清空统计"}, new Runnable[]{this::clearStats}));
 
         root.addView(section("我的过滤规则"));
+        root.addView(scopeChips());
         rulesBox = new LinearLayout(this);
         rulesBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(rulesBox);
@@ -87,56 +87,126 @@ public class FilterActivity extends Activity {
     }
 
     private void render() {
-        summary.setText("启用规则 " + ScreenFilterAdviceCount()
-                + " / " + rules.size() + " 条　·　待处理建议 " + advices.size()
-                + " 条　·　每次读屏自动应用");
+        int enabled = 0;
+        for (FilterRule r : rules) if (r.enabled) enabled++;
+        summary.setText(enabled + " / " + rules.size() + " 条启用 · "
+                + advices.size() + " 条建议");
+        updateChips();
+
         adviceBox.removeAllViews();
         if (advices.isEmpty()) {
-            adviceBox.addView(hint("暂无建议。同一个 App 里某个固定控件（如底部导航、广告条）"
-                    + "连续 3 次读屏内容都一样时，会自动出现在这里。"));
+            adviceBox.addView(hint("暂无建议"));
         } else {
             for (ScreenFilter.Advice a : advices) {
-                View card = chip(a.reason);
-                adviceBox.addView(card);
+                adviceBox.addView(chip(a.reason));
                 adviceBox.addView(actionRow(
-                        new String[]{"一键过滤", "忽略"},
-                        new Runnable[]{
-                                () -> acceptAdvice(a),
-                                () -> ignoreAdvice(a)
-                        }));
+                        new String[]{"添加规则", "忽略"},
+                        new Runnable[]{() -> acceptAdvice(a), () -> ignoreAdvice(a)}));
             }
         }
+
         rulesBox.removeAllViews();
-        if (rules.isEmpty()) {
-            rulesBox.addView(hint("还没有规则。点「＋ 新增规则」按控件 ID / 类名 / 文本正则过滤，"
-                    + "或先点「恢复示例规则」试试效果。"));
-        } else {
-            for (FilterRule r : rules) {
-                View card = chip(r.describe()
-                        + (r.label.isEmpty() ? "" : "\n备注：" + r.label));
-                rulesBox.addView(card);
-                final String id = r.id;
-                final boolean enabled = r.enabled;
-                rulesBox.addView(actionRow(
-                        new String[]{enabled ? "停用" : "启用", "删除"},
-                        new Runnable[]{
-                                () -> toggleRule(id),
-                                () -> confirmDelete(id)
-                        }));
-            }
+        int shown = 0;
+        for (FilterRule r : rules) {
+            if (scopeFilter == FILTER_APP && r.scopePkg.isEmpty()) continue;
+            shown++;
+            rulesBox.addView(ruleRow(r));
+            final String id = r.id;
+            final boolean en = r.enabled;
+            rulesBox.addView(actionRow(
+                    new String[]{en ? "停用" : "启用", "删除"},
+                    new Runnable[]{() -> toggleRule(id), () -> confirmDelete(id)}));
+        }
+        if (shown == 0) {
+            rulesBox.addView(hint(scopeFilter == FILTER_APP
+                    ? "暂无按 App 的规则" : "还没有规则"));
         }
     }
 
-    private int ScreenFilterAdviceCount() {
-        int n = 0;
-        for (FilterRule r : rules) if (r.enabled) n++;
-        return n;
+    /** Scope badge in the first column: full package name for app rules. */
+    private View ruleRow(FilterRule r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_card);
+        int p = Ui.dimen(this, R.dimen.space_2);
+        row.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dimen(this, R.dimen.space_1);
+        row.setLayoutParams(lp);
+
+        boolean app = r.scopePkg != null && !r.scopePkg.isEmpty();
+        row.addView(UiSheet.scopeBadge(this, app ? r.scopePkg : "全部 App", app));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        TextView main = new TextView(this);
+        main.setText(r.pattern == null || r.pattern.isEmpty() ? "(空)" : r.pattern);
+        main.setTextColor(Ui.color(this, R.color.text_primary));
+        main.setTextSize(14f);
+        main.setSingleLine(true);
+        main.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView sub = new TextView(this);
+        sub.setText((r.enabled ? "已启用" : "已停用") + " · " + FilterRule.typeLabel(r.type)
+                + (r.label == null || r.label.isEmpty() ? "" : " · " + r.label));
+        sub.setTextColor(Ui.color(this, R.color.text_hint));
+        sub.setTextSize(12f);
+        body.addView(main);
+        body.addView(sub);
+        row.addView(body, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    private View scopeChips() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, 0, 0, Ui.dp(this, 12));
+        chipAll = chipView("全部");
+        chipApp = chipView("按 App");
+        chipAll.setOnClickListener(v -> { scopeFilter = FILTER_ALL; render(); });
+        chipApp.setOnClickListener(v -> { scopeFilter = FILTER_APP; render(); });
+        row.addView(chipAll);
+        row.addView(chipApp);
+        return row;
+    }
+
+    private void updateChips() {
+        if (chipAll == null || chipApp == null) return;
+        chipAll.setBackgroundResource(scopeFilter == FILTER_ALL
+                ? R.drawable.bg_scope_app : R.drawable.bg_scope);
+        chipAll.setTextColor(Ui.color(this, scopeFilter == FILTER_ALL
+                ? R.color.accent : R.color.text_secondary));
+        chipApp.setBackgroundResource(scopeFilter == FILTER_APP
+                ? R.drawable.bg_scope_app : R.drawable.bg_scope);
+        chipApp.setTextColor(Ui.color(this, scopeFilter == FILTER_APP
+                ? R.color.accent : R.color.text_secondary));
+    }
+
+    private TextView chipView(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
+        t.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
+        t.setTextColor(Ui.color(this, R.color.text_secondary));
+        t.setTextSize(13f);
+        t.setBackgroundResource(R.drawable.bg_scope);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     private void acceptAdvice(ScreenFilter.Advice a) {
         FilterRuleStore.upsert(this, a.rule);
-        ignoreAdvice(a);   // also mark the suggestion as handled
-        toast("已添加规则：" + a.rule.describe());
+        ignoreAdvice(a);
+        toast("已添加规则");
         reload();
     }
 
@@ -153,18 +223,15 @@ public class FilterActivity extends Activity {
     }
 
     private void clearStats() {
-        new AlertDialog.Builder(this)
-                .setTitle("清空统计？")
-                .setMessage("会删除所有「重复控件」统计与忽略记录，规则本身保留。")
-                .setPositiveButton("清空", (d, w) -> {
+        UiSheet.confirm(this, "清空统计？", "重复控件统计与忽略记录会删除，规则保留。",
+                "清空", () -> {
                     FilterStatsStore st = null;
                     try { st = new FilterStatsStore(this); st.clear(); }
                     catch (Throwable ignored) {}
                     finally { if (st != null) { try { st.close(); } catch (Throwable ignored) {} } }
-                    toast("统计已清空");
+                    toast("已清空");
                     reload();
-                })
-                .setNegativeButton("取消", null).show();
+                });
     }
 
     private void toggleRule(String id) {
@@ -175,60 +242,60 @@ public class FilterActivity extends Activity {
     }
 
     private void confirmDelete(String id) {
-        new AlertDialog.Builder(this).setTitle("删除这条规则？")
-                .setPositiveButton("删除", (d, w) -> {
-                    FilterRuleStore.remove(this, id);
-                    reload();
-                }).setNegativeButton("取消", null).show();
+        UiSheet.confirm(this, "删除这条规则？", "", "删除", () -> {
+            FilterRuleStore.remove(this, id);
+            reload();
+        });
     }
 
-    /** A compact editor: type spinner + optional package scope + pattern + note. */
+    /** Compact editor with a unified select row instead of a system Spinner. */
     private void showAddDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dimen(this, R.dimen.space_3),
-                Ui.dimen(this, R.dimen.space_2),
-                Ui.dimen(this, R.dimen.space_3),
-                Ui.dimen(this, R.dimen.space_1));
+        box.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
 
-        box.addView(hint("类型"));
-        Spinner type = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, FilterRule.TYPE_LABELS);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        type.setAdapter(ad);
-        box.addView(type);
+        final int[] typeIdx = {0};
+        TextView typeRow = selectRow("类型：" + FilterRule.TYPE_LABELS[0]);
+        typeRow.setOnClickListener(v -> UiSheet.select(this, "规则类型",
+                FilterRule.TYPE_LABELS, typeIdx[0], i -> {
+                    typeIdx[0] = i;
+                    typeRow.setText("类型：" + FilterRule.TYPE_LABELS[i] + "  ⌄");
+                }));
+        box.addView(typeRow);
 
-        box.addView(hint("作用域包名（留空 = 所有 App）"));
-        EditText scope = new EditText(this);
-        scope.setHint("例如 com.tencent.mm，留空全局生效");
-        scope.setInputType(InputType.TYPE_CLASS_TEXT);
+        final boolean[] appScoped = {false};
+        final EditText scope = edit("App 包名，例如 com.tencent.mm");
+        scope.setVisibility(View.GONE);
+        TextView groupRow = selectRow("分组：全部 App");
+        groupRow.setOnClickListener(v -> UiSheet.select(this, "分组",
+                new CharSequence[]{"全部 App", "按 App"}, appScoped[0] ? 1 : 0, i -> {
+                    appScoped[0] = i == 1;
+                    groupRow.setText("分组：" + (i == 1 ? "按 App" : "全部 App") + "  ⌄");
+                    scope.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
+                }));
+        box.addView(groupRow);
         box.addView(scope);
 
-        box.addView(hint("内容（正则 / 精确文本 / 控件 ID / 类名 / 包名）"));
-        EditText pattern = new EditText(this);
-        pattern.setHint("例如 ^(首页|消息|我的)$ 或 com.foo:id/btn_ad");
-        pattern.setInputType(InputType.TYPE_CLASS_TEXT);
+        box.addView(label("内容"));
+        final EditText pattern = edit("例如 ^广告.*$ 或 com.foo:id/btn_ad");
         box.addView(pattern);
-
-        box.addView(hint("备注（可选）"));
-        EditText note = new EditText(this);
-        note.setHint("底部导航 / 广告条…");
+        box.addView(label("备注（可选）"));
+        final EditText note = edit("底部导航 / 广告条…");
         box.addView(note);
 
-        new AlertDialog.Builder(this)
-                .setTitle("新增过滤规则")
-                .setView(box)
-                .setPositiveButton("保存", (d, w) -> {
-                    String t = FilterRule.TYPES[type.getSelectedItemPosition()];
-                    FilterRule r = FilterRule.create(t, text(scope), text(pattern), text(note));
-                    String err = r.validate();
-                    if (err != null) { toast(err); return; }
-                    FilterRuleStore.upsert(this, r);
-                    toast("规则已添加");
-                    reload();
-                })
-                .setNegativeButton("取消", null).show();
+        UiSheet.form(this, "新增规则", box, "添加", () -> {
+            String pkg = appScoped[0] ? text(scope) : "";
+            if (appScoped[0] && pkg.isEmpty()) { toast("请填写 App 包名"); return false; }
+            FilterRule r = FilterRule.create(FilterRule.TYPES[typeIdx[0]], pkg,
+                    text(pattern), text(note));
+            String err = r.validate();
+            if (err != null) { toast(err); return false; }
+            FilterRuleStore.upsert(this, r);
+            toast("已添加规则");
+            scopeFilter = appScoped[0] ? FILTER_APP : FILTER_ALL;
+            reload();
+            return true;
+        });
     }
 
     private void addExamples() {
@@ -237,26 +304,68 @@ public class FilterActivity extends Activity {
                 {FilterRule.EXACT_TEXT, "", "消息", "底部导航"},
                 {FilterRule.EXACT_TEXT, "", "我的", "底部导航"},
                 {FilterRule.TEXT_REGEX, "", "^广告|推广|赞助$", "广告文案"},
-                {FilterRule.TEXT_REGEX, "", "^\\s*(搜索|返回|更多)\\s*$", "通用按钮"},
+                {FilterRule.TEXT_REGEX, "", "^(搜索|返回|更多)$", "通用按钮"},
+                {FilterRule.VIEW_ID, "com.tencent.mm", "com.tencent.mm:id/banner", "微信广告条"},
+                {FilterRule.EXACT_TEXT, "com.other.app", "升级到专业版", "其它 App 推广"},
         };
         for (String[] e : ex) {
             FilterRule r = FilterRule.create(e[0], e[1], e[2], e[3]);
             if (r.validate() == null) FilterRuleStore.upsert(this, r);
         }
-        toast("已加入 5 条示例规则，可逐条停用或删除");
+        toast("已加入示例规则");
         reload();
     }
 
     // ---------------------------------------------------------------- view helpers
 
+    private TextView selectRow(String text) {
+        TextView t = new TextView(this);
+        t.setText(text + "  ⌄");
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
+        t.setBackgroundResource(R.drawable.bg_input);
+        t.setTextColor(Ui.color(this, R.color.text_primary));
+        t.setTextSize(14f);
+        int p = Ui.dp(this, 12);
+        t.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private TextView label(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextColor(Ui.color(this, R.color.text_secondary));
+        t.setTextSize(12f);
+        t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        return t;
+    }
+
+    private EditText edit(String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setBackgroundResource(R.drawable.bg_input);
+        e.setTextColor(Ui.color(this, R.color.text_primary));
+        e.setTextSize(14f);
+        int p = Ui.dp(this, 12);
+        e.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 8);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
     private TextView title(String s) { return Ui.pageTitle(this, s); }
-
     private TextView section(String s) { return Ui.sectionTitle(this, s); }
-
     private TextView hint(String s) { return Ui.caption(this, s); }
-
     private View chip(String s) { return Ui.chip(this, s); }
-
     private View actionRow(String[] labels, Runnable[] actions) {
         return Ui.actionRow(this, labels, actions);
     }

@@ -57,7 +57,7 @@ public final class QuizClient {
             List<String> models = ModelListParser.parse(response);
             if (models.isEmpty()) {
                 throw new RuntimeException("请求成功，但返回里没有模型 id（" + endpoint
-                        + "）。该网关可能不提供 /models，请手动填写模型名。");
+                        + "）。可手动填写模型名。");
             }
             return models;
         } finally {

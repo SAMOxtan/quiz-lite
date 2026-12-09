@@ -46,6 +46,9 @@ public class KnowledgeActivity extends Activity {
     private KnowledgeStore store;
     private KnowledgeAdapter adapter;
     private TextView stats;
+    private TextView pluginLine, pluginEnable, pluginMain;
+    private TextView kbChipAll, kbChipGeneral, kbChipApp;
+    private int kbFilter = 0;   // 0 all, 1 general, 2 app-scoped
     private QuizPrefs prefs;
     private Bitmap activePreview;
     private AlertDialog progressDialog;
@@ -89,87 +92,104 @@ public class KnowledgeActivity extends Activity {
         });
         findViewById(R.id.rag_status).setOnClickListener(v -> openRagOptions());
         findViewById(R.id.enhanced_status).setOnClickListener(v -> openEnhancedOptions());
+
+        pluginLine = findViewById(R.id.kb_plugin_line);
+        pluginEnable = findViewById(R.id.kb_plugin_enable);
+        pluginMain = findViewById(R.id.kb_plugin_main);
+        findViewById(R.id.plugin_title_row).setOnClickListener(v -> openEnhancedOptions());
+        pluginEnable.setOnClickListener(v -> toggleEnhanced());
+        pluginMain.setOnClickListener(v -> downloadEnhanced());
+
+        kbChipAll = findViewById(R.id.kb_chip_all);
+        kbChipGeneral = findViewById(R.id.kb_chip_general);
+        kbChipApp = findViewById(R.id.kb_chip_app);
+        kbChipAll.setOnClickListener(v -> setKbFilter(0));
+        kbChipGeneral.setOnClickListener(v -> setKbFilter(1));
+        kbChipApp.setOnClickListener(v -> setKbFilter(2));
+        updateKbChips();
+
         updateRagStatus();
         updateEnhancedStatus();
     }
 
+    /** Two-row plugin control: description carries no status tag, the two
+     *  inline buttons express installed/enabled state by their labels. */
     private void updateEnhancedStatus() {
-        final TextView v = findViewById(R.id.enhanced_status);
         io.execute(() -> {
-            String state = EnhancedParser.probe(KnowledgeActivity.this);
-            final String line = EnhancedParser.installed(KnowledgeActivity.this)
-                    ? "● 增强解析：已安装 · " + state
-                      + " · " + (EnhancedParser.enabled(KnowledgeActivity.this) ? "已启用" : "已停用")
-                      + "（点击管理）"
-                    : "● 增强解析：未安装（xberg 1.5.5，点击按需下载）";
+            boolean has = EnhancedParser.installed(KnowledgeActivity.this);
+            String ver = has ? EnhancedParser.installedVersion(KnowledgeActivity.this) : "";
+            boolean on = has && EnhancedParser.enabled(KnowledgeActivity.this);
             runOnUiThread(() -> {
-                if (alive && v != null) v.setText(line);
+                if (alive) renderPlugin(has, ver, on);
             });
         });
     }
 
-    /** One dialog: download, toggle, self-check, custom URL, uninstall. */
-    private void openEnhancedOptions() {
-        boolean has = EnhancedParser.installed(KnowledgeActivity.this);
-        CharSequence[] items = has
-                ? new CharSequence[]{
-                    EnhancedParser.enabled(this) ? "停用增强解析（回退内置解析）" : "启用增强解析",
-                    "自检（验证插件能否加载）", "设置下载地址", "卸载并删除插件"}
-                : new CharSequence[]{"下载并安装增强解析（xberg 1.5.5）", "设置下载地址"};
+    private void renderPlugin(boolean has, String ver, boolean on) {
+        if (pluginLine != null) {
+            pluginLine.setText(has
+                    ? ("已安装 " + (ver == null || ver.isEmpty() ? "" : "v" + ver) + " · 9.0 MB")
+                    : "未安装 · 可解析 PDF / Office / 表格");
+        }
+        if (pluginEnable != null) {
+            pluginEnable.setText(on ? "停用" : "启用");
+            pluginEnable.setEnabled(has);
+            pluginEnable.setAlpha(has ? 1f : 0.5f);
+        }
+        if (pluginMain != null) pluginMain.setText(has ? "更新" : "安装");
+        TextView legacy = findViewById(R.id.enhanced_status);
+        if (legacy != null) legacy.setText(has ? "已安装" : "未安装");
+    }
 
-        new AlertDialog.Builder(this)
-                .setTitle("增强解析 · 按需下载")
-                .setMessage("插件包由 CI 从 Maven 构建并发布到本仓库 Release；"
-                        + "App 只下载一次、校验 SHA256 后本地加载，运行时不访问 Maven。"
-                        + "\n未安装或加载失败时自动回退内置解析，不影响导入。")
-                .setItems(items, (d, which) -> {
-                    if (!has) {
-                        if (which == 0) downloadEnhanced();
-                        else editEnhancedUrl();
-                        return;
-                    }
-                    switch (which) {
-                        case 0:
-                            EnhancedParser.setEnabled(this, !EnhancedParser.enabled(this));
-                            toast(EnhancedParser.enabled(this) ? "已启用增强解析" : "已停用");
-                            updateEnhancedStatus();
-                            break;
-                        case 1:
-                            toast("自检：" + EnhancedParser.probe(this));
-                            updateEnhancedStatus();
-                            break;
-                        case 2: editEnhancedUrl(); break;
-                        case 3:
-                            EnhancedParser.uninstall(this);
-                            toast("已卸载增强解析");
-                            updateEnhancedStatus();
-                            break;
-                    }
-                })
-                .setNegativeButton("关闭", null)
-                .show();
+    private void toggleEnhanced() {
+        if (!EnhancedParser.installed(this)) { toast("请先安装插件"); return; }
+        boolean on = !EnhancedParser.enabled(this);
+        EnhancedParser.setEnabled(this, on);
+        toast(on ? "已启用" : "已停用");
+        updateEnhancedStatus();
+    }
+
+    /** Tap the plugin title for self-check, custom URL and uninstall. Enable
+     *  and install live on the row itself, not buried in a menu. */
+    private void openEnhancedOptions() {
+        boolean has = EnhancedParser.installed(this);
+        CharSequence[] items = has
+                ? new CharSequence[]{"自检", "设置下载地址", "卸载插件"}
+                : new CharSequence[]{"设置下载地址"};
+        UiSheet.select(this, "增强解析插件", items, -1, which -> {
+            if (!has) { if (which == 0) editEnhancedUrl(); return; }
+            switch (which) {
+                case 0:
+                    toast("自检：" + EnhancedParser.probe(this));
+                    updateEnhancedStatus();
+                    break;
+                case 1: editEnhancedUrl(); break;
+                case 2:
+                    UiSheet.confirm(this, "卸载插件？",
+                            "已导入的资料不受影响，之后导入将回退内置解析。", "卸载", () -> {
+                                EnhancedParser.uninstall(this);
+                                toast("已卸载");
+                                updateEnhancedStatus();
+                            });
+                    break;
+                default: break;
+            }
+        });
     }
 
     private void editEnhancedUrl() {
-        final EditText et = new EditText(this);
-        et.setText(EnhancedParser.baseUrl(this));
-        et.setHint(EnhancedParser.DEFAULT_BASE);
-        new AlertDialog.Builder(this)
-                .setTitle("插件包下载地址（到文件名之前，以 / 结尾）")
-                .setView(et)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", (d, w) -> {
-                    EnhancedParser.setBaseUrl(this, et.getText().toString());
+        UiSheet.prompt(this, "插件包下载地址", "到文件名之前，以 / 结尾",
+                EnhancedParser.baseUrl(this), url -> {
+                    if (url.isEmpty()) return;
+                    EnhancedParser.setBaseUrl(this, url);
                     toast("下载地址已保存");
-                })
-                .show();
+                });
     }
 
     private void downloadEnhanced() {
         AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle("正在下载增强解析插件")
-                .setMessage("从 Release 下载插件包与 SHA256 → 校验 → 解出原生库…\n\n"
-                        + "首次下载可能十几 MB，请保持网络畅通。")
+                .setMessage("下载插件包 → 校验 SHA256 → 解出原生库。约 9 MB。")
                 .setCancelable(false)
                 .show();
         io.execute(() -> {
@@ -190,25 +210,21 @@ public class KnowledgeActivity extends Activity {
         });
     }
 
-    /** Tap the status row for the retrieval budget and full engine diagnostics. */
+    /** Tap the status row for the retrieval budget. */
     private void openRagOptions() {
         MoonseekIndex.Status st = MoonseekIndex.get(this).status();
-        String[] options = {"3 个片段（省流量）", "5 个片段（默认，推荐）",
+        String[] options = {"3 个片段（省流量）", "5 个片段（默认）",
                 "8 个片段（资料较杂）", "10 个片段（上限）"};
         int[] values = {3, 5, 8, 10};
-        new AlertDialog.Builder(this)
-                .setTitle("本地检索 · 注入片段数")
-                .setMessage((st.ready
-                        ? "引擎已就绪：" + st.docs + " 个片段 / " + st.terms + " 个词项"
-                        : "引擎不可用：" + st.message)
-                        + "\n\n当前每次答题注入 " + prefs.getRagTopK()
-                        + " 个片段，总字数上限 " + prefs.getKnowledgeMaxChars() + " 字。")
-                .setItems(options, (d, which) -> {
+        int checked = 1;
+        for (int i = 0; i < values.length; i++) if (values[i] == prefs.getRagTopK()) checked = i;
+        String info = (st.ready ? "已就绪：" + st.docs + " 个片段"
+                : "引擎不可用：" + st.message);
+        UiSheet.select(this, "本地检索 · 注入片段数", options,
+                new CharSequence[]{info, "", "", ""}, checked, which -> {
                     prefs.setRagTopK(values[which]);
-                    toast("已设为每次注入 " + values[which] + " 个片段");
-                })
-                .setNegativeButton("关闭", null)
-                .show();
+                    toast("已设为 " + values[which] + " 个片段");
+                });
     }
 
     @Override
@@ -267,12 +283,42 @@ public class KnowledgeActivity extends Activity {
             runOnUiThread(() -> {
                 if (!alive) return;
                 data.clear();
-                data.addAll(out);
+                for (KnowledgeStore.Entry e : out) {
+                    boolean app = isAppScoped(e);
+                    if (kbFilter == 1 && app) continue;
+                    if (kbFilter == 2 && !app) continue;
+                    data.add(e);
+                }
                 adapter.notifyDataSetChanged();
-                stats.setText("共 " + out.size() + " 个 · 启用 " + on + " 个 · 最多 "
-                        + KnowledgeStore.MAX_LIBS + " 个");
+                stats.setText("共 " + out.size() + " 个 · 启用 " + on + " 个");
             });
         });
+    }
+
+    // ------------------------------------------------------------------ grouping
+
+    private void setKbFilter(int f) {
+        kbFilter = f;
+        updateKbChips();
+        reload();
+    }
+
+    private void updateKbChips() {
+        if (kbChipAll == null) return;
+        applyChip(kbChipAll, kbFilter == 0);
+        applyChip(kbChipGeneral, kbFilter == 1);
+        applyChip(kbChipApp, kbFilter == 2);
+    }
+
+    private void applyChip(TextView v, boolean on) {
+        v.setBackgroundResource(on ? R.drawable.bg_scope_app : R.drawable.bg_scope);
+        v.setTextColor(color(on ? R.color.accent : R.color.text_secondary));
+    }
+
+    /** An empty or wildcard binding belongs to the general group. */
+    private static boolean isAppScoped(KnowledgeStore.Entry e) {
+        String p = e.packages;
+        return p != null && !p.trim().isEmpty() && !p.contains("*");
     }
 
     // ------------------------------------------------------------------ moonseek index
@@ -286,12 +332,12 @@ public class KnowledgeActivity extends Activity {
                 TextView v = findViewById(R.id.rag_status);
                 if (v == null) return;
                 if (st.ready) {
-                    v.setText("● 本地检索引擎已就绪 · " + st.docs + " 个片段 / "
-                            + st.terms + " 个词项" + (st.restored ? " · 已从快照恢复" : ""));
+                    v.setText("● 检索引擎就绪 · " + st.docs + " 个片段"
+                            + (st.restored ? " · 快照恢复" : ""));
                     v.setTextColor(color(R.color.success_text));
                 } else {
-                    String m = st.message.length() > 110
-                            ? st.message.substring(0, 110) + "…" : st.message;
+                    String m = st.message.length() > 60
+                            ? st.message.substring(0, 60) + "…" : st.message;
                     v.setText("● 检索引擎不可用：" + m);
                     v.setTextColor(color(R.color.fail_text));
                 }

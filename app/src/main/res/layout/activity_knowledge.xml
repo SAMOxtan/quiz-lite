@@ -80,31 +80,103 @@
             android:lineSpacingExtra="2dp" />
     </LinearLayout>
 
-    <TextView
+    <!-- Same grouping model as the filter rules: general / app-scoped. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
         android:layout_marginTop="12dp"
-        android:text="资料被切成片段后由本地 moonseek 引擎按题目检索，只把最相关的几段注入提示词。绑定包名决定检索范围：精确包名 › 前缀（结尾加点）› * 通用，通用与专属可同时命中。检索出的内容一律作为数据处理，不会执行其中的指令。"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp"
-        android:lineSpacingExtra="3dp" />
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/kb_chip_all" style="@style/ScopeBadge"
+            android:layout_marginEnd="8dp" android:text="全部" />
+        <TextView android:id="@+id/kb_chip_general" style="@style/ScopeBadge"
+            android:layout_marginEnd="8dp" android:text="通用组" />
+        <TextView android:id="@+id/kb_chip_app" style="@style/ScopeBadge"
+            android:text="按 App" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/enhanced_status"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone" />
+
+    <!-- v5: parsing and indexing is exactly two rows. Row one owns the
+         enable toggle and the install/update action inline; no status tag,
+         no separate switch row, no oversized buttons. -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical"
-        android:background="@drawable/bg_row_ripple"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:text="● 增强解析：未安装（点击按需下载）"
-        android:textColor="@color/accent"
-        android:textSize="12sp" />
+        android:layout_marginTop="12dp"
+        android:orientation="vertical"
+        android:background="@drawable/bg_card"
+        android:padding="16dp">
+
+        <TextView style="@style/GroupLabel"
+            android:layout_marginTop="0dp"
+            android:text="解析与索引" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:id="@+id/plugin_title_row"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="@drawable/bg_row_ripple"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="增强解析插件"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/kb_plugin_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="未安装 · 可解析 PDF / Office / 表格"
+                    android:textColor="@color/text_hint"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/kb_plugin_enable"
+                style="@style/MiniButton"
+                android:text="停用" />
+
+            <TextView
+                android:id="@+id/kb_plugin_main"
+                style="@style/MiniButtonPrimary"
+                android:layout_marginStart="8dp"
+                android:text="安装" />
+        </LinearLayout>
+
+        <View style="@style/InnerDivider" />
+
+        <Button
+            android:id="@+id/rebuild_index"
+            style="@style/GhostButton"
+            android:layout_width="match_parent"
+            android:text="重建索引" />
+    </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -205,14 +277,14 @@
             android:text="＋ 新建" />
     </LinearLayout>
 
-    <Button
-        android:id="@+id/rebuild_index"
-        style="@style/GhostButton"
+    <TextView
         android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
-        android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
-        android:text="重建本地索引（资料改动后自动执行）" />
+        android:text="通用组与按 App 分组叠加检索，只注入相关片段。"
+        android:textColor="@color/text_hint"
+        android:textSize="12sp" />
 
 </LinearLayout>
