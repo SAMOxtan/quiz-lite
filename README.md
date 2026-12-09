@@ -1,3 +1,15 @@
+> **CI v2（2026-12-09）· 质量闸门 + 编译提速**：三个变化一次落地。
+>
+> **① 静态质量闸门前置**：新增 `quality` job（`tools/preflight.py` + `xmllint` + `actionlint` + `shellcheck`）与 `security` job（gitleaks / Trivy SARIF / CodeQL）。`preflight.py` 用 140 条契约在 **1 秒内**检查：主题禁用高 API 窗口属性、LAUNCHER 必须是纯平台主题的 `SafeModeActivity`、`CrashLog` 不得用 Dialog、`QuizApp` 的 `super.onCreate` 顺序、**所有 `findViewById` 字段类型 vs 布局标签**、所有 `R.*` 引用有声明、wasm 锁、CI 自身契约。能防住本轮 8 个坑里的 6 个；防不住厂商兼容层运行时行为，那是真机问题。
+>
+> **② Rust 不再次次编译**：增强解析插件是独立产物，按 `rust/**` + `enhanced/**` + xberg/NDK 版本算 key，用 `actions/cache` 缓存**最终已校验的插件 APK**。命中就跳过 clone/工具链/cargo-ndk/NDK/交叉编译/打包/max-deflate 全流程；`workflow_dispatch` 勾 `rebuild_plugin` 可强制重编。范式与 moonseek 的「锁 wasm + 默认零编译」一致。
+>
+> **③ 一次改动只构建一次**：`build.yml` 移除 `push.tags` 触发，新增 `tag-release.yml`——打 `v*` tag 时它**零编译**，等待同 SHA 的 main 构建成功后下载其 artifact 创建不可变 Release。`concurrency.group` 改按 `github.sha`；单变体 `testReleaseUnitTest + assembleRelease` 一次 Gradle 调用（删除常规路径的 `assembleDebug`）；PR 跳过签名/插件/Rust 全套；`timeout-minutes` 120→35。粗算从 2 run × ~9 min 降到 1 run × ~1.5 min。
+>
+> **④ 设备冒烟（opt-in）**：`workflow_dispatch` 勾 `run_device_smoke` 会在 AOSP API 31 模拟器上 `adb install → am start → logcat` 断言无 `FATAL EXCEPTION` 且进程存活。**注意边界**：模拟器 framework 资源表是完整的，能验「装得上、起得来」，**不能**复现厂商/HarmonyOS 兼容层裁掉 framework 属性；那需要 Firebase Test Lab 真机矩阵或华为 AGC 云测试真机。
+>
+> 正式版发布路径有变：推 `v*` tag 仍自动出正式版（由 relay 工作流完成，不重复编译）；也可在 Actions 手动运行 `build.yml` 并填 `release_tag`。
+>
 > **v0.10.8（2026-12-09）· 真实根因修复**：拿到 HUAWEI BRA-AL00 / Android 12 (API 31) 的崩溃日志，根因是 `java.lang.ClassCastException: android.widget.FrameLayout cannot be cast to android.widget.LinearLayout`（`MainActivity.setupFull:163`）。布局 `activity_main.xml` 里 `trigger_preview_host` 是 `<FrameLayout>`（且 `addView` 用的就是 `FrameLayout.LayoutParams`），但 Java 字段声明成了 `LinearLayout`；`findViewById` 泛型擦除后是裸强转，启动时直接抛异常。**更正上一轮判断：主题属性不是这次闪退的原因**，主题瘦身仍保留（降低兼容层风险），但真正让主界面打不开的是这一行。v0.10.3–v0.10.7 全部带此错误。
 >
 > 修复：字段改回 `FrameLayout`；新增 `CastSafetyTest` 静态扫描**所有** `findViewById` 赋值，逐一比对其声明类型与布局 XML 标签，杜绝同类笔误再次流到手机上（预演结果 122 个 id / 零不匹配）；`CrashLog` 区分 `CAUGHT by safe shell` 与 `UNCAUGHT`，并新增 `readIfCurrent()`——升级后自动丢弃旧版本 `crash.log`，**覆盖安装即可直接进主界面，不必手动点「清除日志」**。

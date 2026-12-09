@@ -1,0 +1,96 @@
+name: Relay v* tag to the existing build
+
+# Pushing main + vX.Y.Z used to fire TWO full workflow runs for the SAME
+# commit: each cloned xberg, cross-compiled Rust and rebuilt the APK. This
+# workflow performs NO compilation. It waits for the main run of the same
+# SHA, downloads its already-verified artifacts and creates the immutable
+# Release. Net cost: one build per commit instead of two.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: quizlite-tag-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish tag from existing build artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Wait for the successful main build of this exact SHA
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          RID=""
+          for i in $(seq 1 40); do
+            RID=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=30" \
+              --jq '[.workflow_runs[]
+                     | select(.status == "completed" and .conclusion == "success"
+                              and .event != "schedule")
+                     | .id] | .[0] // empty' 2>/dev/null || true)
+            if [ -n "$RID" ]; then break; fi
+            echo "等待 main 构建完成（$i/40）…"
+            sleep 15
+          done
+          if [ -z "$RID" ]; then
+            echo "::error::找不到此 SHA 的成功构建。请先在 main 上跑通 CI，"
+            echo "::error::或在 Actions 手动运行 build.yml 并填 release_tag=${GITHUB_REF_NAME}。"
+            exit 1
+          fi
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+          echo "复用构建 run: $RID"
+
+      - name: Download APK artifacts from that run
+        uses: actions/download-artifact@v7
+        with:
+          name: QuizLite-apks-${{ github.sha }}
+          run-id: ${{ steps.find.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Create immutable Release from the reused APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APK=$(find dist -path '*apk/release/*.apk' -name '*.apk' -print -quit)
+          if [ -z "$APK" ]; then
+            APK=$(find dist -path '*apk/debug/*.apk' -name '*.apk' -print -quit)
+          fi
+          if [ -z "$APK" ]; then echo "::error::复用产物里没有 APK"; exit 1; fi
+          OUT="QuizLite-$TAG.apk"
+          cp "$APK" "$OUT"
+          NOTES=$(printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n- 源码：%s\n- 说明见仓库 README.md。\n' \
+            "$SHA" "$REPO_URL")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT" --clobber
+            gh release edit "$TAG" --title "轻答 QuizLite $TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes "$NOTES"
+          fi
+          if [ -s dist/QuizLite-enhanced-parser.apk ] && [ -s dist/QuizLite-enhanced-parser.apk.sha256 ]; then
+            gh release upload "$TAG" \
+              dist/QuizLite-enhanced-parser.apk dist/QuizLite-enhanced-parser.apk.sha256 --clobber
+          fi
+          echo "TAG_RELEASE_OK $TAG  $(stat -c%s "$OUT") bytes"
+          {
+            echo "### 已发布正式版（零编译复用）"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- APK: \`$OUT\`"
+            echo "- 复用 run: \`${{ steps.find.outputs.run_id }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
