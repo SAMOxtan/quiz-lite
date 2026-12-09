@@ -417,15 +417,54 @@ check("setWindowAnimations" in sheet_java and "anim/sheet_in" in styles,
 
 # Runtime overlay: the card the user ACTUALLY sees must match the preview.
 ov = read("app/src/main/java/com/samo/quizlite/QuizOverlay.java")
-for tok in ("R.drawable.bg_answer", "R.color.answer_title", "R.color.answer_text",
-            "renderSources", "Ui.srcChip", "UiToast.show"):
+for tok in ("Ui.answerCardSurface(context, alpha)", "R.color.answer_title",
+            "R.color.answer_text", "renderSources", "Ui.srcChip", "UiToast.show"):
     check(tok in ov, "QuizOverlay must use the shared answer card: " + tok)
+check("GradientDrawable" not in ov and "Color.argb" not in ov,
+      "QuizOverlay must not hand-draw a second card surface")
 check("setSources(kb.names)" in read(
       "app/src/main/java/com/samo/quizlite/QuizController.java"),
       "QuizController must pass provenance to the answer card")
 check("按钮为示意" not in read(
       "app/src/main/java/com/samo/quizlite/OverlayPreview.java"),
       "preview must not carry explanatory waffle")
+
+# ---- v0.11.4: the "one answer card" must be REAL, not just a string match ----
+ui_java = read("app/src/main/java/com/samo/quizlite/Ui.java")
+check("public static Drawable answerCardSurface(Context c, int alpha)" in ui_java,
+      "Ui.java must own the single answer-card surface factory")
+check("R.drawable.bg_answer" in ui_java and "d.mutate()" in ui_java
+      and "setAlpha(" in ui_java,
+      "answerCardSurface must be token-based, mutated, and apply opacity")
+
+prev = read("app/src/main/java/com/samo/quizlite/OverlayPreview.java")
+card_seg = prev[prev.index("public static LinearLayout createCard"):
+                prev.index("public static void applyAlpha")]
+for tok in ("Ui.answerCardSurface(c, alpha)", "R.color.answer_title",
+            "R.color.answer_text"):
+    check(tok in card_seg, "preview card must share the real card: " + tok)
+check("R.drawable.bg_chip" in prev and "Ui.color(c, R.color.accent)" in prev,
+      "answer-card buttons must use the shared chip surface and accent ink")
+for bad in ("cardColor(", "setShadowLayer", "Color.WHITE", "0x33, 255, 255, 255"):
+    check(bad not in card_seg, "preview card still hand-draws a dark surface: " + bad)
+check("Ui.answerCardSurface(card.getContext(), alpha)" in prev,
+      "applyAlpha() must use the same surface (live opacity slider)")
+check("Ui.answerCardSurface(context, alpha)" in ov and
+      "root.setBackground(Ui.answerCardSurface(context, alpha))" in ov,
+      "the REAL card must apply the user's opacity on every show()")
+
+# Provenance must be cleared on EVERY card.show, not just the happy path.
+qc = read("app/src/main/java/com/samo/quizlite/QuizController.java")
+n_show = qc.count("card.show(")
+n_src = qc.count("card.setSources(")
+check(n_src >= n_show,
+      "QuizController: %d card.show but only %d card.setSources (stale provenance)"
+      % (n_show, n_src))
+check('sources = ""' in ov, "QuizOverlay.hide() must clear provenance")
+
+sr = styles.split('name="SwitchRow"')[1].split("</style>")[0]
+check('android:textStyle">bold' in sr,
+      "SwitchRow title must be bold (prototype .row .t = 600)")
 
 # Sub-page skeletons from the prototype.
 hx = read("app/src/main/res/layout/activity_history.xml")

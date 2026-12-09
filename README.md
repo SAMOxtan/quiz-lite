@@ -1,3 +1,12 @@
+> **v0.11.4（2026-12-09）· 对 v0.11.3 的返工（诚实更正）**：复查发现上一轮「答案卡已统一」不成立——只把 `QuizOverlay` 真卡改成白卡，`OverlayPreview` 预览卡仍是 `Color.argb(alpha,16,18,26)` 深灰半透明 + 白字 + 黑阴影，两张卡依然相反；同时「不透明度」滑块对真卡完全失效（`alpha` 赋值后无人使用），错误卡还会挂上一次的来源标签。本轮修到真正同源，仍不引入任何第三方组件。
+>
+> - **唯一答案卡表面**：新增 `Ui.answerCardSurface()`（基于 `bg_answer` + `mutate().setAlpha()`），`OverlayPreview.createCard`、`OverlayPreview.applyAlpha`（实时滑块）、`QuizOverlay.buildWindow` 三处全部调它；删掉两套私有 `rounded()` / `cardColor()` 死代码。
+> - **预览卡与真卡同一套色**：标题改 `answer_title` 品牌色 + bold、说明 `text_hint`、正文 `answer_text`、按钮 `bg_chip` + accent，去掉所有白字 / 黑阴影 / 半透明白底；真卡 `show()` 每次按当前 `alpha` 重刷背景，滑块重新生效。
+> - **来源标签不再串场**：`QuizController` 三条错误分支（无障碍未连接 / 读屏失败 / 未读到文字）各自 `card.setSources("")`，`QuizOverlay.hide()` 清空 `sources`；契约改为断言 `setSources` 次数 ≥ `card.show` 次数，不再只查字符串存在。
+> - **字重**：`SwitchRow` 补 `textStyle=bold`，对齐设计稿 `.row .t` 的 600。
+> - **契约 245 → 261 项**：新增共享工厂、预览段无 `cardColor`/`setShadowLayer`/`Color.WHITE`、`applyAlpha` 同源、真卡每次 `show` 应用 alpha、来源计数、`SwitchRow` 字重；`UiV5Test` 同步改掉过时的 `R.drawable.bg_answer` 断言并新增同源 / alpha / 来源计数锁定。
+> - `versionCode 26 / versionName 0.11.4`。**检索、wasm、增强解析、签名链路一行未动。**
+>
 > **v0.11.3（2026-12-09）· 深度样式审计后的全量整改**：上一轮审计发现「CI 绿」只锁了数值、没锁形态与运行时窗口，且契约把设计稿里真实存在的按钮断言成违规。本轮按审计报告 A–C 全量修完，仍不引入任何第三方组件。
 >
 > - **先对齐基准**：修订 `UI_RULES.md` 三处自相矛盾（行分隔线 / 48dp 触控 / 组件清单），把实现里已修正的深色 `.answer`、`.mini.primary`、统一 disabled 规则回写 `design/ui-v5.html`。

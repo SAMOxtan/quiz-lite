@@ -2,6 +2,7 @@ package com.samo.quizlite;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -95,30 +96,18 @@ public final class OverlayPreview {
         return id > 0 ? ctx.getResources().getDimensionPixelSize(id) : dp(48);
     }
 
-    private static GradientDrawable rounded(int color, int radiusDp, Context c) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius((int) (radiusDp * c.getResources().getDisplayMetrics().density));
-        d.setStroke((int) (1 * c.getResources().getDisplayMetrics().density),
-                Color.argb(0x55, 255, 255, 255));
-        return d;
-    }
-
-    private static int cardColor(int alpha) {
-        return Color.argb(OverlayStyle.clampAlpha(alpha), 16, 18, 26);
-    }
-
     private static TextView button(Context c, String label, Runnable onClick, boolean enabled,
                                    int textSp) {
         TextView t = new TextView(c);
         t.setText(label);
-        t.setTextColor(Color.argb(enabled ? 0xEE : 0x99, 255, 255, 255));
+        t.setTextColor(Ui.color(c, R.color.accent));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, TriggerStyle.clampCardText(textSp));
-        int p = (int) (10 * c.getResources().getDisplayMetrics().density);
-        int q = (int) (5 * c.getResources().getDisplayMetrics().density);
+        int p = Ui.dimen(c, R.dimen.badge_pad_h);
+        int q = Ui.dimen(c, R.dimen.badge_pad_v);
         t.setPadding(p, q, p, q);
-        t.setBackground(rounded(Color.argb(0x33, 255, 255, 255), 10, c));
+        t.setBackgroundResource(R.drawable.bg_chip);
         t.setEnabled(enabled);
+        t.setAlpha(enabled ? 1f : 0.5f);
         if (enabled && onClick != null) t.setOnClickListener(v -> onClick.run());
         return t;
     }
@@ -201,23 +190,23 @@ public final class OverlayPreview {
 
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(cardColor(alpha), 16, c));
+        card.setBackground(Ui.answerCardSurface(c, alpha));
         card.setPadding(dp14, dp10, dp14, dp8);
         card.setElevation(8 * density);
 
         TextView title = new TextView(c);
         title.setText(titleText);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        title.setShadowLayer(2, 0, 1, Color.BLACK);
+        title.setTextColor(Ui.color(c, R.color.answer_title));
+        title.setTextSize(Ui.sp(c, R.dimen.text_label));
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
         title.setPadding(0, 0, 0, (int) (2 * density));
         if (drag != null) title.setOnTouchListener(drag);
         card.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         TextView hint = new TextView(c);
         hint.setText(hintText);
-        hint.setTextColor(Color.argb(0xB0, 255, 255, 255));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextColor(Ui.color(c, R.color.text_hint));
+        hint.setTextSize(Ui.sp(c, R.dimen.text_mini));
         hint.setPadding(0, 0, 0, (int) (6 * density));
         card.addView(hint, new LinearLayout.LayoutParams(MATCH, WRAP));
 
@@ -226,10 +215,9 @@ public final class OverlayPreview {
         scroll.setVerticalScrollBarEnabled(true);
         TextView bodyView = new TextView(c);
         bodyView.setText(bodyText);
-        bodyView.setTextColor(Color.argb(0xF5, 255, 255, 255));
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        bodyView.setShadowLayer(1.5f, 0, 1, Color.BLACK);
-        bodyView.setLineSpacing(3 * density, 1f);
+        bodyView.setTextColor(Ui.color(c, R.color.answer_text));
+        bodyView.setTextSize(Ui.sp(c, R.dimen.text_body));
+        bodyView.setLineSpacing(Ui.dimen(c, R.dimen.badge_pad_v), 1f);
         scroll.addView(bodyView, new LinearLayout.LayoutParams(MATCH, WRAP));
         card.addView(scroll);
 
@@ -261,7 +249,7 @@ public final class OverlayPreview {
     public static void applyAlpha(View card, int alpha) {
         if (card == null) return;
         Context c = card.getContext();
-        card.setBackground(rounded(cardColor(alpha), 16, c));
+        card.setBackground(Ui.answerCardSurface(card.getContext(), alpha));
     }
 
     // ---------------------------------------------------------------- embedded preview

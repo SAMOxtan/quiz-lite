@@ -2,6 +2,8 @@ package com.samo.quizlite;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -38,6 +40,20 @@ public final class Ui {
     @SuppressWarnings("deprecation")
     public static int color(Context c, int res) {
         return c.getResources().getColor(res);
+    }
+
+    /**
+     * The ONE answer-card surface. bg_answer (white/dark token) plus the
+     * user's opacity. Both the appearance-page preview and the real
+     * SYSTEM_ALERT_WINDOW card MUST call this: in v0.11.3 only the real card
+     * was fixed, so the preview stayed dark and the opacity slider went dead.
+     */
+    public static Drawable answerCardSurface(Context c, int alpha) {
+        Drawable d = c.getDrawable(R.drawable.bg_answer);
+        if (d == null) return new ColorDrawable(color(c, R.color.answer_bg));
+        d = d.mutate();
+        d.setAlpha(Math.max(0, Math.min(255, alpha)));
+        return d;
     }
 
     public static TextView pageTitle(Context c, String s) {

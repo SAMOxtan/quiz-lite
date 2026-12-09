@@ -95,6 +95,7 @@ public final class QuizController {
         QuizAccessibilityService s = service;
         if (s == null) {
             card.toast("未连接无障碍服务，请到系统设置里开启「轻答 · 屏幕读取」");
+            card.setSources("");
             card.show("未连接到无障碍服务。请到 系统设置 → 无障碍 → 开启「轻答 · 屏幕读取」后重试。\n"
                             + "注意：部分 ROM 在重启或省电优化后会关掉无障碍服务，需重新开启。",
                     false, p, actions(app));
@@ -110,6 +111,7 @@ public final class QuizController {
             screen = ScreenReader.read(s, p.maxChars, app.getPackageName(), rules);
         } catch (Throwable t) {
             String reason = "读屏失败：" + t.getMessage();
+            card.setSources("");
             card.show(reason, false, p, actions(app));
             record(app, p, "", "", "", false, reason, "", started);
             return;
@@ -117,6 +119,7 @@ public final class QuizController {
         if (screen.text.isEmpty()) {
             String reason = "这块屏幕没读到文字：可能是游戏 / 自绘界面 / 纯图片题，或该 App 屏蔽了无障碍读取。"
                     + "换个页面再试。";
+            card.setSources("");
             card.show(reason, false, p, actions(app));
             record(app, p, screen.packageName, "", "", false, "未读到界面文字", "", started);
             return;

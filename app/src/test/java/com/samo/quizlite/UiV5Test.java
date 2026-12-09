@@ -290,10 +290,22 @@ public class UiV5Test {
                 sheet.contains("box.setBackgroundResource(R.drawable.bg_sheet)"));
 
         String ov = read(SRC + "QuizOverlay.java");
-        assertTrue("the card the user really sees is white with provenance",
-                ov.contains("R.drawable.bg_answer") && ov.contains("renderSources"));
-        assertFalse("no explanatory waffle in the preview",
-                read(SRC + "OverlayPreview.java").contains("按钮为示意"));
+        String prev = read(SRC + "OverlayPreview.java");
+        String ui = read(SRC + "Ui.java");
+        assertTrue("one shared answer-card surface exists",
+                ui.contains("public static Drawable answerCardSurface(Context c, int alpha)"));
+        assertTrue("both the real card and the preview use it",
+                ov.contains("Ui.answerCardSurface(context, alpha)")
+                        && prev.contains("Ui.answerCardSurface(c, alpha)"));
+        assertTrue("the user's opacity really reaches the real card",
+                ov.contains("root.setBackground(Ui.answerCardSurface(context, alpha))"));
+        assertTrue("the real card carries provenance", ov.contains("renderSources"));
+        assertFalse("preview no longer hand-draws a dark card",
+                prev.contains("cardColor(") || prev.contains("Color.WHITE"));
+        assertFalse("no explanatory waffle in the preview", prev.contains("按钮为示意"));
+        String qc = read(SRC + "QuizController.java");
+        assertTrue("every card.show clears or sets provenance",
+                qc.count("card.setSources(") >= qc.count("card.show("));
 
         assertTrue("history hit filters and inline expansion",
                 read(LAYOUT + "activity_history.xml").contains("@+id/hist_chip_hit")

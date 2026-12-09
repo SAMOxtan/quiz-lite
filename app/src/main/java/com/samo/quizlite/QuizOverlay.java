@@ -2,9 +2,7 @@ package com.samo.quizlite;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -230,6 +228,8 @@ public class QuizOverlay {
             cancelAutoDismiss();
             boolean justBuilt = root == null;
             if (justBuilt) buildWindow();
+            // Live opacity: the user's slider must change the REAL card too.
+            if (root != null) root.setBackground(Ui.answerCardSurface(context, alpha));
             if (permissionButton != null) {
                 permissionButton.setVisibility(canDraw() ? View.GONE : View.VISIBLE);
             }
@@ -269,6 +269,7 @@ public class QuizOverlay {
             title = null;
             permissionButton = null;
             sourcesRow = null;
+            sources = "";
         });
     }
 
@@ -279,14 +280,6 @@ public class QuizOverlay {
     private int navigationBarHeight() {
         int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
         return id > 0 ? context.getResources().getDimensionPixelSize(id) : dp(48);
-    }
-
-    private GradientDrawable rounded(int color, int radiusDp) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(radiusDp));
-        d.setStroke(dp(1), Color.argb(0x55, 255, 255, 255));
-        return d;
     }
 
     private TextView button(String label, Runnable onClick) {
@@ -345,7 +338,7 @@ public class QuizOverlay {
         // .sources chips. Same tokens as the appearance-page preview stage.
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.bg_answer);
+        card.setBackground(Ui.answerCardSurface(context, alpha));
         int padH = Ui.dimen(context, R.dimen.answer_pad_h);
         int padV = Ui.dimen(context, R.dimen.answer_pad_v);
         card.setPadding(padH, padV, padH, padV);
