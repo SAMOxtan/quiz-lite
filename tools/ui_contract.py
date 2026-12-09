@@ -603,7 +603,7 @@ check("putExtras(getIntent().getExtras())" in read(
       "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
       "SafeModeActivity must forward CI probe extras to the WebUI")
 wf2 = read(".github/workflows/build.yml")
-check("-e ql_selftest 1" in wf2, "device smoke must launch the probe")
+check("--ez ql_selftest true" in wf2, "device smoke must launch the probe")
 check("WEBUI_SELFTEST_OK" in wf2, "device smoke must assert the probe result")
 
 # ------------------------------------------------------------------ verdict

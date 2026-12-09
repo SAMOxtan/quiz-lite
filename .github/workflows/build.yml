@@ -969,7 +969,7 @@ jobs:
           adb logcat -c || true
           echo "=== launch ===" | tee -a "$DIAG"
           adb shell am start -n com.samo.quizlite/.SafeModeActivity \
-            -e ql_selftest 1 >> "$DIAG" 2>&1 \
+            --ez ql_selftest true >> "$DIAG" 2>&1 \
             || { echo "AM_START_FAILED"; exit 1; }
           sleep 8
 

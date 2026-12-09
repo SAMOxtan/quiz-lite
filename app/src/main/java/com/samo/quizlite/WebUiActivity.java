@@ -136,12 +136,23 @@ public final class WebUiActivity extends Activity {
             web.evaluateJavascript(
                     "window.__qlReady && window.__qlReady(" + jsString(json) + ")", null);
             web.setAlpha(1f);
-            if (getIntent().getBooleanExtra("ql_selftest", false)) {
+            if (selftestRequested()) {
                 web.evaluateJavascript(SELFTEST_JS, null);
             }
         } catch (Throwable t) {
             Log.e(TAG, "initial state failed", t);
             web.setAlpha(1f);
+        }
+    }
+
+    /** `am start --ez` gives a boolean, `am start -e ... 1` gives a String. */
+    private boolean selftestRequested() {
+        try {
+            if (getIntent().getBooleanExtra("ql_selftest", false)) return true;
+            return "1".equals(getIntent().getStringExtra("ql_selftest"))
+                    || "true".equals(getIntent().getStringExtra("ql_selftest"));
+        } catch (Throwable t) {
+            return false;
         }
     }
 
