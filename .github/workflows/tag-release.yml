@@ -64,6 +64,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # Step-level env does not inherit from the previous step: without this,
+          # `set -u` would abort on an unbound $SHA when composing the notes.
+          SHA: ${{ github.sha }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
@@ -74,13 +77,24 @@ jobs:
           if [ -z "$APK" ]; then echo "::error::复用产物里没有 APK"; exit 1; fi
           OUT="QuizLite-$TAG.apk"
           cp "$APK" "$OUT"
-          NOTES=$(printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n- 源码：%s\n- 说明见仓库 README.md。\n' \
-            "$SHA" "$REPO_URL")
+          NOTES_FILE=$(mktemp)
+          {
+            printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
+            printf -- '- 版本：`%s` · versionCode 22 · 私有 keystore 签名 release\n' "$TAG"
+            printf -- '- 源码：%s\n' "$REPO_URL"
+            printf '\n### 本版变更（v0.11.0 UI/UX 重做）\n\n'
+            printf -- '- 3 个同级 tab（服务 / 资料 / 外观），去掉顶部 logo 与标题\n'
+            printf -- '- 服务页新增「必需权限」2 项（无障碍 + 悬浮窗），删掉服务状态块\n'
+            printf -- '- 连接设置改为详情页：单选圆圈切换生效、三卡合一、测试连接内移、保存并启用\n'
+            printf -- '- 知识库插件压成 2 行内联按钮；知识库与过滤规则同构分组，按 App 规则显示包名\n'
+            printf -- '- 新增 UiSheet 统一弹层，清理常驻说明文案；新增 UiV5Test 契约回归\n'
+            printf '\n说明见仓库 README.md。\n'
+          } > "$NOTES_FILE"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$OUT" --clobber
-            gh release edit "$TAG" --title "轻答 QuizLite $TAG" --notes "$NOTES"
+            gh release edit "$TAG" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
           else
-            gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes "$NOTES"
+            gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
           fi
           if [ -s dist/QuizLite-enhanced-parser.apk ] && [ -s dist/QuizLite-enhanced-parser.apk.sha256 ]; then
             gh release upload "$TAG" \
