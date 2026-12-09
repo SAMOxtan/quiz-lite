@@ -2,7 +2,7 @@ name: Build QuizLite · moonseek RAG
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feature/**' ]
   pull_request:
   schedule:
     # Weekly deep security scan; the cheap gates run on every push.
@@ -858,7 +858,10 @@ jobs:
   # physical device work. Kept as a cheap first-line smoke, not a substitute.
   device-smoke:
     name: Emulator install + launch + logcat smoke (opt-in)
-    if: ${{ inputs.run_device_smoke == true }}
+    # Dispatch opt-in, or automatically on a feature branch push (that push
+    # uses THIS branch's workflow definition, so the WebUI bridge assertion
+    # below actually runs). main pushes stay opt-in only.
+    if: ${{ inputs.run_device_smoke == true || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')) }}
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1011,6 +1014,15 @@ jobs:
 
           if grep -q "FATAL EXCEPTION" "$DIAG"; then
             echo "::error::启动崩溃（FATAL EXCEPTION）"; exit 1
+          fi
+          # Hybrid branch: prove the JS bridge REALLY executed, not just that
+          # the process stayed alive. __qlReady calls QL.log('WEBUI_READY ...'),
+          # which only works if addJavascriptInterface exposed a working object.
+          if [ -f app/src/main/assets/webui/bridge.js ]; then
+            if ! grep -q "WEBUI_READY" "$DIAG"; then
+              echo "::error::WebUI JS bridge did not reach __qlReady"; exit 1
+            fi
+            echo "WEBUI_BRIDGE_OK __qlReady ran with the native QL bridge" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"
