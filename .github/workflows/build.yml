@@ -968,6 +968,43 @@ jobs:
           adb shell am start -n com.samo.quizlite/.SafeModeActivity >> "$DIAG" 2>&1 \
             || { echo "AM_START_FAILED"; exit 1; }
           sleep 8
+
+          # Runtime rendering evidence: uiautomator exposes every TextView's
+          # real bounds. Compare text rectangles instead of guessing from XML.
+          REPORT="$GITHUB_WORKSPACE/layout-report.txt"
+          : > "$REPORT"
+          echo "=== ui hierarchy: default (system) ===" | tee -a "$DIAG"
+          WIN1="$GITHUB_WORKSPACE/win1.xml"
+          adb shell uiautomator dump /sdcard/win1.xml > /dev/null 2>&1 || true
+          adb shell cat /sdcard/win1.xml > "$WIN1" 2>/dev/null || true
+          python3 tools/layout_overlap.py "$WIN1" default 2>&1 | tee -a "$DIAG" >> "$REPORT"
+
+          echo "=== switch to 外观 tab ===" | tee -a "$DIAG"
+          XY=$(python3 tools/layout_overlap.py "$WIN1" center 外观 || true)
+          echo "外观 tap=[$XY]" | tee -a "$DIAG"
+          if [ -n "$XY" ]; then
+            # shellcheck disable=SC2086
+            adb shell input tap $XY >> "$DIAG" 2>&1 || true
+            sleep 2
+            WIN2="$GITHUB_WORKSPACE/win2.xml"
+            adb shell uiautomator dump /sdcard/win2.xml > /dev/null 2>&1 || true
+            adb shell cat /sdcard/win2.xml > "$WIN2" 2>/dev/null || true
+            python3 tools/layout_overlap.py "$WIN2" appearance-tab 2>&1 | tee -a "$DIAG" >> "$REPORT"
+
+            echo "=== switch appearance to 暗色 (exercise override) ===" | tee -a "$DIAG"
+            XY2=$(python3 tools/layout_overlap.py "$WIN2" center 暗色 || true)
+            echo "暗色 tap=[$XY2]" | tee -a "$DIAG"
+            if [ -n "$XY2" ]; then
+              # shellcheck disable=SC2086
+              adb shell input tap $XY2 >> "$DIAG" 2>&1 || true
+              sleep 3
+              WIN3="$GITHUB_WORKSPACE/win3.xml"
+              adb shell uiautomator dump /sdcard/win3.xml > /dev/null 2>&1 || true
+              adb shell cat /sdcard/win3.xml > "$WIN3" 2>/dev/null || true
+              python3 tools/layout_overlap.py "$WIN3" dark-override 2>&1 | tee -a "$DIAG" >> "$REPORT"
+            fi
+          fi
+
           echo "=== collect logcat ===" | tee -a "$DIAG"
           adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
           cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true
@@ -1012,7 +1049,10 @@ jobs:
           BODY+="system-images: $(sdkmanager --list_installed 2>/dev/null | grep 'system-images' || echo none)\n"
           BODY+="APKs: $(find dist -name '*.apk' -printf '%f %s bytes\n' 2>/dev/null || echo none)\n"
           if [ -f smoke-diag.txt ]; then
-            BODY+="\n--- smoke-diag.txt ---\n$(tail -100 smoke-diag.txt)\n"
+            BODY+="\n--- smoke-diag.txt ---\n$(tail -60 smoke-diag.txt)\n"
+          fi
+          if [ -f layout-report.txt ]; then
+            BODY+="\n--- layout overlap report ---\n$(head -200 layout-report.txt)\n"
           fi
           ELOG="$RUNNER_TEMP/emulator.log"
           if [ -f "$ELOG" ]; then
@@ -1036,5 +1076,9 @@ jobs:
           path: |
             smoke-diag.txt
             logcat.txt
+            layout-report.txt
+            win1.xml
+            win2.xml
+            win3.xml
           if-no-files-found: warn
           retention-days: 7
