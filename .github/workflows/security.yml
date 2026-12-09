@@ -1,0 +1,67 @@
+name: Deep security scan (non-blocking)
+
+# Third-party scanners are deliberately NOT in the main build workflow: an
+# action that cannot be resolved fails the whole job at "Set up job" and
+# blocks releases even though it found nothing. This workflow is independent,
+# weekly + manual, and never gates publishing.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (full history for gitleaks)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        continue-on-error: true
+
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+        continue-on-error: true
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-fs
+        continue-on-error: true
+
+      - name: CodeQL init
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: none
+        continue-on-error: true
+
+      - name: CodeQL analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java-kotlin
+        continue-on-error: true
+
+      - name: Zero-dependency gate (always authoritative)
+        run: python3 tools/security_gate.py

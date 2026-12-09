@@ -32,7 +32,6 @@ on:
 
 permissions:
   contents: write
-  security-events: write
 
 # ONE build per commit. A tag push no longer triggers this workflow at all:
 # tag-release.yml relays it by reusing the main run's artifacts, so pushing
@@ -73,6 +72,9 @@ jobs:
       - name: Preflight (launch contracts, cast safety, engine lock, CI contracts)
         run: python3 tools/preflight.py
 
+      - name: Supply-chain gate (credentials, runtime deps, pins)
+        run: python3 tools/security_gate.py
+
       - name: XML well-formedness (all resources + manifest)
         shell: bash
         run: |
@@ -109,56 +111,6 @@ jobs:
           else
             echo "SHELLCHECK_SKIP no standalone .sh scripts"
           fi
-
-  # ---------------------------------------------------------------- security
-  security:
-    name: Secret scan + dependency/vuln scan + CodeQL
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - name: Checkout (full history for gitleaks)
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Gitleaks (credentials must never reach the repo)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: sarif
-          output: trivy-results.sarif
-          severity: HIGH,CRITICAL
-          exit-code: '0'
-
-      - name: Upload Trivy SARIF
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: trivy-results.sarif
-          category: trivy-fs
-        continue-on-error: true
-
-      - name: CodeQL init (java-kotlin, build-mode none = zero extra compile)
-        uses: github/codeql-action/init@v3
-        with:
-          languages: java-kotlin
-          build-mode: none
-
-      - name: CodeQL analyze
-        uses: github/codeql-action/analyze@v3
-        with:
-          category: /language:java-kotlin
 
   # ---------------------------------------------------------------- build
   build:

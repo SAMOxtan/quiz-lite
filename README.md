@@ -1,6 +1,6 @@
 > **CI v2（2026-12-09）· 质量闸门 + 编译提速**：三个变化一次落地。
 >
-> **① 静态质量闸门前置**：新增 `quality` job（`tools/preflight.py` + `xmllint` + `actionlint` + `shellcheck`）与 `security` job（gitleaks / Trivy SARIF / CodeQL）。`preflight.py` 用 140 条契约在 **1 秒内**检查：主题禁用高 API 窗口属性、LAUNCHER 必须是纯平台主题的 `SafeModeActivity`、`CrashLog` 不得用 Dialog、`QuizApp` 的 `super.onCreate` 顺序、**所有 `findViewById` 字段类型 vs 布局标签**、所有 `R.*` 引用有声明、wasm 锁、CI 自身契约。能防住本轮 8 个坑里的 6 个；防不住厂商兼容层运行时行为，那是真机问题。
+> **① 静态质量闸门前置**：新增 `quality` job（`tools/preflight.py` + `tools/security_gate.py` + `xmllint` + `actionlint` + `shellcheck`）；第三方深度扫描（gitleaks / Trivy SARIF / CodeQL）放在**独立非阻塞 workflow** `security.yml`（每周 + 手动），因为一次 action 引用解析失败就会在 "Set up job" 挂掉整个 job、连一个漏洞都没扫却挡住发版。`preflight.py` 用 140 条契约在 **1 秒内**检查：主题禁用高 API 窗口属性、LAUNCHER 必须是纯平台主题的 `SafeModeActivity`、`CrashLog` 不得用 Dialog、`QuizApp` 的 `super.onCreate` 顺序、**所有 `findViewById` 字段类型 vs 布局标签**、所有 `R.*` 引用有声明、wasm 锁、CI 自身契约。能防住本轮 8 个坑里的 6 个；防不住厂商兼容层运行时行为，那是真机问题。
 >
 > **② Rust 不再次次编译**：增强解析插件是独立产物，按 `rust/**` + `enhanced/**` + xberg/NDK 版本算 key，用 `actions/cache` 缓存**最终已校验的插件 APK**。命中就跳过 clone/工具链/cargo-ndk/NDK/交叉编译/打包/max-deflate 全流程；`workflow_dispatch` 勾 `rebuild_plugin` 可强制重编。范式与 moonseek 的「锁 wasm + 默认零编译」一致。
 >

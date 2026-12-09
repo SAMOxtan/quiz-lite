@@ -223,6 +223,10 @@ check("tags: [ 'v*' ]" not in wf,
       "build.yml must not build on tag pushes (tag-release.yml relays instead)")
 check("actions/cache/restore@v4" in wf, "enhanced-parser plugin must be cached")
 check("testReleaseUnitTest" in wf, "CI must build only one variant (release)")
+check(os.path.isfile(os.path.join(ROOT, ".github/workflows/security.yml")),
+      "deep third-party scans must live in a separate non-blocking workflow")
+check(os.path.isfile(os.path.join(ROOT, ".github/workflows/tag-release.yml")),
+      "tag pushes must be relayed with zero recompilation")
 
 # ---------------------------------------------------------------- report
 if errors:
