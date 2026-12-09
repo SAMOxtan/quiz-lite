@@ -99,18 +99,40 @@ jobs:
             VN=$(grep -oP "versionName\s+'\K[^']+" app/build.gradle | head -1)
             echo "VERSION $VN (code $VC)"
             NOTES_FILE=$(mktemp)
+            CHANGELOG=$(mktemp)
+            # Release notes must never carry a hand-written change list: v0.11.2
+            # shipped with v0.11.1's notes (and a stale "119 checks" figure).
+            # Extract THIS version's block from the top of README.md instead,
+            # so a new release can only be stale if the README itself is stale.
+            python3 - "$CHANGELOG" <<'PY'
+import re, sys
+out = sys.argv[1]
+buf, started = [], False
+for line in open('README.md', encoding='utf-8').read().splitlines():
+    if re.match(r'^> \*\*v\d', line):
+        if started:
+            break
+        started = True
+        buf.append(line[2:] if line.startswith('> ') else line[1:])
+        continue
+    if not started:
+        continue
+    if not line.startswith('>'):
+        break
+    s = line[1:].lstrip()
+    buf.append('' if s == '' else s)
+while buf and buf[-1] == '':
+    buf.pop()
+with open(out, 'w', encoding='utf-8') as f:
+    f.write('\n'.join(buf) + '\n')
+PY
             {
               printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
               printf -- '- 版本：`%s` · versionCode %s · 私有 keystore 签名 release\n' "$TAG" "$VC"
               printf -- '- 源码：%s\n' "$REPO_URL"
-              printf '\n### 本版变更（UI 样式统一）\n\n'
-              printf -- '- 以设计稿 design/ui-v5.html 为唯一基准，颜色 / 圆角 / 间距 / 字号全部收拢到一份 token\n'
-              printf -- '- 按钮、chip、徽标、分段导航统一为胶囊；卡片补回 2dp 阴影；修复「上圆下直」\n'
-              printf -- '- 底部选择弹层与居中确认弹窗分离（上圆角 vs 四角圆角），把手 / 选项 / 主按钮统一\n'
-              printf -- '- 三个子页面去掉渐变品牌栏，改为白底返回栏；分组 chips 统一选中态\n'
-              printf -- '- 所有遗留平台 AlertDialog 由 alertDialogTheme 统一收编，不再逐个改样式\n'
-              printf -- '- 同步 DesignTokens.java 镜像，新增 tools/ui_contract.py 设计契约闸门（119 项）\n'
-              printf '\n说明见仓库 README.md。\n'
+              printf '\n### 本版变更（摘自 README.md 顶部）\n\n'
+              cat "$CHANGELOG"
+              printf '\n界面规范见 UI_RULES.md，设计基准 design/ui-v5.html。\n'
             } > "$NOTES_FILE"
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release upload "$TAG" "$OUT" --clobber
