@@ -104,28 +104,7 @@ jobs:
             # shipped with v0.11.1's notes (and a stale "119 checks" figure).
             # Extract THIS version's block from the top of README.md instead,
             # so a new release can only be stale if the README itself is stale.
-            python3 - "$CHANGELOG" <<'PY'
-import re, sys
-out = sys.argv[1]
-buf, started = [], False
-for line in open('README.md', encoding='utf-8').read().splitlines():
-    if re.match(r'^> \*\*v\d', line):
-        if started:
-            break
-        started = True
-        buf.append(line[2:] if line.startswith('> ') else line[1:])
-        continue
-    if not started:
-        continue
-    if not line.startswith('>'):
-        break
-    s = line[1:].lstrip()
-    buf.append('' if s == '' else s)
-while buf and buf[-1] == '':
-    buf.pop()
-with open(out, 'w', encoding='utf-8') as f:
-    f.write('\n'.join(buf) + '\n')
-PY
+            python3 tools/release_notes.py README.md "$CHANGELOG"
             {
               printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
               printf -- '- 版本：`%s` · versionCode %s · 私有 keystore 签名 release\n' "$TAG" "$VC"
