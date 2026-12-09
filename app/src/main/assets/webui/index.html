@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轻答 QuizLite · UI/UX 重设计预览</title>
+<style>
+:root{
+  --brand:#3B54C4; --brand-soft:#E8ECFF; --brand-ink:#2F3F92;
+  --surface:#FFFFFF; --surface-2:#F4F6FB; --surface-3:#ECEFF7;
+  --text:#161B2E; --text-2:#525B76; --text-3:#7C86A0;
+  --line:#E4E8F2; --ok:#0F6E52; --ok-bg:#E4F4EE;
+  --err:#B42F3B; --err-bg:#FBECEE;
+  --r-card:20px; --r-pill:999px; --r-sheet:28px;
+  --sp:8px; --sp2:16px; --sp3:24px; --sp4:32px;
+  --shadow:0 2px 14px rgba(22,27,46,.06);
+}
+html[data-theme="dark"]{
+  --brand:#A8B4FF; --brand-soft:#2A3358; --brand-ink:#0E1430;
+  --surface:#1A1E2B; --surface-2:#232A3C; --surface-3:#2C3448;
+  --text:#EDF0FA; --text-2:#AEB6CC; --text-3:#8993AE;
+  --line:#333B52; --ok:#7FD8B4; --ok-bg:#17382E;
+  --err:#F29AA4; --err-bg:#381F26;
+  --shadow:0 2px 14px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#E9EDF6;color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","WenQuanYi Micro Hei","Microsoft YaHei",sans-serif;
+  font-size:14px;line-height:1.5}
+html[data-theme="dark"] body{background:#111520}
+.wrap{max-width:1340px;margin:0 auto;padding:28px 24px 60px;display:grid;
+  grid-template-columns:400px minmax(0,1fr);gap:36px;align-items:start}
+@media(max-width:960px){.wrap{grid-template-columns:1fr;justify-items:center}}
+
+/* ---------------- page header ---------------- */
+.pagehead{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.pagehead h1{margin:0;font-size:24px;letter-spacing:-.4px}
+.pagehead p{margin:6px 0 0;color:var(--text-2);font-size:13px;max-width:640px}
+.head-actions{display:flex;gap:8px}
+.ghost{border:1px solid var(--line);background:var(--surface);color:var(--text-2);
+  border-radius:var(--r-pill);padding:9px 16px;font-size:13px;cursor:pointer;min-height:40px}
+.ghost:hover{border-color:var(--brand);color:var(--brand)}
+
+/* ---------------- phone ---------------- */
+.phone{width:390px;height:844px;background:var(--surface);border-radius:38px;
+  box-shadow:0 18px 60px rgba(22,27,46,.20),0 0 0 10px #12162a,0 0 0 11px #2a3150;
+  overflow:hidden;position:relative;display:flex;flex-direction:column}
+.statusbar{height:38px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 22px;font-size:12px;font-weight:600;color:var(--text-2);flex:none}
+.appbar{padding:4px 20px 10px;display:flex;align-items:center;gap:12px;flex:none}
+.appbar .iconbtn{margin-left:auto;width:36px;height:36px;border-radius:50%;
+  border:1px solid var(--line);background:var(--surface);color:var(--text-2);
+  display:grid;place-items:center;cursor:pointer;font-size:15px}
+
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 20px 24px}
+.scroll::-webkit-scrollbar{width:5px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px}
+
+/* ---------------- segmented nav (FIX #1) ---------------- */
+.seg{display:flex;gap:0;padding:4px;background:var(--surface-2);
+  border-radius:var(--r-pill);margin:12px 0 20px}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;color:var(--text-2);
+  font-size:13px;font-weight:600;border-radius:var(--r-pill);cursor:pointer;
+  transition:background .2s,color .2s;font-family:inherit}
+.seg button.on{background:var(--brand-soft);color:var(--brand);
+  box-shadow:inset 0 0 0 1px rgba(59,84,196,.14)}
+.seg button:not(.on):hover{background:var(--surface-3)}
+
+/* ---------------- cards / rows ---------------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);
+  padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card.flat{box-shadow:none;background:var(--surface-2);border-color:transparent}
+.group-title{font-size:12px;font-weight:700;color:var(--text-3);letter-spacing:.06em;
+  margin:20px 4px 10px;display:flex;align-items:center;gap:8px}
+.group-title::after{content:"";height:1px;background:var(--line);flex:1}
+.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row .ricon{width:34px;height:34px;border-radius:11px;background:var(--surface-2);
+  display:grid;place-items:center;flex:none;font-size:15px;color:var(--brand)}
+.row .body{flex:1;min-width:0}
+.row .t{font-size:14px;font-weight:600;line-height:1.35}
+.row .d{font-size:12px;color:var(--text-3);margin-top:2px;line-height:1.4}
+.row .val{font-size:13px;color:var(--text-2);flex:none;max-width:130px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chev{color:var(--text-3);font-size:14px;flex:none}
+
+/* switch */
+.sw{width:46px;height:28px;border-radius:var(--r-pill);background:var(--surface-3);
+  position:relative;flex:none;cursor:pointer;transition:background .2s;border:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
+.sw.on{background:var(--brand)}
+.sw.on::after{transform:translateX(18px)}
+html[data-theme="dark"] .sw::after{background:#EDF0FA}
+
+/* status / model strip */
+.status{display:flex;align-items:center;gap:12px;background:var(--surface-2);
+  border-radius:var(--r-card);padding:14px 16px;margin-bottom:14px}
+.dot{width:9px;height:9px;border-radius:50%;background:#2E9E77;flex:none;
+  box-shadow:0 0 0 4px rgba(46,158,119,.14)}
+.dot.off{background:var(--err);box-shadow:0 0 0 4px rgba(180,47,59,.12)}
+.status .body{flex:1;min-width:0}
+.status .t{font-size:13px;font-weight:700}
+.status .d{font-size:12px;color:var(--text-3);margin-top:2px}
+.pill{font-size:11px;font-weight:700;padding:4px 9px;border-radius:var(--r-pill);
+  background:var(--ok-bg);color:var(--ok);flex:none}
+.pill.warn{background:var(--err-bg);color:var(--err)}
+
+/* buttons */
+.btn{min-height:48px;border-radius:var(--r-pill);border:0;padding:0 20px;
+  font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.btn.primary{background:var(--brand);color:#fff}
+html[data-theme="dark"] .btn.primary{color:#12162a}
+.btn.secondary{background:var(--surface-2);color:var(--brand)}
+.btn.text{background:transparent;color:var(--text-2);padding:0 10px}
+.btn.full{width:100%}
+.btn:active{transform:scale(.985)}
+.btnrow{display:flex;gap:8px;margin:14px 0}
+.btnrow .btn{flex:1}
+
+/* form */
+.field{margin:14px 0}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px}
+.field .input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:14px;
+  background:var(--surface);color:var(--text);padding:11px 14px;font-size:14px;font-family:inherit;outline:none}
+.field .input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(59,84,196,.10)}
+.field .input::placeholder{color:var(--text-3)}
+.field .hintline{font-size:11px;color:var(--text-3);margin-top:5px}
+/* unified select row — replaces every system Spinner */
+.select{min-height:50px;border:1px solid var(--line);border-radius:14px;background:var(--surface);
+  display:flex;align-items:center;gap:10px;padding:0 14px;cursor:pointer;width:100%;text-align:left;
+  color:var(--text);font-family:inherit;font-size:14px}
+.select:hover{border-color:var(--brand)}
+.select .lab{font-size:12px;color:var(--text-3);flex:none}
+.select .cur{flex:1;text-align:right;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.select .chev{font-size:12px}
+
+/* radio chips (<=5 options: no dropdown) */
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:40px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--line);
+  background:var(--surface);color:var(--text-2);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.chip.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
+
+/* overlay preview */
+.stage{height:172px;border-radius:16px;background:linear-gradient(160deg,#EEF1FA,#E3E8F6);
+  position:relative;overflow:hidden;margin:4px 0 12px;border:1px solid var(--line)}
+html[data-theme="dark"] .stage{background:linear-gradient(160deg,#252C40,#1E2434)}
+.stage .skeleton{position:absolute;left:16px;right:16px;height:9px;border-radius:6px;background:rgba(120,132,166,.20)}
+.answer{position:absolute;left:14px;right:14px;bottom:14px;background:#fff;color:#161B2E;
+  border-radius:16px;padding:12px 14px;box-shadow:0 6px 20px rgba(22,27,46,.16);font-size:12px}
+.answer b{display:block;font-size:13px;margin-bottom:4px;color:var(--brand)}
+.trigger{position:absolute;right:14px;bottom:100px;width:48px;height:48px;border-radius:50%;
+  background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;
+  box-shadow:0 4px 12px rgba(59,84,196,.35)}
+
+/* source strip */
+.sources{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.src{font-size:11px;background:var(--surface-2);color:var(--text-2);
+  border-radius:var(--r-pill);padding:5px 10px}
+
+/* fixed bottom save bar (only in editor) */
+.savebar{position:absolute;left:0;right:0;bottom:0;padding:12px 20px 22px;
+  background:var(--surface);border-top:1px solid var(--line);display:none;gap:8px;
+  box-shadow:0 -6px 22px rgba(22,27,46,.06)}
+.savebar.show{display:flex}
+.savebar .btn{flex:1}
+
+/* back bar in detail view */
+.backbar{display:none;align-items:center;gap:10px;padding:6px 20px 8px;flex:none}
+.backbar.show{display:flex}
+.backbar button{border:0;background:transparent;color:var(--brand);font-size:14px;
+  font-weight:600;cursor:pointer;font-family:inherit;padding:8px 0;min-height:44px}
+.backbar .title{font-size:16px;font-weight:700}
+
+/* ---------------- sheet + dialog (FIX #3) ---------------- */
+.scrim{position:absolute;inset:0;background:rgba(12,16,32,.45);display:none;z-index:20}
+.scrim.show{display:block}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:21;background:var(--surface);
+  border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding:12px 24px 26px;
+  transform:translateY(105%);transition:transform .24s cubic-bezier(.2,.8,.2,1);max-height:72%;overflow:auto}
+.sheet.show{transform:translateY(0)}
+.handle{width:36px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 16px}
+.sheet h3{margin:0 0 4px;font-size:17px}
+.sheet .cap{font-size:12px;color:var(--text-3);margin:0 0 12px}
+.opt{display:flex;align-items:center;gap:12px;min-height:52px;border-radius:14px;
+  padding:6px 10px;cursor:pointer}
+.opt:hover{background:var(--surface-2)}
+.opt .body{flex:1}
+.opt .t{font-size:14px;font-weight:600}
+.opt .d{font-size:12px;color:var(--text-3)}
+.opt .check{color:var(--brand);font-size:17px;font-weight:700}
+.dialog{position:absolute;left:24px;right:24px;top:50%;transform:translate(-0%,-46%) scale(.96);
+  z-index:22;background:var(--surface);border-radius:var(--r-sheet);padding:24px;
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.dialog.show{opacity:1;pointer-events:auto;transform:translate(-0%,-50%) scale(1)}
+.dialog h3{margin:0 0 16px;font-size:18px}
+.dialog p{margin:0 0 24px;color:var(--text-2);font-size:14px}
+.dialog .actions{display:flex;justify-content:flex-end;gap:8px}
+.dialog .btn{min-height:42px;font-size:13px;padding:0 18px}
+
+/* ---------------- right column: rationale ---------------- */
+.notes{background:var(--surface);border-radius:24px;padding:28px 30px;box-shadow:var(--shadow)}
+html[data-theme="dark"] .notes{background:#1A1E2B}
+.notes h2{margin:0 0 4px;font-size:19px}
+.notes .lead{color:var(--text-2);font-size:13px;margin:0 0 24px}
+.note-block{border-top:1px solid var(--line);padding:20px 0}
+.note-block:first-of-type{border-top:0}
+.nb-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.nb-num{width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand);
+  display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
+.nb-head h3{margin:0;font-size:15px}
+.tag{font-size:11px;padding:3px 9px;border-radius:var(--r-pill);
+  background:var(--surface-2);color:var(--text-3);font-weight:600}
+.note-block p{margin:8px 0;color:var(--text-2);font-size:13px}
+.note-block ul{margin:8px 0 0;padding-left:18px;color:var(--text-2);font-size:13px}
+.note-block li{margin:5px 0}
+.fix{background:var(--ok-bg);color:var(--ok);border-radius:12px;padding:10px 13px;
+  font-size:12.5px;margin:10px 0;font-weight:600}
+.bad{background:var(--err-bg);color:var(--err)}
+.beforeafter{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.ba{border:1px solid var(--line);border-radius:14px;padding:12px;font-size:12px}
+.ba b{display:block;font-size:11px;color:var(--text-3);margin-bottom:8px;letter-spacing:.04em}
+.ba .old{font-size:12px;color:var(--err);text-decoration:line-through}
+.ba .new{font-size:12px;color:var(--ok);font-weight:600}
+/* corner bug demo */
+.demo-seg{display:flex;background:var(--surface-2);padding:0;border-radius:12px 12px 0 0;overflow:hidden;margin-top:8px}
+.demo-seg span{flex:1;text-align:center;padding:9px 2px;font-size:10px;color:var(--text-3)}
+.demo-seg span.on{background:var(--brand-soft);color:var(--brand);border-radius:12px 12px 0 0}
+.demo-pill{display:flex;background:var(--surface-2);padding:4px;border-radius:999px;margin-top:8px}
+.demo-pill span{flex:1;text-align:center;padding:7px 2px;font-size:10px;color:var(--text-3);border-radius:999px}
+.demo-pill span.on{background:var(--brand-soft);color:var(--brand);font-weight:700}
+.copy{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+.copy th,.copy td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.copy th{color:var(--text-3);font-size:11px;font-weight:700}
+.copy td:first-child{color:var(--err);width:50%}
+.copy td:last-child{color:var(--ok);font-weight:600;width:50%}
+.srcs{margin-top:26px;padding-top:18px;border-top:1px solid var(--line);
+  font-size:11.5px;color:var(--text-3);line-height:1.8}
+.srcs b{color:var(--text-2)}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}
+.legend span{font-size:11px;background:var(--surface-2);color:var(--text-2);
+  border-radius:var(--r-pill);padding:5px 10px}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);
+  background:#232A3C;color:#fff;font-size:12.5px;padding:11px 18px;border-radius:14px;
+  opacity:0;transition:.2s;z-index:30;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------------- v2: permission status ---------------- */
+.perm-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.perm-head .body{flex:1}
+.perm-head .t{font-size:14px;font-weight:700}
+.perm-head .d{font-size:12px;color:var(--text-3);margin-top:2px}
+.permbar{height:6px;border-radius:6px;background:var(--surface-3);overflow:hidden;margin:0 0 8px}
+.permbar i{display:block;height:100%;background:#2E9E77;border-radius:6px;transition:width .25s}
+.permbar.miss i{background:var(--err)}
+.linkbtn{border:0;background:transparent;color:var(--text-3);font-size:11.5px;
+  padding:8px 4px 0;cursor:pointer;font-family:inherit;text-decoration:underline;min-height:36px}
+.linkbtn:hover{color:var(--brand)}
+.row[data-perm]{cursor:pointer}
+.row[data-perm] .pill.warn{background:var(--err-bg);color:var(--err)}
+
+/* ---------------- v3: sub pages ---------------- */
+.badge{font-size:10.5px;font-weight:700;border-radius:8px;padding:4px 8px;flex:none;
+  background:var(--surface-2);color:var(--text-2)}
+.badge.brand{background:var(--brand-soft);color:var(--brand)}
+.mini{min-height:36px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line);
+  background:transparent;color:var(--text-2);font-size:11.5px;font-weight:600;cursor:pointer;
+  font-family:inherit;flex:none}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mini[disabled]{opacity:.5;cursor:default}
+.hist{border-bottom:1px solid var(--line)}
+.hist:last-child{border-bottom:0}
+.histdetail{background:var(--surface-2);border-radius:14px;padding:12px 14px;margin:0 0 12px}
+.histdetail .btnrow{margin:10px 0 0}
+.histdetail .btn{min-height:40px;font-size:12.5px}
+.empty{text-align:center;color:var(--text-3);font-size:13px;padding:36px 0}
+.perm-note{font-size:11.5px;color:var(--text-3);padding:0 4px;margin:6px 0 0}
+.plugin-line{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:12.5px;color:var(--text-2);padding:8px 0}
+.kb-fab{position:absolute;right:20px;bottom:24px;width:52px;height:52px;border-radius:50%;
+  background:var(--brand);color:#fff;border:0;font-size:22px;cursor:pointer;display:none;
+  box-shadow:0 6px 18px rgba(59,84,196,.32);z-index:5}
+.kb-fab.show{display:block}
+
+/* ---------------- v4: merged card + radio + rule groups ---------------- */
+.inner-sep{height:1px;background:var(--line);margin:18px 0 14px}
+.inner-title{font-size:11px;font-weight:700;color:var(--text-3);
+  letter-spacing:.06em;margin:0 0 10px}
+.radio{width:40px;height:40px;border:0;background:transparent;flex:none;cursor:pointer;
+  display:grid;place-items:center;padding:0;font-family:inherit}
+.radio i{display:block;width:20px;height:20px;border-radius:50%;
+  border:2px solid var(--line);box-sizing:border-box}
+.radio.on i{border-color:var(--brand);
+  background:radial-gradient(circle,var(--brand) 0 5px,transparent 6px)}
+.radio:hover i{border-color:var(--brand)}
+.rule-scope{font-size:10.5px;font-weight:700;border-radius:8px;padding:4px 8px;flex:none;
+  background:var(--surface-2);color:var(--text-2);max-width:132px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-scope.app{background:var(--brand-soft);color:var(--brand)}
+.kb-iconbtn{border:0;background:transparent;color:var(--brand);font-size:12px;
+  font-weight:600;cursor:pointer;font-family:inherit;padding:8px 0;min-height:40px}
+
+/* ---------------- v5: compact plugin row ---------------- */
+.plugin-row{flex-wrap:nowrap}
+.plugin-row .body{min-width:0}
+.plugin-row .body .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.mini.primary:hover{color:#fff;border-color:var(--brand)}
+.mini.primary[disabled]{opacity:.45;color:var(--text-3);
+  background:var(--surface-2);border-color:var(--line)}
+
+/* ---------------- v0.11.3 baseline alignment ----------------
+   The implementation already fixed three dark-mode defects. Write them BACK
+   into the prototype so design/ui-v5.html stops contradicting the APK. */
+html[data-theme="dark"] .answer { background:var(--surface);color:var(--text);border:1px solid var(--line) }
+html[data-theme="dark"] .answer b { color:var(--brand) }
+html[data-theme="dark"] .toast { background:#232A3C;color:#fff }
+/* The implementation uses on_brand #12162A on the light dark-mode brand
+   #A8B4FF (9:1); white text there is only 1.9:1. Keep the prototype in sync
+   for BOTH primary button variants so nobody "fixes" the APK back to white. */
+html[data-theme="dark"] .btn.primary,
+html[data-theme="dark"] .mini.primary { color:#12162a }
+html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background:var(--surface-2);border-color:var(--line) }
+/* One disabled rule for both mini variants (was .5 / .45). */
+.mini[disabled], .mini.primary[disabled] { opacity:.5 }
+/* Dense secondary controls keep a compact VISUAL height in the 390px phone
+   frame, but every one of them exposes a >=48px touch target in the APK. */
+.mini, .linkbtn, .ghost, .chip, .seg button { touch-action:manipulation }
+</style>
+<style>
+:root{
+  --brand:#3B54C4; --brand-soft:#E8ECFF; --brand-ink:#2F3F92;
+  --surface:#FFFFFF; --surface-2:#F4F6FB; --surface-3:#ECEFF7;
+  --text:#161B2E; --text-2:#525B76; --text-3:#7C86A0;
+  --line:#E4E8F2; --ok:#0F6E52; --ok-bg:#E4F4EE;
+  --err:#B42F3B; --err-bg:#FBECEE;
+  --r-card:20px; --r-pill:999px; --r-sheet:28px;
+  --sp:8px; --sp2:16px; --sp3:24px; --sp4:32px;
+  --shadow:0 2px 14px rgba(22,27,46,.06);
+}
+html[data-theme="dark"]{
+  --brand:#A8B4FF; --brand-soft:#2A3358; --brand-ink:#0E1430;
+  --surface:#1A1E2B; --surface-2:#232A3C; --surface-3:#2C3448;
+  --text:#EDF0FA; --text-2:#AEB6CC; --text-3:#8993AE;
+  --line:#333B52; --ok:#7FD8B4; --ok-bg:#17382E;
+  --err:#F29AA4; --err-bg:#381F26;
+  --shadow:0 2px 14px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#E9EDF6;color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","WenQuanYi Micro Hei","Microsoft YaHei",sans-serif;
+  font-size:14px;line-height:1.5}
+html[data-theme="dark"] body{background:#111520}
+.wrap{max-width:1340px;margin:0 auto;padding:28px 24px 60px;display:grid;
+  grid-template-columns:400px minmax(0,1fr);gap:36px;align-items:start}
+@media(max-width:960px){.wrap{grid-template-columns:1fr;justify-items:center}}
+
+/* ---------------- page header ---------------- */
+.pagehead{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.pagehead h1{margin:0;font-size:24px;letter-spacing:-.4px}
+.pagehead p{margin:6px 0 0;color:var(--text-2);font-size:13px;max-width:640px}
+.head-actions{display:flex;gap:8px}
+.ghost{border:1px solid var(--line);background:var(--surface);color:var(--text-2);
+  border-radius:var(--r-pill);padding:9px 16px;font-size:13px;cursor:pointer;min-height:40px}
+.ghost:hover{border-color:var(--brand);color:var(--brand)}
+
+/* ---------------- phone ---------------- */
+.phone{width:390px;height:844px;background:var(--surface);border-radius:38px;
+  box-shadow:0 18px 60px rgba(22,27,46,.20),0 0 0 10px #12162a,0 0 0 11px #2a3150;
+  overflow:hidden;position:relative;display:flex;flex-direction:column}
+.statusbar{height:38px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 22px;font-size:12px;font-weight:600;color:var(--text-2);flex:none}
+.appbar{padding:4px 20px 10px;display:flex;align-items:center;gap:12px;flex:none}
+.appbar .iconbtn{margin-left:auto;width:36px;height:36px;border-radius:50%;
+  border:1px solid var(--line);background:var(--surface);color:var(--text-2);
+  display:grid;place-items:center;cursor:pointer;font-size:15px}
+
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 20px 24px}
+.scroll::-webkit-scrollbar{width:5px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px}
+
+/* ---------------- segmented nav (FIX #1) ---------------- */
+.seg{display:flex;gap:0;padding:4px;background:var(--surface-2);
+  border-radius:var(--r-pill);margin:12px 0 20px}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;color:var(--text-2);
+  font-size:13px;font-weight:600;border-radius:var(--r-pill);cursor:pointer;
+  transition:background .2s,color .2s;font-family:inherit}
+.seg button.on{background:var(--brand-soft);color:var(--brand);
+  box-shadow:inset 0 0 0 1px rgba(59,84,196,.14)}
+.seg button:not(.on):hover{background:var(--surface-3)}
+
+/* ---------------- cards / rows ---------------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);
+  padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card.flat{box-shadow:none;background:var(--surface-2);border-color:transparent}
+.group-title{font-size:12px;font-weight:700;color:var(--text-3);letter-spacing:.06em;
+  margin:20px 4px 10px;display:flex;align-items:center;gap:8px}
+.group-title::after{content:"";height:1px;background:var(--line);flex:1}
+.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row .ricon{width:34px;height:34px;border-radius:11px;background:var(--surface-2);
+  display:grid;place-items:center;flex:none;font-size:15px;color:var(--brand)}
+.row .body{flex:1;min-width:0}
+.row .t{font-size:14px;font-weight:600;line-height:1.35}
+.row .d{font-size:12px;color:var(--text-3);margin-top:2px;line-height:1.4}
+.row .val{font-size:13px;color:var(--text-2);flex:none;max-width:130px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chev{color:var(--text-3);font-size:14px;flex:none}
+
+/* switch */
+.sw{width:46px;height:28px;border-radius:var(--r-pill);background:var(--surface-3);
+  position:relative;flex:none;cursor:pointer;transition:background .2s;border:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
+.sw.on{background:var(--brand)}
+.sw.on::after{transform:translateX(18px)}
+html[data-theme="dark"] .sw::after{background:#EDF0FA}
+
+/* status / model strip */
+.status{display:flex;align-items:center;gap:12px;background:var(--surface-2);
+  border-radius:var(--r-card);padding:14px 16px;margin-bottom:14px}
+.dot{width:9px;height:9px;border-radius:50%;background:#2E9E77;flex:none;
+  box-shadow:0 0 0 4px rgba(46,158,119,.14)}
+.dot.off{background:var(--err);box-shadow:0 0 0 4px rgba(180,47,59,.12)}
+.status .body{flex:1;min-width:0}
+.status .t{font-size:13px;font-weight:700}
+.status .d{font-size:12px;color:var(--text-3);margin-top:2px}
+.pill{font-size:11px;font-weight:700;padding:4px 9px;border-radius:var(--r-pill);
+  background:var(--ok-bg);color:var(--ok);flex:none}
+.pill.warn{background:var(--err-bg);color:var(--err)}
+
+/* buttons */
+.btn{min-height:48px;border-radius:var(--r-pill);border:0;padding:0 20px;
+  font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.btn.primary{background:var(--brand);color:#fff}
+html[data-theme="dark"] .btn.primary{color:#12162a}
+.btn.secondary{background:var(--surface-2);color:var(--brand)}
+.btn.text{background:transparent;color:var(--text-2);padding:0 10px}
+.btn.full{width:100%}
+.btn:active{transform:scale(.985)}
+.btnrow{display:flex;gap:8px;margin:14px 0}
+.btnrow .btn{flex:1}
+
+/* form */
+.field{margin:14px 0}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px}
+.field .input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:14px;
+  background:var(--surface);color:var(--text);padding:11px 14px;font-size:14px;font-family:inherit;outline:none}
+.field .input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(59,84,196,.10)}
+.field .input::placeholder{color:var(--text-3)}
+.field .hintline{font-size:11px;color:var(--text-3);margin-top:5px}
+/* unified select row — replaces every system Spinner */
+.select{min-height:50px;border:1px solid var(--line);border-radius:14px;background:var(--surface);
+  display:flex;align-items:center;gap:10px;padding:0 14px;cursor:pointer;width:100%;text-align:left;
+  color:var(--text);font-family:inherit;font-size:14px}
+.select:hover{border-color:var(--brand)}
+.select .lab{font-size:12px;color:var(--text-3);flex:none}
+.select .cur{flex:1;text-align:right;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.select .chev{font-size:12px}
+
+/* radio chips (<=5 options: no dropdown) */
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:40px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--line);
+  background:var(--surface);color:var(--text-2);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.chip.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
+
+/* overlay preview */
+.stage{height:172px;border-radius:16px;background:linear-gradient(160deg,#EEF1FA,#E3E8F6);
+  position:relative;overflow:hidden;margin:4px 0 12px;border:1px solid var(--line)}
+html[data-theme="dark"] .stage{background:linear-gradient(160deg,#252C40,#1E2434)}
+.stage .skeleton{position:absolute;left:16px;right:16px;height:9px;border-radius:6px;background:rgba(120,132,166,.20)}
+.answer{position:absolute;left:14px;right:14px;bottom:14px;background:#fff;color:#161B2E;
+  border-radius:16px;padding:12px 14px;box-shadow:0 6px 20px rgba(22,27,46,.16);font-size:12px}
+.answer b{display:block;font-size:13px;margin-bottom:4px;color:var(--brand)}
+.trigger{position:absolute;right:14px;bottom:100px;width:48px;height:48px;border-radius:50%;
+  background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;
+  box-shadow:0 4px 12px rgba(59,84,196,.35)}
+
+/* source strip */
+.sources{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.src{font-size:11px;background:var(--surface-2);color:var(--text-2);
+  border-radius:var(--r-pill);padding:5px 10px}
+
+/* fixed bottom save bar (only in editor) */
+.savebar{position:absolute;left:0;right:0;bottom:0;padding:12px 20px 22px;
+  background:var(--surface);border-top:1px solid var(--line);display:none;gap:8px;
+  box-shadow:0 -6px 22px rgba(22,27,46,.06)}
+.savebar.show{display:flex}
+.savebar .btn{flex:1}
+
+/* back bar in detail view */
+.backbar{display:none;align-items:center;gap:10px;padding:6px 20px 8px;flex:none}
+.backbar.show{display:flex}
+.backbar button{border:0;background:transparent;color:var(--brand);font-size:14px;
+  font-weight:600;cursor:pointer;font-family:inherit;padding:8px 0;min-height:44px}
+.backbar .title{font-size:16px;font-weight:700}
+
+/* ---------------- sheet + dialog (FIX #3) ---------------- */
+.scrim{position:absolute;inset:0;background:rgba(12,16,32,.45);display:none;z-index:20}
+.scrim.show{display:block}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:21;background:var(--surface);
+  border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding:12px 24px 26px;
+  transform:translateY(105%);transition:transform .24s cubic-bezier(.2,.8,.2,1);max-height:72%;overflow:auto}
+.sheet.show{transform:translateY(0)}
+.handle{width:36px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 16px}
+.sheet h3{margin:0 0 4px;font-size:17px}
+.sheet .cap{font-size:12px;color:var(--text-3);margin:0 0 12px}
+.opt{display:flex;align-items:center;gap:12px;min-height:52px;border-radius:14px;
+  padding:6px 10px;cursor:pointer}
+.opt:hover{background:var(--surface-2)}
+.opt .body{flex:1}
+.opt .t{font-size:14px;font-weight:600}
+.opt .d{font-size:12px;color:var(--text-3)}
+.opt .check{color:var(--brand);font-size:17px;font-weight:700}
+.dialog{position:absolute;left:24px;right:24px;top:50%;transform:translate(-0%,-46%) scale(.96);
+  z-index:22;background:var(--surface);border-radius:var(--r-sheet);padding:24px;
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.dialog.show{opacity:1;pointer-events:auto;transform:translate(-0%,-50%) scale(1)}
+.dialog h3{margin:0 0 16px;font-size:18px}
+.dialog p{margin:0 0 24px;color:var(--text-2);font-size:14px}
+.dialog .actions{display:flex;justify-content:flex-end;gap:8px}
+.dialog .btn{min-height:42px;font-size:13px;padding:0 18px}
+
+/* ---------------- right column: rationale ---------------- */
+.notes{background:var(--surface);border-radius:24px;padding:28px 30px;box-shadow:var(--shadow)}
+html[data-theme="dark"] .notes{background:#1A1E2B}
+.notes h2{margin:0 0 4px;font-size:19px}
+.notes .lead{color:var(--text-2);font-size:13px;margin:0 0 24px}
+.note-block{border-top:1px solid var(--line);padding:20px 0}
+.note-block:first-of-type{border-top:0}
+.nb-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.nb-num{width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand);
+  display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
+.nb-head h3{margin:0;font-size:15px}
+.tag{font-size:11px;padding:3px 9px;border-radius:var(--r-pill);
+  background:var(--surface-2);color:var(--text-3);font-weight:600}
+.note-block p{margin:8px 0;color:var(--text-2);font-size:13px}
+.note-block ul{margin:8px 0 0;padding-left:18px;color:var(--text-2);font-size:13px}
+.note-block li{margin:5px 0}
+.fix{background:var(--ok-bg);color:var(--ok);border-radius:12px;padding:10px 13px;
+  font-size:12.5px;margin:10px 0;font-weight:600}
+.bad{background:var(--err-bg);color:var(--err)}
+.beforeafter{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.ba{border:1px solid var(--line);border-radius:14px;padding:12px;font-size:12px}
+.ba b{display:block;font-size:11px;color:var(--text-3);margin-bottom:8px;letter-spacing:.04em}
+.ba .old{font-size:12px;color:var(--err);text-decoration:line-through}
+.ba .new{font-size:12px;color:var(--ok);font-weight:600}
+/* corner bug demo */
+.demo-seg{display:flex;background:var(--surface-2);padding:0;border-radius:12px 12px 0 0;overflow:hidden;margin-top:8px}
+.demo-seg span{flex:1;text-align:center;padding:9px 2px;font-size:10px;color:var(--text-3)}
+.demo-seg span.on{background:var(--brand-soft);color:var(--brand);border-radius:12px 12px 0 0}
+.demo-pill{display:flex;background:var(--surface-2);padding:4px;border-radius:999px;margin-top:8px}
+.demo-pill span{flex:1;text-align:center;padding:7px 2px;font-size:10px;color:var(--text-3);border-radius:999px}
+.demo-pill span.on{background:var(--brand-soft);color:var(--brand);font-weight:700}
+.copy{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+.copy th,.copy td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.copy th{color:var(--text-3);font-size:11px;font-weight:700}
+.copy td:first-child{color:var(--err);width:50%}
+.copy td:last-child{color:var(--ok);font-weight:600;width:50%}
+.srcs{margin-top:26px;padding-top:18px;border-top:1px solid var(--line);
+  font-size:11.5px;color:var(--text-3);line-height:1.8}
+.srcs b{color:var(--text-2)}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}
+.legend span{font-size:11px;background:var(--surface-2);color:var(--text-2);
+  border-radius:var(--r-pill);padding:5px 10px}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);
+  background:#232A3C;color:#fff;font-size:12.5px;padding:11px 18px;border-radius:14px;
+  opacity:0;transition:.2s;z-index:30;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------------- v2: permission status ---------------- */
+.perm-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.perm-head .body{flex:1}
+.perm-head .t{font-size:14px;font-weight:700}
+.perm-head .d{font-size:12px;color:var(--text-3);margin-top:2px}
+.permbar{height:6px;border-radius:6px;background:var(--surface-3);overflow:hidden;margin:0 0 8px}
+.permbar i{display:block;height:100%;background:#2E9E77;border-radius:6px;transition:width .25s}
+.permbar.miss i{background:var(--err)}
+.linkbtn{border:0;background:transparent;color:var(--text-3);font-size:11.5px;
+  padding:8px 4px 0;cursor:pointer;font-family:inherit;text-decoration:underline;min-height:36px}
+.linkbtn:hover{color:var(--brand)}
+.row[data-perm]{cursor:pointer}
+.row[data-perm] .pill.warn{background:var(--err-bg);color:var(--err)}
+
+/* ---------------- v3: sub pages ---------------- */
+.badge{font-size:10.5px;font-weight:700;border-radius:8px;padding:4px 8px;flex:none;
+  background:var(--surface-2);color:var(--text-2)}
+.badge.brand{background:var(--brand-soft);color:var(--brand)}
+.mini{min-height:36px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line);
+  background:transparent;color:var(--text-2);font-size:11.5px;font-weight:600;cursor:pointer;
+  font-family:inherit;flex:none}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mini[disabled]{opacity:.5;cursor:default}
+.hist{border-bottom:1px solid var(--line)}
+.hist:last-child{border-bottom:0}
+.histdetail{background:var(--surface-2);border-radius:14px;padding:12px 14px;margin:0 0 12px}
+.histdetail .btnrow{margin:10px 0 0}
+.histdetail .btn{min-height:40px;font-size:12.5px}
+.empty{text-align:center;color:var(--text-3);font-size:13px;padding:36px 0}
+.perm-note{font-size:11.5px;color:var(--text-3);padding:0 4px;margin:6px 0 0}
+.plugin-line{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:12.5px;color:var(--text-2);padding:8px 0}
+.kb-fab{position:absolute;right:20px;bottom:24px;width:52px;height:52px;border-radius:50%;
+  background:var(--brand);color:#fff;border:0;font-size:22px;cursor:pointer;display:none;
+  box-shadow:0 6px 18px rgba(59,84,196,.32);z-index:5}
+.kb-fab.show{display:block}
+
+/* ---------------- v4: merged card + radio + rule groups ---------------- */
+.inner-sep{height:1px;background:var(--line);margin:18px 0 14px}
+.inner-title{font-size:11px;font-weight:700;color:var(--text-3);
+  letter-spacing:.06em;margin:0 0 10px}
+.radio{width:40px;height:40px;border:0;background:transparent;flex:none;cursor:pointer;
+  display:grid;place-items:center;padding:0;font-family:inherit}
+.radio i{display:block;width:20px;height:20px;border-radius:50%;
+  border:2px solid var(--line);box-sizing:border-box}
+.radio.on i{border-color:var(--brand);
+  background:radial-gradient(circle,var(--brand) 0 5px,transparent 6px)}
+.radio:hover i{border-color:var(--brand)}
+.rule-scope{font-size:10.5px;font-weight:700;border-radius:8px;padding:4px 8px;flex:none;
+  background:var(--surface-2);color:var(--text-2);max-width:132px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-scope.app{background:var(--brand-soft);color:var(--brand)}
+.kb-iconbtn{border:0;background:transparent;color:var(--brand);font-size:12px;
+  font-weight:600;cursor:pointer;font-family:inherit;padding:8px 0;min-height:40px}
+
+/* ---------------- v5: compact plugin row ---------------- */
+.plugin-row{flex-wrap:nowrap}
+.plugin-row .body{min-width:0}
+.plugin-row .body .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.mini.primary:hover{color:#fff;border-color:var(--brand)}
+.mini.primary[disabled]{opacity:.45;color:var(--text-3);
+  background:var(--surface-2);border-color:var(--line)}
+
+/* ---------------- v0.11.3 baseline alignment ----------------
+   The implementation already fixed three dark-mode defects. Write them BACK
+   into the prototype so design/ui-v5.html stops contradicting the APK. */
+html[data-theme="dark"] .answer { background:var(--surface);color:var(--text);border:1px solid var(--line) }
+html[data-theme="dark"] .answer b { color:var(--brand) }
+html[data-theme="dark"] .toast { background:#232A3C;color:#fff }
+/* The implementation uses on_brand #12162A on the light dark-mode brand
+   #A8B4FF (9:1); white text there is only 1.9:1. Keep the prototype in sync
+   for BOTH primary button variants so nobody "fixes" the APK back to white. */
+html[data-theme="dark"] .btn.primary,
+html[data-theme="dark"] .mini.primary { color:#12162a }
+html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background:var(--surface-2);border-color:var(--line) }
+/* One disabled rule for both mini variants (was .5 / .45). */
+.mini[disabled], .mini.primary[disabled] { opacity:.5 }
+/* Dense secondary controls keep a compact VISUAL height in the 390px phone
+   frame, but every one of them exposes a >=48px touch target in the APK. */
+.mini, .linkbtn, .ghost, .chip, .seg button { touch-action:manipulation }
+</style>
+<link rel="stylesheet" href="host.css">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="pagehead">
+    <div>
+      <h1>轻答 QuizLite · UI/UX 重设计预览</h1>
+      <p>可交互原型：点击顶部 3 个分段、选择行、开关与按钮都能操作。右侧是逐条设计决策与规范依据。这一版只出设计，未改 App 代码。</p>
+    </div>
+    <div class="head-actions">
+      <button class="ghost" id="themeBtn">切换深色</button>
+      <button class="ghost" id="specBtn">组件规范</button>
+    </div>
+  </div>
+
+  <!-- ==================== PHONE ==================== -->
+  <div class="phone" id="phone">
+    <div class="statusbar"><span>9:41</span><span>▮▮▮ &nbsp;WiFi &nbsp;▰</span></div>
+
+    <div class="backbar" id="backbar">
+      <button id="backBtn">‹ 返回</button><div class="title" id="detailTitle">连接设置</div>
+    </div>
+
+    <div class="scroll" id="scroll">
+
+      <!-- ---------- HOME VIEWS ---------- -->
+      <div id="homeViews">
+        <div class="seg" id="seg">
+          <button class="on" data-view="answer">服务</button>
+          <button data-view="data">资料</button>
+          <button data-view="appearance">外观</button>
+        </div>
+
+        <!-- SERVICE (was "答题") -->
+        <section class="view" id="view-answer">
+          <div class="group-title" style="margin-top:0">开始之前 · 必需权限</div>
+          <div class="card">
+            <div class="perm-head">
+              <div class="body"><div class="t" id="permTitle">2 项已就绪</div>
+                <div class="d">全部开启后才能正常答题</div></div>
+              <span class="pill" id="permPill">2 / 2</span>
+            </div>
+            <div class="permbar" id="permBar"><i id="permFill" style="width:100%"></i></div>
+            <div class="row" data-perm="a11y"><span class="ricon">◉</span>
+              <div class="body"><div class="t">无障碍读取</div>
+                <div class="d">读取当前界面文字</div></div>
+              <span class="pill" data-permstate>已开启</span><span class="chev">›</span></div>
+            <div class="row" data-perm="overlay"><span class="ricon">▢</span>
+              <div class="body"><div class="t">悬浮窗权限</div>
+                <div class="d">显示在其他应用上层</div></div>
+              <span class="pill" data-permstate>已授权</span><span class="chev">›</span></div>
+            <button class="linkbtn" id="permDemo">演示：切换成「未授权」状态</button>
+          </div>
+
+          <div class="group-title">当前模型</div>
+          <div class="status" id="modelStrip" style="margin-bottom:10px">
+            <span class="dot" id="modelDot"></span>
+            <div class="body"><div class="t" id="modelName">工作配置 · DeepSeek V3</div>
+              <div class="d" id="modelMeta">api.deepseek.com · 已连接</div></div>
+            <span class="pill" id="modelPill">生效中</span>
+          </div>
+          <button class="btn secondary full" id="openConn">管理模型配置</button>
+
+          <div class="group-title">答题方式</div>
+          <div class="card">
+            <div class="row"><span class="ricon">◉</span><div class="body">
+              <div class="t">悬浮「答」按钮</div><div class="d">点一下读取界面并作答</div></div>
+              <button class="sw on" data-sw aria-label="悬浮按钮"></button></div>
+            <div class="row"><span class="ricon">▤</span><div class="body">
+              <div class="t">资料参与检索</div><div class="d">从知识库挑相关片段</div></div>
+              <button class="sw on" data-sw aria-label="资料检索"></button></div>
+            <div class="row"><span class="ricon">⌫</span><div class="body">
+              <div class="t">读屏过滤</div><div class="d">跳过重复的界面文字</div></div>
+              <button class="sw on" data-sw aria-label="读屏过滤"></button></div>
+          </div>
+
+        </section>
+
+        <!-- APPEARANCE -->
+        <section class="view" id="view-appearance" hidden>
+          <div class="group-title">预览</div>
+          <div class="card" style="padding:12px">
+            <div class="stage">
+              <div class="skeleton" style="top:22px;width:62%"></div>
+              <div class="skeleton" style="top:42px;width:88%"></div>
+              <div class="skeleton" style="top:62px;width:74%"></div>
+              <div class="trigger">答</div>
+              <div class="answer"><b>B · 42</b>依据《员工手册》第三章，单笔上限为 42 元。
+                <div class="sources"><span class="src">通用组 · 员工手册</span><span class="src">微信 · 报销细则</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="group-title">卡片</div>
+          <div class="card">
+            <div class="field"><label>不透明度</label>
+              <input class="input" id="alphaInput" type="range" min="40" max="100" value="78" style="padding:0;border:0;background:transparent;accent-color:var(--brand)">
+              <div class="hintline" id="alphaLabel">78%</div></div>
+            <div class="field"><label>自动收起</label>
+              <button class="select" data-sheet="dismiss"><span class="lab">时间</span>
+                <span class="cur" id="dismissCur">10 秒</span><span class="chev">⌄</span></button></div>
+          </div>
+
+          <div class="group-title">触发按钮</div>
+          <div class="card">
+            <div class="field"><label>尺寸</label>
+              <button class="select" data-sheet="size"><span class="lab">直径</span>
+                <span class="cur" id="sizeCur">48 dp</span><span class="chev">⌄</span></button></div>
+            <div class="field"><label>形状</label>
+              <div class="chips"><button class="chip on" data-chip="shape">圆形</button>
+                <button class="chip" data-chip="shape">圆角方形</button></div></div>
+            <div class="field"><label>配色</label>
+              <div class="chips"><button class="chip on" data-chip="color">靛蓝</button>
+                <button class="chip" data-chip="color">石墨</button>
+                <button class="chip" data-chip="color">青绿</button>
+                <button class="chip" data-chip="color">琥珀</button></div></div>
+          </div>
+
+          <div class="group-title">主题</div>
+          <div class="card">
+            <div class="chips"><button class="chip on" data-chip="theme">跟随系统</button>
+              <button class="chip" data-chip="theme">浅色</button>
+              <button class="chip" data-chip="theme">深色</button></div>
+          </div>
+        </section>
+
+        <!-- DATA -->
+        <section class="view" id="view-data" hidden>
+          <div class="group-title">资料</div>
+          <div class="card">
+            <div class="row" id="goKnowledge" data-sub="knowledge" style="cursor:pointer"><span class="ricon">▣</span>
+              <div class="body"><div class="t">知识库</div><div class="d">通用组 + 按 App · 4 个库 · 23 片段</div></div>
+              <span class="chev">›</span></div>
+            <div class="row" id="goFilter" data-sub="filter" style="cursor:pointer"><span class="ricon">⌫</span>
+              <div class="body"><div class="t">读屏过滤规则</div><div class="d">6 条启用</div></div>
+              <span class="chev">›</span></div>
+            <div class="row" id="goHistory" data-sub="history" style="cursor:pointer"><span class="ricon">◷</span>
+              <div class="body"><div class="t">历史问答</div><div class="d">最近 30 天 128 条</div></div>
+              <span class="chev">›</span></div>
+          </div>
+
+          <p class="perm-note">资料入口只在这里出现一次；插件设置见「知识库 → 解析与索引」。</p>
+        </section>
+      </div>
+
+      <!-- ---------- DETAIL: connection / model config ---------- -->
+      <div id="detailView" hidden>
+        <div class="status"><span class="dot"></span>
+          <div class="body"><div class="t">当前生效</div>
+            <div class="d" id="activeLabel">工作配置 · DeepSeek V3</div></div>
+          <span class="pill">使用中</span></div>
+
+        <div class="group-title">配置列表</div>
+        <div class="card" id="profileList">
+          <div class="row" data-profile="工作配置"><span class="ricon">✓</span>
+            <div class="body"><div class="t">工作配置</div>
+              <div class="d">api.deepseek.com · deepseek-chat</div></div>
+            <span class="pill">使用中</span><span class="chev">›</span></div>
+          <div class="row" data-profile="本地 Ollama"><span class="ricon">○</span>
+            <div class="body"><div class="t">本地 Ollama</div>
+              <div class="d">192.168.1.8:11434 · qwen2.5</div></div>
+            <span class="chev">›</span></div>
+          <div class="row" data-profile="备用网关"><span class="ricon">○</span>
+            <div class="body"><div class="t">备用网关</div>
+              <div class="d">openrouter.ai · gpt-4o-mini</div></div>
+            <span class="chev">›</span></div>
+        </div>
+        <button class="btn secondary full" id="newProfile" style="margin-top:8px">＋ 新建配置</button>
+        <p class="perm-note">点配置前面的圆圈即可切换生效；点配置名称进入编辑。</p>
+
+        <div class="group-title" id="editTitle">编辑 · 工作配置</div>
+        <div class="card" id="editCard">
+          <div class="field" style="margin-top:0"><label for="fName">配置名称</label>
+            <input class="input" id="fName" value="工作配置"></div>
+          <div class="field"><label for="fUrl">接口地址</label>
+            <input class="input" id="fUrl" value="https://api.deepseek.com/v1" placeholder="https://api.example.com/v1"></div>
+          <div class="field"><label for="fKey">API Key</label>
+            <input class="input" id="fKey" type="password" value="sk-••••••••••••"></div>
+          <div class="field"><label for="fModel">模型</label>
+            <div style="display:flex;gap:8px"><input class="input" id="fModel" value="deepseek-chat" style="flex:1">
+              <button class="btn secondary" id="fetchModels" style="padding:0 14px;flex:none">获取列表</button></div>
+            <div class="hintline" id="fetchHint">从当前填写的地址读取，不保存也能拉取</div></div>
+
+          <div class="inner-sep"></div>
+          <div class="inner-title">高级</div>
+          <div class="field" style="margin-top:0"><label>超时</label>
+            <button class="select" data-sheet="timeout"><span class="lab">秒</span>
+              <span class="cur" id="timeoutCur">30 秒</span><span class="chev">⌄</span></button></div>
+          <div class="field"><label for="fPrompt">系统提示词</label>
+            <input class="input" id="fPrompt" value="仅根据资料和界面文字作答"></div>
+
+          <div class="inner-sep"></div>
+          <div class="inner-title">连通性</div>
+          <div class="row" style="border:0;padding:0 0 8px"><div class="body">
+            <div class="t">测试连接</div>
+            <div class="d">用当前填写的地址与 Key 发一条最小请求</div></div></div>
+          <div class="btnrow" style="margin:0">
+            <button class="btn primary" id="testConn">测试连接</button>
+            <button class="btn text" id="testFail">演示失败</button></div>
+          <div class="card flat" id="connResult" hidden style="margin:12px 0 0">
+            <div class="t" id="connResultT" style="font-size:13px;font-weight:700"></div>
+            <div class="d" id="connResultD" style="font-size:12px;color:var(--text-2);margin-top:4px"></div>
+          </div>
+        </div>
+        <div class="btnrow"><button class="btn text" id="delProfile">删除配置</button></div>
+        <div style="height:80px"></div>
+      </div>
+
+      <!-- ---------- SPEC VIEW ---------- -->
+      <div id="specView" hidden>
+        <div class="group-title">统一组件（全部复用同一份样式）</div>
+        <div class="card">
+          <div class="field"><label>选择行 SelectRow</label>
+            <button class="select" data-sheet="size"><span class="lab">直径</span>
+              <span class="cur">48 dp</span><span class="chev">⌄</span></button></div>
+          <div class="field"><label>单选组 ChipGroup（≤5 项不用下拉）</label>
+            <div class="chips"><button class="chip on">圆形</button><button class="chip">圆角方形</button></div></div>
+          <div class="btnrow"><button class="btn secondary" id="openSheetDemo">打开底部弹层</button>
+            <button class="btn secondary" id="openDialogDemo">打开确认框</button></div>
+        </div>
+        <div class="group-title">规范</div>
+        <div class="card flat" style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+          弹层 / 对话框：28dp 圆角、24dp 内边距、标题与正文间距 16dp、按钮间距 8dp、主操作 filled、次操作 text。<br>
+          选择行：标签 + 当前值 + chevron，点按后弹出同一个 BottomSheet，不再使用系统 Spinner 与默认 AlertDialog。<br>
+          触控目标 ≥48dp；间距 8 / 16 / 24 / 32dp；字号最多 3 级。
+        </div>
+        <div class="group-title">改动前后 · 文案</div>
+        <div class="card" style="padding:8px 12px">
+          <table class="copy"><tr><th>改前（废话）</th><th>改后</th></tr>
+            <tr><td>每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。</td><td>结构表达：配置卡直接显示端点与模型，无解释段</td></tr>
+            <tr><td>记得点「保存设置」才会对答题生效。</td><td>按钮改名「保存并启用」</td></tr>
+            <tr><td>该网关可能不提供 GET /models。模型名称仍可手动填写，填完点「保存设置」即可。</td><td>获取失败，可手动填写</td></tr>
+            <tr><td>正式答题时右下角「答」按钮会自动上移到卡片上方。</td><td>删掉，预览本身就是答案</td></tr>
+            <tr><td>当前不透明度 78%（199/255）</td><td>78%</td></tr>
+          </table>
+        </div>
+        <div style="height:40px"></div>
+      </div>
+
+      <!-- ---------- SUB PAGES (v3) ---------- -->
+      <div id="subView" hidden>
+
+        <!-- KNOWLEDGE -->
+        <section class="subpage" id="sub-knowledge" hidden>
+          <div class="group-title" style="margin-top:0">概览</div>
+          <div class="card flat">
+            <div class="row"><div class="body"><div class="t">4 个库 · 23 片段</div>
+              <div class="d">索引已就绪 · 2 分钟前增量重建</div></div>
+              <span class="pill">就绪</span></div>
+          </div>
+
+          <div class="group-title">分组</div>
+          <div class="chips" style="margin-bottom:12px">
+            <button class="chip on" data-chip="kb" data-kbfilter="all">全部</button>
+            <button class="chip" data-chip="kb" data-kbfilter="general">通用组</button>
+            <button class="chip" data-chip="kb" data-kbfilter="app">按 App</button></div>
+          <div class="card" id="kbList">
+            <div class="row" data-kbgroup="general"><span class="ricon">▣</span>
+              <div class="body"><div class="t">员工手册.docx</div>
+                <div class="d">通用组 · 12 片段 · 24 KB</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><span class="chev">›</span></div>
+            <div class="row" data-kbgroup="general"><span class="ricon">▣</span>
+              <div class="body"><div class="t">产品术语表.md</div>
+                <div class="d">通用组 · 4 片段 · 6 KB</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><span class="chev">›</span></div>
+            <div class="row" data-kbgroup="app"><span class="ricon">▣</span>
+              <div class="body"><div class="t">微信 · 报销细则.xlsx</div>
+                <div class="d">com.tencent.mm · 7 片段 · 含 2 张表</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><span class="chev">›</span></div>
+            <div class="row" data-kbgroup="app"><span class="ricon">▣</span>
+              <div class="body"><div class="t">其他 · 设备速查.pdf</div>
+                <div class="d">com.other.app · 停用</div></div>
+              <button class="sw" data-sw aria-label="启用"></button><span class="chev">›</span></div>
+          </div>
+          <div class="btnrow"><button class="btn primary" id="kbImport">导入资料</button>
+            <button class="btn secondary" id="kbNewGroup">新建分组</button></div>
+
+          <div class="group-title">解析与索引</div>
+          <div class="card">
+            <div class="row plugin-row"><div class="body" data-plugin style="cursor:pointer">
+                <div class="t">增强解析插件</div>
+                <div class="d" id="kbPluginLine">已安装 v1.5.5 · 9.0 MB</div></div>
+              <button class="mini" id="kbPluginEnable">停用</button>
+              <button class="mini primary" id="kbPluginMain">更新</button></div>
+            <div class="row" id="kbRebuild" style="cursor:pointer">
+              <div class="body"><div class="t">重建索引</div>
+                <div class="d">仅重建有变化的文档</div></div><span class="chev">›</span></div>
+          </div>
+
+          <div class="group-title">快照</div>
+          <div class="card">
+            <div class="row" id="kbExport" style="cursor:pointer"><div class="body">
+              <div class="t">导出快照</div><div class="d">MSK3 · 含资料与索引</div></div>
+              <span class="chev">›</span></div>
+            <div class="row" id="kbImportSnap" style="cursor:pointer"><div class="body">
+              <div class="t">导入快照</div><div class="d">会替换当前本地库</div></div>
+              <span class="chev">›</span></div>
+          </div>
+          <div style="height:30px"></div>
+        </section>
+
+        <!-- FILTER RULES -->
+        <section class="subpage" id="sub-filter" hidden>
+          <div class="card" id="suggestCard" style="background:var(--brand-soft);border-color:transparent">
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span class="ricon">✦</span>
+              <div style="flex:1"><div style="font-size:14px;font-weight:700">建议过滤「底部广告条」</div>
+                <div style="font-size:12px;color:var(--text-2);margin-top:2px">连续 3 次读屏内容相同 · 文字 6 字</div></div>
+            </div>
+            <div class="btnrow" style="margin-bottom:0">
+              <button class="btn primary" id="acceptSuggest">添加规则</button>
+              <button class="btn text" id="ignoreSuggest">忽略</button></div>
+          </div>
+
+          <div class="group-title">规则 · <span id="ruleCount">4 条</span></div>
+          <div class="chips" style="margin-bottom:12px">
+            <button class="chip on" data-chip="rule" data-rulefilter="all">全部</button>
+            <button class="chip" data-chip="rule" data-rulefilter="app">按 App</button></div>
+          <div class="card" id="ruleList">
+            <div class="row" data-ruleon="1" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge brand">正则</span>
+              <div class="body"><div class="t">^广告.*$</div><div class="d">文本 · 内容匹配时跳过</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
+            <div class="row" data-ruleon="1" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge">文本</span>
+              <div class="body"><div class="t">点击领取红包</div><div class="d">精确匹配</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
+            <div class="row" data-ruleon="1" data-rulegroup="app" data-pkg="com.tencent.mm"><span class="rule-scope app" title="com.tencent.mm">com.tencent.mm</span><span class="badge">控件 ID</span>
+              <div class="body"><div class="t">com.tencent.mm:id/banner</div><div class="d">控件 ID · 命中时跳过</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
+            <div class="row" data-ruleon="0" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge">类名</span>
+              <div class="body"><div class="t">android.widget.AdView</div><div class="d">已停用</div></div>
+              <button class="sw" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
+            <div class="row" data-ruleon="1" data-rulegroup="app" data-pkg="com.other.app"><span class="rule-scope app" title="com.other.app">com.other.app</span><span class="badge">文本</span>
+              <div class="body"><div class="t">升级到专业版</div><div class="d">精确匹配</div></div>
+              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
+          </div>
+          <button class="btn primary full" id="newRule">＋ 新建规则</button>
+          <p class="perm-note">通用规则作用于所有界面，按 App 的规则第一列直接显示包名。顶部「按 App」只筛选后者。写错的正则会保留原文，不会误删。</p>
+          <div style="height:30px"></div>
+        </section>
+
+        <!-- HISTORY -->
+        <section class="subpage" id="sub-history" hidden>
+          <div class="field" style="margin-top:2px">
+            <input class="input" id="histSearch" placeholder="搜索题目或来源"></div>
+          <div class="chips" style="margin-bottom:12px">
+            <button class="chip on" data-chip="hist" data-hfilter="all">全部</button>
+            <button class="chip" data-chip="hist" data-hfilter="hit">有资料命中</button>
+            <button class="chip" data-chip="hist" data-hfilter="miss">未命中</button></div>
+          <div class="card" id="histList">
+            <div class="hist" data-hit="1">
+              <div class="row" style="border:0;cursor:pointer"><div class="body">
+                <div class="t">单笔交通费报销上限是多少？</div>
+                <div class="d">今天 09:12 · 2 条资料 · 微信</div></div><span class="chev">⌄</span></div>
+              <div class="histdetail" hidden><div style="font-size:13px">答案：B · 42 元</div>
+                <div class="sources"><span class="src">通用组 · 员工手册</span><span class="src">微信 · 报销细则</span></div>
+                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
+            <div class="hist" data-hit="1">
+              <div class="row" style="border:0;cursor:pointer"><div class="body">
+                <div class="t">试用期是否享有年假？</div>
+                <div class="d">今天 08:47 · 1 条资料 · 全部 App</div></div><span class="chev">⌄</span></div>
+              <div class="histdetail" hidden><div style="font-size:13px">答案：试用期内不享受</div>
+                <div class="sources"><span class="src">通用组 · 员工手册</span></div>
+                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
+            <div class="hist" data-hit="0">
+              <div class="row" style="border:0;cursor:pointer"><div class="body">
+                <div class="t">下面哪个不是 TCP 的特性？</div>
+                <div class="d">昨天 21:03 · 未命中资料</div></div><span class="chev">⌄</span></div>
+              <div class="histdetail" hidden><div style="font-size:13px">答案：C · 广播</div>
+                <div class="perm-note">本地资料未命中，仅依据界面文字作答。</div>
+                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
+            <div class="hist" data-hit="1">
+              <div class="row" style="border:0;cursor:pointer"><div class="body">
+                <div class="t">设备 E-204 的复位组合键</div>
+                <div class="d">昨天 19:20 · 1 条资料 · 设备速查</div></div><span class="chev">⌄</span></div>
+              <div class="histdetail" hidden><div style="font-size:13px">答案：电源 + 音量下，长按 10 秒</div>
+                <div class="sources"><span class="src">其他 · 设备速查.pdf</span></div>
+                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
+          </div>
+          <div class="empty" id="histEmpty" hidden>没有匹配的记录</div>
+          <div class="btnrow"><button class="btn text" id="clearHist">清空历史</button></div>
+          <div style="height:30px"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- fixed bottom bar: only in editor -->
+    <div class="savebar" id="savebar">
+      <button class="btn secondary" id="cancelEdit">取消</button>
+      <button class="btn primary" id="saveEdit">保存并启用</button>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+    <div class="sheet" id="sheet">
+      <div class="handle"></div>
+      <h3 id="sheetTitle">选择</h3>
+      <p class="cap" id="sheetCap">单选，立即生效</p>
+      <div id="sheetOpts"></div>
+    </div>
+    <div class="dialog" id="dialog">
+      <h3 id="dlgTitle">删除配置？</h3>
+      <p id="dlgBody">「工作配置」将从本机移除，知识库与历史不受影响。</p>
+      <div class="actions"><button class="btn text" id="dlgCancel">取消</button>
+        <button class="btn primary" id="dlgOk">删除</button></div>
+    </div>
+    <div class="toast" id="toast">已保存</div>
+  </div>
+
+  <!-- ==================== RATIONALE ==================== -->
+  <div class="notes">
+    <h2>设计决策</h2>
+    <div class="note-block" style="background:var(--brand-soft);border-radius:16px;padding:16px 20px;border-top:0">
+      <div class="nb-head"><span class="nb-num">v5</span><h3>本轮收敛</h3></div>
+      <ul style="margin:0">
+        <li><strong>解析与索引压成 2 行</strong>：第 1 行「增强解析插件」右侧直接放「停用 / 启用」与「安装 / 更新」两个小按钮；第 2 行「重建索引」。删掉状态 tag、独立开关行和底部三个大按钮。状态由按钮文字表达，点标题行仍可打开自检 / 卸载面板。</li>
+        <li><strong>过滤规则分组收敛</strong>：chips 去掉与「全部」重复的「全部 App」，只留「全部 / 按 App」；按 App 的规则第一列<strong>直接显示包名</strong>（com.tencent.mm），不再写笼统的「按 App」。</li>
+        <li><strong>移除顶部 logo 与应用标题</strong>：状态栏下方直接是分段导航，少一层重复的 branding；子页返回栏仍保留页面名，属于导航而非品牌。</li>
+      </ul>
+    </div>
+    <div class="note-block" style="background:var(--brand-soft);border-radius:16px;padding:16px 20px;border-top:0">
+      <div class="nb-head"><span class="nb-num">v4</span><h3>定稿：只保留方案 B</h3></div>
+      <ul style="margin:0">
+        <li>「服务」页删掉「服务状态」——检索引擎与插件状态属于诊断信息，不该占首页版面。</li>
+        <li>连接配置去掉「切换生效配置」按钮，改为列表前的<strong>单选圆圈</strong>；编辑表单、高级项、连通性<strong>合并成一张卡片</strong>，用两条分隔线分段。</li>
+        <li>「资料」页删掉增强解析卡片，插件的安装 / 更新 / 启停 / 自检 / 卸载<strong>全部收进「知识库 → 解析与索引」</strong>，全 App 只此一处。</li>
+        <li>读屏过滤规则与知识库同构：规则按作用域分为<strong>通用 / 按 App</strong> 两类，每条带作用域标签，新建时可指定包名。</li>
+      </ul>
+    </div>
+    <div class="note-block" style="background:var(--surface-2);border-radius:16px;padding:16px 20px;border-top:0">
+      <div class="nb-head"><span class="nb-num">v3</span><h3>本轮变更</h3></div>
+      <ul style="margin:0">
+        <li>「测试连接」移入模型配置详情页，与它校验的那套地址 / Key 放在一起。</li>
+        <li>配置切换做成真交互：行内「启用」+「切换生效配置」弹层，选中即改变生效态与表单，不再只弹 toast。</li>
+        <li>增强解析改为状态机：安装 / 更新 / 启用 / 停用 / 自检 / 卸载，按钮随状态变化。</li>
+        <li>知识库、读屏过滤规则、历史问答补齐为完整子页，可筛选、新增、删除、展开、清空。</li>
+        <li>移除右上角设置按钮；外观改由「外观」tab 进入。</li>
+      </ul>
+    </div>
+    <p class="lead">依据 Material 3 Navigation bar / Dialogs、Android 设置设计指南与表单与微文案研究；同时沿用仓库现有 DesignTokens（8pt 网格、48dp 触控、3 级字号、WCAG 对比度）。</p>
+
+    <div class="note-block" style="background:var(--brand-soft);border-radius:16px;padding:18px 20px;border-top:0">
+      <div class="nb-head"><span class="nb-num" style="background:var(--brand);color:#fff">v2</span>
+        <h3>你「说不出来」的那点，其实是分类维度混了</h3></div>
+      <p>v1 的三个 tab 不是同一维度：<strong>「答题」是任务、「外观」是属性、「资料」是实体</strong>。更别扭的是——「答题」页里<strong>根本没有答题动作</strong>，它装的是模型状态、三个开关和系统状态，本质是一张<strong>被错命名的仪表盘</strong>；而真正要配置的模型又被压进状态卡的详情页，形成 3 层深度。名字承诺 A、内容给 B，这种错位通常就是「感觉怪但说不出来」的来源。</p>
+      <p>M3 要求顶级目的地<strong>同等重要、跨页面稳定</strong> [citation:9]；Android 设置指南更直接：<strong>设置通常不该是顶级导航目的地</strong>，常用情境偏好应放在受其影响的功能附近 [citation:4]。最终采用<strong>方案 B</strong>：</p>
+      <ul>
+        <li><strong>服务 / 资料 / 外观</strong>：三个都统一成「这个常驻服务的某个方面」——<em>让它跑起来 / 它读什么 / 它长什么样</em>。「答题」改名「服务」，模型配置收进状态卡详情页，必需权限显式进首页。</li>
+        <li>分组用组标题 + 分隔线，而不是每项之间画线 [citation:18]；状态与管理分离，权限提到第一屏。</li>
+      </ul>
+      <div class="fix">单页方案 A 已移除：保留三段式更贴近现有操作习惯，且每个目的地职责单一、层级不超过两层。</div>
+    </div>
+
+    <div class="note-block" style="background:var(--ok-bg);border-radius:16px;padding:18px 20px;border-top:0">
+      <div class="nb-head"><span class="nb-num" style="background:var(--ok);color:#fff">＋</span>
+        <h3>补上悬浮窗权限，并让状态可操作</h3></div>
+      <p>你指出的缺项是对的，而且它是<strong>核心依赖</strong>：答案卡片靠 <code>SYSTEM_ALERT_WINDOW</code>（HarmonyOS 兼容层叫「显示在其他应用上层」）绘制，缺了它无障碍读到了也看不见答案。它和「无障碍读取」应并列为<strong>必需权限 2 项</strong>，放在第一屏最上面，用 <code>2/2</code> 进度条一眼可判。</p>
+      <ul>
+        <li>状态不只是展示：未授权时行尾变红色徽标「去授权」，点按弹统一 Dialog 说明<strong>用途 + 怎么修</strong>，主按钮「去设置」 [citation:16]。</li>
+        <li>原型里加了「演示：切换成未授权」，可看缺权限态。</li>
+        <li>通知权限是<strong>可选</strong>触发通道（不影响显示答案），不进必需组，避免把 2 项稀释成 3 项。</li>
+      </ul>
+    </div>
+
+    <div class="note-block">
+      <div class="nb-head"><span class="nb-num">1</span><h3>Tab 栏「上面圆角、下面直角」</h3><span class="tag">结构缺陷</span></div>
+      <p>旧实现是「外层容器带方角背景 + 选中块用 12dp 全圆角贴住容器边」，选中块下沿被容器裁掉，视觉上就成了上圆下直。M3 的做法是<strong>容器与 active indicator 同为等半径 pill，四周留内边距，无阴影</strong>，选中态用填充图标 + 对比色指示块 [citation:9][citation:14]。</p>
+      <div class="beforeafter">
+        <div class="ba"><b>改前 · 上圆下直</b>
+          <div class="demo-seg"><span>连接</span><span class="on">答题</span><span>外观</span><span>资料</span></div>
+          <div class="old" style="margin-top:8px;text-decoration:none">指示器贴边被裁切</div></div>
+        <div class="ba"><b>改后 · 等半径 pill</b>
+          <div class="demo-pill"><span>答题</span><span class="on">外观</span><span>资料</span></div>
+          <div class="new" style="margin-top:8px">四边 4dp inset，任意位置都是全圆角</div></div>
+      </div>
+      <div class="fix">同时把 4 个分组收敛为 <strong>3 个</strong>顶级目的地（服务 / 资料 / 外观）。M3 建议 3–5 个同级目的地且跨页面保持稳定 [citation:9]。</div>
+    </div>
+
+    <div class="note-block">
+      <div class="nb-head"><span class="nb-num">2</span><h3>模型配置看不懂</h3><span class="tag">状态与编辑混在一起</span></div>
+      <p>根因不是字段多，是<strong>「哪套在生效」「我正在改哪套」「改完会不会生效」三件事没在界面上分开</strong>，只能靠一大段文字解释。规范建议把常用状态放在受其影响的功能附近、设置不应是顶级导航目的地 [citation:4]。</p>
+      <ul>
+        <li>服务页顶部一张<strong>「当前生效」状态卡</strong>：名称、端点摘要、「使用中」徽标，点「管理模型配置」才进入详情页。</li>
+        <li>详情页把配置列表做成<strong>可见卡片 + 单选状态</strong>，不用下拉藏起来；每张直接显示端点与模型，不再写「每套独立保存什么」。</li>
+        <li><strong>生效中 / 编辑中分离</strong>：底部固定按钮叫「保存并启用」，动作与结果都写在按钮上 [citation:5][citation:16]。</li>
+        <li>标签常驻在输入框上方，placeholder 只给格式示例；不用 placeholder 当标签 [citation:13][citation:17]。</li>
+      </ul>
+      <div class="fix">「配置」从顶级 tab 降级为详情页 → 顺带解决了问题 4 的重复。</div>
+    </div>
+
+    <div class="note-block">
+      <div class="nb-head"><span class="nb-num">3</span><h3>下拉栏、弹出框样式不统一</h3><span class="tag">组件收敛</span></div>
+      <p>现状混用了系统 <code>simple_spinner_item</code>、<code>AlertDialog.setItems</code>、默认 AlertDialog 和自绘面板，所以有的有样式有的没有。M3 弹窗有明确 token：28dp 圆角、24dp 内边距、标题与正文 16dp、按钮间距 8dp [citation:12]；菜单文字统一样式 [citation:6][citation:11]。</p>
+      <ul>
+        <li><strong>所有单选</strong>统一为「选择行 SelectRow → 同一个 BottomSheet」，消灭系统 Spinner。</li>
+        <li><strong>所有确认</strong>统一为同一个 Dialog（主操作 filled / 次操作 text）。</li>
+        <li>≤5 个选项改<strong>单选 Chip</strong> 直接铺开：选项可见时比下拉少一次「点开再扫」的交互，实测快约 2.5 秒 [citation:13]。</li>
+        <li>设置分组用组标题 + 分隔线分组，而不是每项之间画线 [citation:18]。</li>
+      </ul>
+      <div class="fix">点手机右上「组件规范」可看到四种控件在深色/浅色下共用同一套外观。</div>
+    </div>
+
+    <div class="note-block">
+      <div class="nb-head"><span class="nb-num">4</span><h3>资料与答题 tab 功能重复</h3><span class="tag">信息架构</span></div>
+      <p>旧版「答题」分组里放了知识库、读屏过滤器入口，「资料」分组里又放了一遍同样的三个入口。Android 设置指南要求：设置井然有序、可预测、数量可控，<strong>常用情境偏好放在受其影响的功能附近，不要在别处复制一份</strong> [citation:4]。</p>
+      <div class="fix"><strong>状态归答题，管理归资料</strong>：答题页只保留「资料参与检索 / 读屏过滤」两个<em>开关</em>（状态），资料页只保留三个<em>导航入口</em>。同一个对象不再出现两次。</div>
+      <p>「配置」也收进状态卡的详情页，顶级导航从 4 个降到 3 个，每个目的地职责单一。</p>
+    </div>
+
+    <div class="note-block">
+      <div class="nb-head"><span class="nb-num">5</span><h3>功能旁边废话太多</h3><span class="tag">微文案</span></div>
+      <p>原则是<strong>简短、前置关键词、说清会发生什么、同一个东西只用一个名字</strong>；关键信息必须可见，不能藏进提示 [citation:5][citation:16]。表单研究也显示：可见标签 + 精简字段 + 渐进披露能显著提高首次完成率 [citation:13]。</p>
+      <table class="copy">
+        <tr><th>改前</th><th>改后</th></tr>
+        <tr><td>每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。</td><td>删掉，用配置卡结构表达</td></tr>
+        <tr><td>记得点「保存设置」才会对答题生效。</td><td>按钮改名「保存并启用」</td></tr>
+        <tr><td>该网关可能不提供 GET /models。模型名称仍可手动填写，填完点「保存设置」即可。</td><td>获取失败，可手动填写</td></tr>
+        <tr><td>正式答题时右下角「答」按钮会自动上移到卡片上方。</td><td>删掉，预览即答案</td></tr>
+        <tr><td>当前不透明度 78%（199/255）</td><td>78%</td></tr>
+      </table>
+      <p>渐进披露：模型列表获取结果、自检详情、连接诊断这类长文本，点开才看，不常驻占版面 [citation:4][citation:13]。</p>
+    </div>
+
+    <div class="legend">
+      <span>3 个顶级目的地</span><span>1 套弹层/对话框</span><span>0 处重复入口</span>
+      <span>48dp 触控</span><span>8pt 网格</span><span>3 级字号</span><span>深浅双主题</span>
+    </div>
+
+    <div class="srcs">
+      <b>规范依据</b><br>
+      Material Design 3 · Navigation bar（3–5 个目的地、无阴影、pill active indicator）；Dialogs（28dp 圆角 / 24dp padding / 16dp 标题间距 / 8dp 按钮间距）；Menus 文本与样式 <br>
+      Android Developers · 设置设计指南（分组、概览、情境偏好就近放置、设置非顶级目的地）；AOSP 设置设计指南（分组标题与分隔线）<br>
+      Nielsen Norman Group / Baymard / CXL · 表单与微文案（可见标签、占位符不作标签、≤5 项用单选、按钮动词+对象、错误说明原因与做法）
+    </div>
+  </div>
+</div>
+
+
+</body>
+<script src="bridge.js"></script>
+</body>
+</html>

@@ -38,12 +38,21 @@ public class SafeModeActivity extends Activity {
 
         try {
             // Same task: SafeModeActivity has noHistory=true and finishes,
-            // leaving MainActivity as the only entry in the back stack.
-            startActivity(new Intent(this, MainActivity.class));
+            // leaving the WebUI as the only entry in the back stack.
+            // WebUiActivity itself falls back to MainActivity.class if the
+            // the system web kernel cannot be created (see its fallbackToNative).
+            startActivity(new Intent(this, WebUiActivity.class));
             finish();
         } catch (Throwable t) {
-            // Even forwarding can fail if MainActivity cannot be instantiated.
-            // Record it and show the diagnostics screen instead of a bare crash.
+            // Second-level fallback: if the WebUI host cannot be started at all,
+            // try the original native settings UI before giving up.
+            try {
+                startActivity(new Intent(this, MainActivity.class));
+                finish();
+                return;
+            } catch (Throwable t2) {
+                try { CrashLog.record(this, t2); } catch (Throwable ignored) {}
+            }
             try { CrashLog.record(this, t); } catch (Throwable ignored) {}
             CrashLog.showSafeScreen(this, "无法打开主界面", CrashLog.readIfCurrent(this));
         }

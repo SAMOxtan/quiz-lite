@@ -1,3 +1,7 @@
+> **feature/hybrid-webui（v0.12.0，未合入 main）· 设置域 HTML 化**
+>
+> 本分支把设置界面改成 WebView 直接渲染 `design/ui-v5.html`（`<style>` 与 `<body>` 字节一致，由 `tools/ui_contract.py` §10 锁定），行为层走 `HybridBridge` 的 4 个方法；跨应用悬浮答案卡与 `SafeModeActivity` 保持原生。完整架构、桥接口清单、安全配置与已知边界见 `HYBRID_WEBUI.md`。`versionCode 32 / versionName 0.12.0`。**这是功能分支验证版，不替代 main 上的正式 Release。**
+>
 > **v0.11.9（2026-12-09）· 修复「很多文字重叠」**：先拿运行时证据再动手，没有靠静态断言猜。
 >
 > - **证据**：新增 `tools/layout_overlap.py`，解析 `uiautomator dump` 的真实文字 bounds。AOSP API 31 上三态（默认 / 外观页 / 暗色覆盖）均报 `LAYOUT_OVERLAP_NONE`，**即标准 AOSP 不复现**；但坐标暴露了临界点——所有「主标题 + 副标题」都是首尾相接、零间隙，例如 `无障碍读取 (83,223,227,242)` 紧接 `读取当前界面文字 (83,242,227,259)`。设计稿 `.row .d` 有 `margin-top:2px`，实现漏了；再叠加 `lineSpacingMultiplier` 1.35~1.6 放大字体度量差异，兼容层字体稍大就会成片压在一起。

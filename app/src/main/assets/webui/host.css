@@ -1,0 +1,78 @@
+/* ==========================================================================
+   HOST ADAPTER — WebUiActivity only.
+
+   design/ui-v5.html stays byte-for-byte identical (verified by
+   tools/ui_contract.py). This file ONLY removes the PROTOTYPE SHELL and makes
+   the phone frame fill a real device screen. It does NOT restyle any
+   component: no .card / .row / .btn / .chip / .sw / .sheet rules here.
+
+   The prototype shell is hidden rather than deleted so every selector in the
+   design baseline still resolves (same DOM, same CSS cascade).
+   ========================================================================== */
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prototype-only chrome -------------------------------------------------- */
+.pagehead,
+.notes,
+#specView,
+#themeBtn,
+#specBtn,
+#openSheetDemo,
+#openDialogDemo,
+#permDemo,
+#testFail,
+#permFill,
+#dismissCur,
+[data-permstate] { display: none !important; }
+
+/* One column, full-bleed ------------------------------------------------- */
+.wrap {
+  display: block !important;
+  max-width: none !important;
+  width: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+  grid-template-columns: none !important;
+}
+
+.phone {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  overflow: hidden !important;
+}
+
+/* The fake 9:41 status bar belongs to the mockup, not to a real device. */
+.statusbar { display: none !important; }
+
+.scroll {
+  height: auto !important;
+  max-height: none !important;
+  flex: 1 1 auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* The save bar is pinned by the prototype; keep it above the home indicator. */
+#savebar { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* Reduced motion: the prototype already declares transitions; honour the OS
+   preference here without touching the baseline stylesheet. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

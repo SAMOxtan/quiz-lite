@@ -37,6 +37,15 @@
             android:theme="@style/LaunchTheme"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- HTML settings UI. Same LaunchTheme as MainActivity, but no XML
+             layout is inflated: the whole tree is a single WebView. -->
+        <activity
+            android:name=".WebUiActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".HistoryActivity"
             android:exported="false"

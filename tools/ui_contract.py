@@ -489,6 +489,76 @@ check("writeSnapshot(" in read(
 check("@style/RowIcon" in main_xml and "@style/Chevron" in main_xml,
       "permission rows must carry the full .row anatomy")
 
+# ------------------------------------------- 10. HYBRID WEBUI (feature branch)
+# On this branch the design prototype IS the shipped UI. The contract can
+# finally assert what earlier rounds could only approximate: the <style> and
+# <body> blocks in the APK asset are BYTE-IDENTICAL to design/ui-v5.html.
+# Everything else below guards the host/bridge boundary.
+WEBUI = os.path.join(ROOT, "app", "src", "main", "assets", "webui")
+IDX = os.path.join(WEBUI, "index.html")
+check(os.path.isfile(IDX), "missing webui/index.html asset")
+if os.path.isfile(IDX):
+    design = read("design/ui-v5.html")
+    shipped = open(IDX, encoding="utf-8").read()
+    style_a = re.search(r"<style>.*?</style>", design, re.S)
+    style_b = re.search(r"<style>.*?</style>", shipped, re.S)
+    check(style_a is not None and style_b is not None and style_a.group(0) == style_b.group(0),
+          "shipped <style> is not byte-identical to design/ui-v5.html")
+    body_a = re.search(r"<body[^>]*>.*?</body>", design, re.S)
+    body_b = re.search(r"<body[^>]*>.*?</body>", shipped, re.S)
+    if body_a and body_b:
+        clean = lambda x: re.sub(r"<script>.*?</script>", "", x, flags=re.S)
+        check(clean(body_a.group(0)) == clean(body_b.group(0)),
+              "shipped <body> DOM differs from design/ui-v5.html")
+    check('<script src="bridge.js">' in shipped,
+          "index.html must load bridge.js instead of the demo script")
+    check('<link rel="stylesheet" href="host.css">' in shipped,
+          "index.html must load the host adapter")
+    check(shipped.count("<script") == 1,
+          "index.html must not inline any behaviour script")
+
+    host = read("app/src/main/assets/webui/host.css")
+    for tok in (".pagehead", ".notes", ".phone", "safe-area-inset"):
+        check(tok in host, "host.css missing " + tok)
+
+    js = read("app/src/main/assets/webui/bridge.js")
+    for tok in ("__qlReady", "__ql_cb", "__qlBack", "QL.act(", "QL.actAsync(",
+                "QL.state()", "open_permission", "config_active", "test_connection",
+                "plugin_install", "rule_add", "history_clear"):
+        check(tok in js, "bridge.js missing " + tok)
+    # Every byId() reference must exist in the shipped DOM (or be created by JS).
+    ids = set(re.findall(r'id="([^"]+)"', shipped))
+    for ref in sorted(set(re.findall(r"byId\('([^']+)'\)", js))):
+        if ref.startswith("ql"):
+            continue
+        check(ref in ids, "bridge.js references missing DOM id " + ref)
+
+    webui = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+    for tok in ('addJavascriptInterface(bridge, "QL")', "setAllowFileAccess(false)",
+                "setAllowUniversalAccessFromFileURLs(false)",
+                "MIXED_CONTENT_NEVER_ALLOW", "shouldInterceptRequest",
+                "https://quizlite.local/", "MainActivity.class",
+                "removeJavascriptInterface"):
+        check(tok in webui, "WebUiActivity missing " + tok)
+    check("WebView" not in read("app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
+          "SafeModeActivity must stay a pure platform View (no WebView)")
+    for f in ("QuizOverlay.java", "OverlayPreview.java"):
+        check("WebView" not in read("app/src/main/java/com/samo/quizlite/" + f),
+              f + " is the cross-app floating card and must stay native")
+
+    bridge = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+    check(bridge.count("@JavascriptInterface") == 4,
+          "HybridBridge must expose exactly four @JavascriptInterface methods")
+    for tok in ("state()", "act(", "actAsync(", "log("):
+        check(tok in bridge, "HybridBridge missing " + tok)
+    mf2 = read("app/src/main/AndroidManifest.xml")
+    check('android:name=".WebUiActivity"' in mf2, "WebUiActivity not registered")
+    check("WebUiActivity.class" in read(
+          "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
+          "SafeModeActivity must forward to the WebUI")
+    check("versionName '0.12.0'" in read("app/build.gradle"),
+          "hybrid branch must carry its own version")
+
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
 # reported as if it proved the UI was correct. It does not: most checks are

@@ -1,0 +1,247 @@
+package com.samo.quizlite;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.View;
+import android.webkit.ValueCallback;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Native host for the HTML settings UI.
+ *
+ * Visual truth: app/src/main/assets/webui/index.html is generated from
+ * design/ui-v5.html with the <style> and <body> blocks copied byte-for-byte
+ * (tools/build_webui_asset.py, verified by tools/ui_contract.py). The only
+ * additions are host.css (hides the prototype shell) and bridge.js (replaces
+ * the prototype's demo JS with calls into HybridBridge).
+ *
+ * Security model:
+ *   - Only a fixed virtual HTTPS origin is served (https://quizlite.local/).
+ *     Every other request is answered with a local 404; no network is used.
+ *   - Local file / content / cross-origin file access are all disabled.
+ *   - Exactly one bridge object with four @JavascriptInterface methods.
+ *   - WebView creation failure -> crash log + native MainActivity fallback.
+ *
+ * The cross-app answer card (QuizOverlay / OverlayPreview) stays native: a
+ * WebView in a SYSTEM_ALERT_WINDOW would add cold-start latency, transparent
+ * background flicker and a second Chromium context on the most time-critical
+ * path. SafeModeActivity also stays a pure platform View.
+ */
+public final class WebUiActivity extends Activity {
+
+    private static final String TAG = "QuizLite.WebUI";
+    private static final String ORIGIN = "https://quizlite.local/";
+    private static final String ASSET_DIR = "webui/";
+    private static final byte[] EMPTY = new byte[0];
+
+    private WebView web;
+    private HybridBridge bridge;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // No XML layout: a trimmed framework must have nothing to resolve here.
+        try {
+            web = new WebView(this);
+            setContentView(web);
+            configure(web);
+            web.setAlpha(0f);   // avoid a white flash before the CSS paints
+
+            bridge = new HybridBridge(this, this::deliver);
+            web.addJavascriptInterface(bridge, "QL");
+            web.setWebViewClient(new LocalClient());
+            web.loadUrl(ORIGIN + "index.html");
+        } catch (Throwable t) {
+            fallbackToNative(t);
+        }
+    }
+
+    private void configure(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setGeolocationEnabled(false);
+        s.setDomStorageEnabled(false);
+        s.setDatabaseEnabled(false);
+        s.setSaveFormData(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        w.setBackgroundColor(Color.TRANSPARENT);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        w.setHorizontalScrollBarEnabled(false);
+        w.setVerticalScrollBarEnabled(false);
+    }
+
+    /** All resources come from assets; anything else is a hard local 404. */
+    private final class LocalClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            try {
+                String url = request.getUrl().toString();
+                if (!url.startsWith(ORIGIN)) return notFound();
+                String path = url.substring(ORIGIN.length()).split("\\?")[0];
+                if (path.isEmpty()) path = "index.html";
+                // No traversal: only three fixed asset names are accepted.
+                if (!"index.html".equals(path) && !"host.css".equals(path)
+                        && !"bridge.js".equals(path)) return notFound();
+                InputStream in = getAssets().open(ASSET_DIR + path);
+                String mime = path.endsWith(".css") ? "text/css"
+                        : path.endsWith(".js") ? "application/javascript" : "text/html";
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                headers.put("X-Content-Type-Options", "nosniff");
+                return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, in);
+            } catch (IOException e) {
+                return notFound();
+            } catch (Throwable t) {
+                Log.w(TAG, "asset intercept failed", t);
+                return notFound();
+            }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            deliverInitialState();
+        }
+
+        private WebResourceResponse notFound() {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse("text/plain", "utf-8", 404,
+                    "Not Found", headers, new ByteArrayInputStream(EMPTY));
+        }
+    }
+
+    private void deliverInitialState() {
+        if (web == null || bridge == null) return;
+        try {
+            String json = bridge.state();
+            web.evaluateJavascript(
+                    "window.__qlReady && window.__qlReady(" + jsString(json) + ")", null);
+            web.setAlpha(1f);
+        } catch (Throwable t) {
+            Log.e(TAG, "initial state failed", t);
+            web.setAlpha(1f);
+        }
+    }
+
+    /** Called from a background executor; hop back to the main thread. */
+    private void deliver(String cbId, String json) {
+        runOnUiThread(() -> {
+            if (web == null) return;
+            try {
+                web.evaluateJavascript("window.__ql_cb && window.__ql_cb("
+                        + jsString(cbId) + "," + jsString(json) + ")", null);
+            } catch (Throwable t) {
+                Log.e(TAG, "callback delivery failed", t);
+            }
+        });
+    }
+
+    /** JSON-encode as a JS string literal, safe against </script> and U+2028. */
+    private static String jsString(String s) {
+        if (s == null) s = "";
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                case '<': b.append("\\u003C"); break;
+                case '>': b.append("\\u003E"); break;
+                case '&': b.append("\\u0026"); break;
+                case '\u2028': b.append("\\u2028"); break;
+                case '\u2029': b.append("\\u2029"); break;
+                default:
+                    if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+                    else b.append(c);
+            }
+        }
+        return b.append("\"").toString();
+    }
+
+    private void fallbackToNative(Throwable t) {
+        try { CrashLog.record(this, t); } catch (Throwable ignored) {}
+        try {
+            if (bridge != null) bridge.shutdown();
+            if (web != null) web.destroy();
+        } catch (Throwable ignored) {}
+        try {
+            startActivity(new Intent(this, MainActivity.class));
+        } catch (Throwable t2) {
+            try { CrashLog.record(this, t2); } catch (Throwable ignored) {}
+        }
+        finish();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            if (web != null) {
+                web.onResume();
+                // Returning from system permission settings must refresh state.
+                if (bridge != null) {
+                    web.evaluateJavascript("window.__qlRefresh && window.__qlRefresh("
+                            + jsString(bridge.state()) + ")", null);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "onResume refresh failed", t);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        try { if (web != null) web.onPause(); } catch (Throwable ignored) {}
+        super.onPause();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
+        try {
+            web.evaluateJavascript("window.__qlBack ? window.__qlBack() : '0'",
+                    (ValueCallback<String>) value -> {
+                        if (value == null || !value.contains("1")) finish();
+                    });
+        } catch (Throwable t) {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            if (bridge != null) bridge.shutdown();
+            if (web != null) {
+                web.removeJavascriptInterface("QL");
+                web.destroy();
+            }
+        } catch (Throwable ignored) {}
+        web = null;
+        bridge = null;
+        super.onDestroy();
+    }
+}
