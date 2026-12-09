@@ -22,6 +22,11 @@ jobs:
     name: Publish tag from existing build artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # This workflow has NO checkout step, so `gh` cannot infer the repository
+    # from .git. Without GH_REPO every `gh release ...` aborts with
+    # "failed to run git: fatal: not a git repository".
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Wait for the successful main build of this exact SHA
         id: find
