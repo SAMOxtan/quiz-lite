@@ -94,16 +94,79 @@
         <item name="android:textSize">@dimen/text_body</item>
     </style>
 
-    <style name="Check">
+    <!-- .row + .sw : one 52dp row, label on the left, a 46x28 pill switch
+         drawn by UiSwitch on the right. No platform CheckBox anywhere. -->
+    <style name="SwitchRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">@dimen/row_min_height</item>
-        <item name="android:buttonTint">@color/accent</item>
         <item name="android:paddingStart">@dimen/space_1</item>
+        <item name="android:paddingEnd">@dimen/space_1</item>
         <item name="android:background">@drawable/bg_row_ripple</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">@dimen/text_body</item>
-        <item name="android:lineSpacingMultiplier">1.4</item>
+    </style>
+
+    <!-- .permbar : 6dp track, one colour for granted, one for missing. -->
+    <style name="PermBar">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/permbar_height</item>
+        <item name="android:layout_marginBottom">@dimen/space_1</item>
+        <item name="android:max">2</item>
+        <item name="android:progressDrawable">@drawable/progress_permbar</item>
+        <item name="android:indeterminate">false</item>
+    </style>
+
+    <!-- .status : horizontal state strip, dot + two lines of text. -->
+    <style name="StatusStrip">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@drawable/bg_status_strip</item>
+        <item name="android:padding">@dimen/status_strip_pad</item>
+    </style>
+
+    <style name="StatusDot">
+        <item name="android:layout_width">@dimen/dot_size</item>
+        <item name="android:layout_height">@dimen/dot_size</item>
+        <item name="android:layout_marginEnd">@dimen/switch_gap</item>
+        <item name="android:background">@drawable/bg_dot_ok</item>
+    </style>
+
+    <!-- .stage : preview canvas with skeleton lines and a floating answer card. -->
+    <style name="Stage">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/stage_height</item>
+        <item name="android:background">@drawable/bg_stage</item>
+        <item name="android:padding">@dimen/space_1</item>
+    </style>
+
+    <style name="SkeletonLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/skeleton_height</item>
+        <item name="android:background">@drawable/bg_skeleton</item>
+    </style>
+
+    <style name="StageTrigger">
+        <item name="android:layout_width">@dimen/trigger_size</item>
+        <item name="android:layout_height">@dimen/trigger_size</item>
+        <item name="android:background">@drawable/bg_trigger</item>
+    </style>
+
+    <!-- .src : the provenance label on a history row. -->
+    <style name="SourceChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:background">@drawable/bg_src</item>
+        <item name="android:paddingStart">@dimen/src_pad_h</item>
+        <item name="android:paddingEnd">@dimen/src_pad_h</item>
+        <item name="android:paddingTop">@dimen/src_pad_v</item>
+        <item name="android:paddingBottom">@dimen/src_pad_v</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">@dimen/text_mini</item>
     </style>
 
     <!-- .row { min height:52px; gap:12px; } + .row+.row 1px divider -->

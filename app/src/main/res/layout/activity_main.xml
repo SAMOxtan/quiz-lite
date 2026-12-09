@@ -120,6 +120,9 @@
                     <!-- Required permissions: two at a glance, each actionable. -->
                     <LinearLayout style="@style/Card">
                         <TextView style="@style/GroupLabel" android:text="开始之前 · 必需权限" />
+                        <ProgressBar
+                            android:id="@+id/perm_bar"
+                            style="@style/PermBar" />
                         <TextView
                             android:id="@+id/perm_summary"
                             android:layout_width="match_parent"
@@ -188,32 +191,57 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Active model: one status card, tap to manage. -->
+                    <!-- .status : one horizontal state strip, dot + two lines,
+                         tap anywhere to open the connection detail page. -->
+                    <TextView style="@style/GroupLabel" android:text="当前模型" />
                     <LinearLayout
                         android:id="@+id/model_strip"
-                        style="@style/Card">
-                        <TextView style="@style/GroupLabel" android:text="当前模型" />
-                        <TextView
-                            android:id="@+id/model_strip_name"
-                            android:layout_width="match_parent"
+                        style="@style/StatusStrip"
+                        android:layout_marginTop="@dimen/space_1"
+                        android:layout_marginBottom="@dimen/space_2"
+                        android:background="@drawable/bg_status_strip">
+
+                        <View
+                            android:id="@+id/model_dot"
+                            style="@style/StatusDot" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="工作配置 · DeepSeek V3"
-                            android:textColor="@color/text_primary"
-                            android:textSize="@dimen/text_title"
-                            android:textStyle="bold" />
-                        <TextView
-                            android:id="@+id/model_strip_meta"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="api.deepseek.com · 生效中"
-                            android:textColor="@color/text_hint"
-                            android:textSize="@dimen/text_caption" />
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView
+                                android:id="@+id/model_strip_name"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:text="工作配置 · DeepSeek V3"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_label"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/model_strip_meta"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:text="api.deepseek.com · 生效中"
+                                android:textColor="@color/text_hint"
+                                android:textSize="@dimen/text_caption" />
+                        </LinearLayout>
+
                         <TextView
                             android:id="@+id/open_connection"
-                            style="@style/TonalButton"
-                            android:layout_marginTop="@dimen/space_2"
-                            android:text="管理模型配置" />
+                            android:layout_width="wrap_content"
+                            android:layout_height="@dimen/touch_target"
+                            android:minWidth="@dimen/touch_target"
+                            android:gravity="center"
+                            android:background="@drawable/bg_row_ripple"
+                            android:text="›"
+                            android:textColor="@color/accent"
+                            android:textSize="@dimen/text_title"
+                            android:contentDescription="管理模型配置" />
                     </LinearLayout>
 
                     <!-- Answer behaviour: three switches, no prose. -->
@@ -221,17 +249,17 @@
                         android:id="@+id/card_behaviour"
                         style="@style/Card">
                         <TextView style="@style/CardTitle" android:text="答题方式" />
-                        <CheckBox android:id="@+id/enabled" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/enabled" style="@style/SwitchRow"
                             android:text="启用答题" />
-                        <CheckBox android:id="@+id/floating_trigger" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/floating_trigger" style="@style/SwitchRow"
                             android:text="悬浮「答」按钮" />
-                        <CheckBox android:id="@+id/knowledge_enabled" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/knowledge_enabled" style="@style/SwitchRow"
                             android:text="资料参与检索" />
-                        <CheckBox android:id="@+id/rag_fallback_whole_library" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/rag_fallback_whole_library" style="@style/SwitchRow"
                             android:text="引擎不可用时回退整段注入" />
-                        <CheckBox android:id="@+id/volume_trigger" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/volume_trigger" style="@style/SwitchRow"
                             android:text="音量键触发" />
-                        <CheckBox android:id="@+id/volume_up" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/volume_up" style="@style/SwitchRow"
                             android:text="改用音量上键" />
                     </LinearLayout>
 
@@ -378,23 +406,55 @@
                             android:background="@drawable/bg_input" />
 
                         <TextView style="@style/FieldLabel" android:text="卡片预览" />
+                        <!-- .stage : three skeleton lines, one floating trigger,
+                             one answer card injected by OverlayPreview. -->
                         <FrameLayout android:id="@+id/preview_stage"
-                            android:layout_width="match_parent"
-                            android:layout_height="220dp"
-                            android:background="@drawable/bg_input"
-                            android:padding="@dimen/space_1">
+                            style="@style/Stage">
+
+                            <LinearLayout
+                                android:id="@+id/stage_skeleton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="top"
+                                android:layout_marginStart="@dimen/space_2"
+                                android:layout_marginEnd="@dimen/space_2"
+                                android:layout_marginTop="@dimen/space_2"
+                                android:orientation="vertical">
+                                <View style="@style/SkeletonLine"
+                                    android:layout_marginBottom="@dimen/space_1" />
+                                <View style="@style/SkeletonLine"
+                                    android:layout_marginEnd="@dimen/space_3"
+                                    android:layout_marginBottom="@dimen/space_1" />
+                                <View style="@style/SkeletonLine"
+                                    android:layout_marginEnd="@dimen/space_4" />
+                            </LinearLayout>
+
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_gravity="top"
+                                android:layout_marginTop="@dimen/space_4"
+                                android:gravity="center_horizontal"
                                 android:text="前台 App 的题目区域"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="@dimen/text_caption" />
+
+                            <View android:id="@+id/stage_trigger"
+                                style="@style/StageTrigger"
+                                android:layout_gravity="bottom|end"
+                                android:layout_marginEnd="@dimen/space_2"
+                                android:layout_marginBottom="@dimen/stage_trigger_bottom" />
+
                             <LinearLayout android:id="@+id/preview_host"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_gravity="bottom|center_horizontal"
-                                android:orientation="vertical" />
+                                android:layout_marginStart="@dimen/space_1"
+                                android:layout_marginEnd="@dimen/space_1"
+                                android:layout_marginBottom="@dimen/space_1"
+                                android:background="@drawable/bg_answer"
+                                android:orientation="vertical"
+                                android:padding="@dimen/space_1" />
                         </FrameLayout>
 
                         <LinearLayout
@@ -509,13 +569,13 @@
                         <EditText android:id="@+id/base_url" style="@style/FieldEdit"
                             android:hint="https://api.deepseek.com/v1"
                             android:inputType="textUri" />
-                        <CheckBox android:id="@+id/full_endpoint" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/full_endpoint" style="@style/SwitchRow"
                             android:text="已是完整端点" />
 
                         <TextView style="@style/FieldLabel" android:text="API Key" />
                         <EditText android:id="@+id/api_key" style="@style/FieldEdit"
                             android:hint="sk-..." android:inputType="textPassword" />
-                        <CheckBox android:id="@+id/show_key" style="@style/Check"
+                        <com.samo.quizlite.UiSwitch android:id="@+id/show_key" style="@style/SwitchRow"
                             android:text="显示 API Key" />
 
                         <TextView style="@style/FieldLabel" android:text="模型" />

@@ -48,9 +48,9 @@
             android:minLines="6"
             android:textSize="@dimen/text_label" />
 
-        <CheckBox
+        <com.samo.quizlite.UiSwitch
             android:id="@+id/k_enabled"
-            style="@style/Check"
+            style="@style/SwitchRow"
             android:text="启用这个知识库" />
 
         <TextView

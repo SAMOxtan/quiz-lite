@@ -24,6 +24,8 @@ public final class Motion {
     public static final int ENTER_MS = 220;
     public static final int EXIT_MS = 180;
     public static final int STAGGER_MS = 24;
+    /** Thumb travel for UiSwitch, one shared easing with the rest of the app. */
+    public static final int SWITCH_MS = 180;
 
     public static boolean reduced(Context c) {
         try {

@@ -70,4 +70,21 @@
     <!--.seg track is -surface-2; .seg button.on is -brand-soft-->
     <color name="segment_selected">#E8ECFF</color>
     <color name="segment_unselected">#F4F6FB</color>
+
+    <!-- v0.11.2 component shapes. Every colour here is a token, never a
+         literal inside a drawable or a Java canvas. See UI_RULES.md. -->
+    <color name="switch_thumb">#FFFFFF</color>
+    <color name="switch_track_off">#ECEFF7</color>
+    <color name="permbar_track">#ECEFF7</color>
+    <color name="permbar_ok">#2E9E77</color>
+    <color name="permbar_miss">#B42F3B</color>
+    <color name="dot_ring_ok">#242E9E77</color>
+    <color name="dot_ring_off">#1EB42F3B</color>
+    <color name="skeleton">#337884A6</color>
+    <color name="stage_start">#EEF1FA</color>
+    <color name="stage_end">#E3E8F6</color>
+    <color name="answer_bg">#FFFFFF</color>
+    <color name="answer_text">#161B2E</color>
+    <color name="toast_bg">#232A3C</color>
+    <color name="toast_text">#FFFFFF</color>
 </resources>

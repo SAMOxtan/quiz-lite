@@ -17,7 +17,6 @@ import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -194,7 +193,7 @@ public class HistoryActivity extends Activity {
         return getResources().getColor(res);
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void toast(String s) { UiToast.show(this, s); }
 
     private class HistoryAdapter extends BaseAdapter {
         private final LayoutInflater inflater = LayoutInflater.from(HistoryActivity.this);
@@ -215,6 +214,7 @@ public class HistoryActivity extends Activity {
                 h.pkg = v.findViewById(R.id.pkg);
                 h.question = v.findViewById(R.id.question);
                 h.answer = v.findViewById(R.id.answer);
+                h.src = v.findViewById(R.id.src);
                 h.meta = v.findViewById(R.id.meta);
                 v.setTag(h);
             } else {
@@ -236,9 +236,14 @@ public class HistoryActivity extends Activity {
             h.question.setText(e.questionPreview().isEmpty()
                     ? "（这次没有读到界面文字）" : e.questionPreview());
             h.answer.setText(e.answerPreview());
-            String kb = e.knowledge.isEmpty() ? "无知识库" : "库：" + e.knowledge;
-            h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s · %s",
-                    e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model, kb));
+            if (e.knowledge.isEmpty()) {
+                h.src.setVisibility(View.GONE);
+            } else {
+                h.src.setVisibility(View.VISIBLE);
+                h.src.setText("资料 · " + e.knowledge);
+            }
+            h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s",
+                    e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model));
 
             // 20-40ms stagger for the first screenful of cards; skipped when reduced motion.
             if (fresh && position < 8 && !Motion.reduced(HistoryActivity.this)) {
@@ -249,6 +254,6 @@ public class HistoryActivity extends Activity {
     }
 
     private static class Holder {
-        TextView badge, time, pkg, question, answer, meta;
+        TextView badge, time, pkg, question, answer, src, meta;
     }
 }

@@ -67,4 +67,28 @@
     <!-- .seg { padding:4px } : the inset that keeps the pill indicator
          from being clipped into a flat bottom edge. -->
     <dimen name="segment_inset">4dp</dimen>
+
+    <!-- v0.11.2 component geometry, mirrored from design/ui-v5.html. -->
+    <dimen name="switch_width">46dp</dimen>
+    <dimen name="switch_height">28dp</dimen>
+    <dimen name="switch_thumb">22dp</dimen>
+    <dimen name="switch_inset">3dp</dimen>
+    <dimen name="switch_travel">18dp</dimen>
+    <dimen name="switch_gap">12dp</dimen>
+    <dimen name="permbar_height">6dp</dimen>
+    <dimen name="permbar_radius">6dp</dimen>
+    <dimen name="dot_size">9dp</dimen>
+    <dimen name="dot_ring">4dp</dimen>
+    <dimen name="status_strip_pad">14dp</dimen>
+    <dimen name="stage_height">172dp</dimen>
+    <dimen name="stage_radius">16dp</dimen>
+    <dimen name="stage_trigger_bottom">100dp</dimen>
+    <dimen name="skeleton_height">9dp</dimen>
+    <dimen name="skeleton_radius">6dp</dimen>
+    <dimen name="answer_radius">16dp</dimen>
+    <dimen name="trigger_size">48dp</dimen>
+    <dimen name="toast_radius">14dp</dimen>
+    <dimen name="src_pad_v">5dp</dimen>
+    <dimen name="src_pad_h">10dp</dimen>
+    <dimen name="row_line_extra">2dp</dimen>
 </resources>

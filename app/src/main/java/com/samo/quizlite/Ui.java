@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 /**
@@ -154,6 +155,45 @@ public final class Ui {
                 selected ? color(c, R.color.on_brand) : 0);
         t.setBackground(g);
         return t;
+    }
+
+    /** .permbar : the two-required-permissions progress bar. */
+    public static ProgressBar permBar(Context c, int granted, int total) {
+        ProgressBar p = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+        p.setMax(total);
+        p.setProgress(granted);
+        p.setProgressDrawable(c.getDrawable(granted == total
+                ? R.drawable.progress_permbar : R.drawable.progress_permbar_miss));
+        return p;
+    }
+
+    /** .status .dot : one state dot, colour is the state and nothing else. */
+    public static View statusDot(Context c, boolean ok) {
+        View v = new View(c);
+        v.setBackgroundResource(ok ? R.drawable.bg_dot_ok : R.drawable.bg_dot_off);
+        int size = dimen(c, R.dimen.dot_size);
+        v.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return v;
+    }
+
+    /** .src : a provenance pill, never a prose sentence. */
+    public static TextView srcChip(Context c, String s) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextColor(color(c, R.color.text_secondary));
+        t.setTextSize(sp(c, R.dimen.text_mini));
+        t.setBackgroundResource(R.drawable.bg_src);
+        int ph = dimen(c, R.dimen.src_pad_h);
+        int pv = dimen(c, R.dimen.src_pad_v);
+        t.setPadding(ph, pv, ph, pv);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** .toast : the one dark pill used for every visible screen. */
+    public static void toast(Context c, CharSequence s) {
+        UiToast.show(c, s);
     }
 
     /** A row of equal-width 48dp tonal pill actions. */

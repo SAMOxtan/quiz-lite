@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- List-page row: one card, one status badge, one provenance chip, one meta
+     line. All geometry and type come from the shared token layer. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="10dp"
-    android:paddingEnd="10dp"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingStart="@dimen/space_1"
+    android:paddingEnd="@dimen/space_1"
+    android:paddingTop="@dimen/src_pad_v"
+    android:paddingBottom="@dimen/src_pad_v">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -22,14 +24,7 @@
 
             <TextView
                 android:id="@+id/badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
-                android:textSize="@dimen/text_mini"
-                android:textStyle="bold" />
+                style="@style/PillBadge" />
 
             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
 
@@ -45,7 +40,7 @@
             android:id="@+id/pkg"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/space_1"
             android:textColor="@color/text_secondary"
             android:textSize="@dimen/text_mini"
             android:maxLines="1"
@@ -55,30 +50,36 @@
             android:id="@+id/question"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="@dimen/src_pad_v"
             android:textColor="@color/text_primary"
             android:textSize="@dimen/text_label"
             android:textStyle="bold"
             android:maxLines="2"
             android:ellipsize="end"
-            android:lineSpacingExtra="2dp" />
+            android:lineSpacingExtra="@dimen/row_line_extra" />
 
         <TextView
             android:id="@+id/answer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="@dimen/src_pad_v"
             android:textColor="@color/text_on_variant"
             android:textSize="@dimen/text_label"
             android:maxLines="3"
             android:ellipsize="end"
-            android:lineSpacingExtra="2dp" />
+            android:lineSpacingExtra="@dimen/row_line_extra" />
+
+        <!-- .src : where the answer came from, one pill, never prose. -->
+        <TextView
+            android:id="@+id/src"
+            style="@style/SourceChip"
+            android:layout_marginTop="@dimen/space_1" />
 
         <TextView
             android:id="@+id/meta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/space_1"
             android:textColor="@color/text_hint"
             android:textSize="@dimen/text_mini" />
 

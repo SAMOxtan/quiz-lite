@@ -65,14 +65,21 @@ public class UiV5Test {
         assertTrue("permission summary", x.contains("@+id/perm_summary"));
         assertTrue("accessibility row", x.contains("@+id/perm_a11y_row"));
         assertTrue("overlay row", x.contains("@+id/perm_overlay_row"));
-        assertTrue("active model card", x.contains("@+id/model_strip"));
-        assertTrue("manage button", x.contains("@+id/open_connection")
-                && x.contains("android:text=\"管理模型配置\""));
+        assertTrue("active model strip", x.contains("@+id/model_strip")
+                && x.contains("@style/StatusStrip"));
+        assertTrue("status dot", x.contains("@+id/model_dot"));
+        assertTrue("two-permission progress bar", x.contains("@+id/perm_bar")
+                && x.contains("@style/PermBar"));
+        assertTrue("whole strip opens the detail page",
+                x.contains("@+id/open_connection")
+                && read(SRC + "MainActivity.java").contains("R.id.model_strip).setOnClickListener"));
+        assertFalse("no oversized manage button", x.contains("android:text=\"管理模型配置\""));
         assertFalse("no service status block on the service page",
                 x.contains("android:text=\"服务状态\""));
         String m = read(SRC + "MainActivity.java");
         assertTrue("permission state is computed", m.contains("private void updatePermissions()"));
         assertTrue("overlay permission is checked", m.contains("Settings.canDrawOverlays(this)"));
+        assertTrue("progress bar is wired", m.contains("permBar.setProgress(ready)"));
         assertTrue("model strip is refreshed", m.contains("private void updateModelStrip()"));
     }
 
@@ -200,5 +207,55 @@ public class UiV5Test {
         assertFalse("no raw alpha value", m.contains("/255）"));
         String k = read(SRC + "KnowledgeActivity.java");
         assertFalse("no duplicated shared-settings prose", k.contains("每套独立保存地址"));
+    }
+
+    /** The shape half of the v5 contract: a green UI contract must now mean
+     *  the components really are the ones in the prototype, not merely that
+     *  their colours happen to match. */
+    @Test
+    public void componentShapesMatchThePrototype() throws Exception {
+        for (String f : new String[]{"activity_main.xml", "activity_knowledge.xml",
+                "activity_history.xml", "dialog_knowledge.xml", "item_history.xml",
+                "item_knowledge.xml"}) {
+            String x = read(LAYOUT + f);
+            assertFalse(f + " still inflates a platform CheckBox", x.contains("<CheckBox"));
+            assertFalse(f + " still uses the retired Check style",
+                    x.contains("style=\"@style/Check\""));
+        }
+        String main = read(LAYOUT + "activity_main.xml");
+        int switches = main.split("<com\\.samo\\.quizlite\\.UiSwitch", -1).length - 1;
+        assertTrue("service and detail pages use the one pill switch (found " + switches + ")",
+                switches >= 8);
+        assertTrue("preview stage with skeleton and trigger",
+                main.contains("@style/Stage") && main.contains("@+id/stage_skeleton")
+                        && main.contains("@+id/stage_trigger"));
+        assertTrue("answer card surface", main.contains("@drawable/bg_answer"));
+
+        String sw = read(SRC + "UiSwitch.java");
+        assertTrue("switch keeps the Checkable contract", sw.contains("extends CompoundButton"));
+        assertTrue("switch geometry is token based", sw.contains("R.dimen.switch_width"));
+        assertTrue("switch honours reduced motion", sw.contains("Motion.reduced"));
+
+        for (String f : new String[]{"MainActivity.java", "KnowledgeActivity.java",
+                "FilterActivity.java", "HistoryActivity.java"}) {
+            String a = read(SRC + f);
+            assertFalse(f + " still calls platform Toast", a.contains("Toast.makeText"));
+            assertTrue(f + " delegates to UiToast", a.contains("UiToast.show(this, s)"));
+        }
+        assertTrue("one dark pill", read(SRC + "UiToast.java")
+                .contains("R.drawable.bg_toast"));
+        assertTrue("history rows show provenance",
+                read(LAYOUT + "item_history.xml").contains("@+id/src"));
+        String rules = read("UI_RULES.md");
+        for (String s : new String[]{"主壳页", "详情页", "列表页", "表单页", "弹层",
+                "标准组件清单", "样式黑名单"}) {
+            assertTrue("UI_RULES.md missing " + s, rules.contains(s));
+        }
+        String styles = read("app/src/main/res/values/styles.xml");
+        for (String s : new String[]{"SwitchRow", "PermBar", "StatusStrip", "Stage",
+                "SkeletonLine", "StageTrigger", "SourceChip"}) {
+            assertTrue("styles.xml missing " + s, styles.contains("name=\"" + s + "\""));
+        }
+        assertFalse("no platform CheckBox tint", styles.contains("buttonTint"));
     }
 }

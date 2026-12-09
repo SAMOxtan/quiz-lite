@@ -55,4 +55,20 @@
     <color name="segment_selected_stroke">#243B54C4</color>
     <color name="segment_selected">#2A3358</color>
     <color name="segment_unselected">#232A3C</color>
+
+    <!-- v0.11.2 component shapes. Mirrors values/colors.xml names. -->
+    <color name="switch_thumb">#EDF0FA</color>
+    <color name="switch_track_off">#2C3448</color>
+    <color name="permbar_track">#2C3448</color>
+    <color name="permbar_ok">#7FD8B4</color>
+    <color name="permbar_miss">#F29AA4</color>
+    <color name="dot_ring_ok">#247FD8B4</color>
+    <color name="dot_ring_off">#1EF29AA4</color>
+    <color name="skeleton">#337884A6</color>
+    <color name="stage_start">#252C40</color>
+    <color name="stage_end">#1E2434</color>
+    <color name="answer_bg">#1A1E2B</color>
+    <color name="answer_text">#EDF0FA</color>
+    <color name="toast_bg">#232A3C</color>
+    <color name="toast_text">#FFFFFF</color>
 </resources>

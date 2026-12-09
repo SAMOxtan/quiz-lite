@@ -17,15 +17,14 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,8 +39,8 @@ public class MainActivity extends Activity {
     private Spinner preset;
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
     private EditText knowledgeMaxChars;
-    private CheckBox fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
-    private CheckBox knowledgeEnabled, ragFallbackWholeLibrary;
+    private UiSwitch fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
+    private UiSwitch knowledgeEnabled, ragFallbackWholeLibrary;
     private TextView result, status, accentText;
     private TextView[] navButtons;
     private View[] groupViews;
@@ -52,6 +51,8 @@ public class MainActivity extends Activity {
     // v5: service page status, connection detail page and radio profile list
     private boolean detailMode = false;
     private TextView permSummary, permA11yState, permOverlayState;
+    private ProgressBar permBar;
+    private View modelDot;
     private TextView modelStripName, modelStripMeta, activeStripLabel, editTitle, connResult;
     private LinearLayout profileList;
     private Button testInCard;
@@ -176,6 +177,8 @@ public class MainActivity extends Activity {
         permSummary = findViewById(R.id.perm_summary);
         permA11yState = findViewById(R.id.perm_a11y_state);
         permOverlayState = findViewById(R.id.perm_overlay_state);
+        permBar = findViewById(R.id.perm_bar);
+        modelDot = findViewById(R.id.model_dot);
         modelStripName = findViewById(R.id.model_strip_name);
         modelStripMeta = findViewById(R.id.model_strip_meta);
         activeStripLabel = findViewById(R.id.active_strip_label);
@@ -249,6 +252,9 @@ public class MainActivity extends Activity {
         findViewById(R.id.open_a11y).setOnClickListener(v -> openAccessibilitySettings());
         findViewById(R.id.open_overlay).setOnClickListener(v -> openOverlaySettings());
         findViewById(R.id.open_connection).setOnClickListener(v -> {
+            Motion.press(v); openConnection();
+        });
+        findViewById(R.id.model_strip).setOnClickListener(v -> {
             Motion.press(v); openConnection();
         });
         findViewById(R.id.detail_back).setOnClickListener(v -> closeConnection());
@@ -951,6 +957,16 @@ public class MainActivity extends Activity {
         boolean overlay = overlayGranted();
         int ready = (a11y ? 1 : 0) + (overlay ? 1 : 0);
         if (permSummary != null) permSummary.setText(ready + " / 2 已就绪");
+        if (permBar != null) {
+            boolean all = ready == 2;
+            permBar.setProgressDrawable(getDrawable(all
+                    ? R.drawable.progress_permbar : R.drawable.progress_permbar_miss));
+            permBar.setProgress(ready);
+        }
+        if (modelDot != null) {
+            modelDot.setBackgroundResource(ready == 2
+                    ? R.drawable.bg_dot_ok : R.drawable.bg_dot_off);
+        }
         statePill(permA11yState, a11y, "已开启", "去开启");
         statePill(permOverlayState, overlay, "已授权", "去授权");
     }
@@ -1130,7 +1146,7 @@ public class MainActivity extends Activity {
         try { return Integer.parseInt(text(e)); } catch (Exception ex) { return fallback; }
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void toast(String s) { UiToast.show(this, s); }
 
     @Override
     protected void onDestroy() {

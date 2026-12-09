@@ -14,12 +14,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -511,7 +509,7 @@ public class KnowledgeActivity extends Activity {
         EditText name = v.findViewById(R.id.k_name);
         EditText packages = v.findViewById(R.id.k_packages);
         EditText content = v.findViewById(R.id.k_content);
-        CheckBox enabled = v.findViewById(R.id.k_enabled);
+        UiSwitch enabled = v.findViewById(R.id.k_enabled);
         TextView hint = v.findViewById(R.id.k_hint);
         TextView pick = v.findViewById(R.id.pick_pkg);
         TextView delete = v.findViewById(R.id.k_delete);
@@ -1073,7 +1071,7 @@ public class KnowledgeActivity extends Activity {
         return getResources().getColor(res);
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void toast(String s) { UiToast.show(this, s); }
 
     // ------------------------------------------------------------------ adapter
 
