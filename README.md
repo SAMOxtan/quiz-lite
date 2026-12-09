@@ -1,6 +1,12 @@
-> **feature/hybrid-webui（v0.12.0，未合入 main）· 设置域 HTML 化**
+> **v0.12.0（2026-12-10）· Hybrid WebUI 分支验证版（feature/hybrid-webui）**
 >
-> 本分支把设置界面改成 WebView 直接渲染 `design/ui-v5.html`（`<style>` 与 `<body>` 字节一致，由 `tools/ui_contract.py` §10 锁定），行为层走 `HybridBridge` 的 4 个方法；跨应用悬浮答案卡与 `SafeModeActivity` 保持原生。完整架构、桥接口清单、安全配置与已知边界见 `HYBRID_WEBUI.md`。`versionCode 32 / versionName 0.12.0`。**这是功能分支验证版，不替代 main 上的正式 Release。**
+> 设置域改用 WebView 直接渲染 `design/ui-v5.html`：`<style>` 与 `<body>` 字节级复制并由 `tools/ui_contract.py` §10 锁定，行为层经 `HybridBridge` 的 4 个方法调用真实 store。跨应用悬浮答案卡与 `SafeModeActivity` 保持原生。完整架构见 `HYBRID_WEBUI.md`。
+>
+> - **这不是合入 main 的版本**：main 仍是 v0.11.9（`087b556`）。本版仅供真机验证 WebView 渲染与 JSBridge，不替代正式主线。
+> - **CI**：`quality`（preflight / UI 契约）+ 单变体 `assembleRelease` + 私有 keystore 签名 + AOSP API 31 模拟器冒烟全绿；logcat 实测 `WEBUI_BRIDGE_OK __qlReady ran with the native QL bridge`。
+> - **真机测试重点**：CSS（圆角/阴影/grid/gap/semibold/深色变量）是否渲染、权限行跳转与回刷、连接配置单选切换与测试连接、三个子页是否拿到真实数据、切深色后触发一次答题看跨应用答案卡是否同色、WebView 起不来时是否回退原生设置页。
+> - **已知边界**：HarmonyOS 兼容层 WebView 内核是否完整支持 CSS 与 WasmGC 仍未验；需要文件选择器的动作转发原生 Activity；进程内有两个 WebView 上下文；`uiautomator` 取不到 WebView DOM 文本。
+> - `versionCode 32 / versionName 0.12.0`。检索 / wasm / 增强解析 / 签名链路一行未动。
 >
 > **v0.11.9（2026-12-09）· 修复「很多文字重叠」**：先拿运行时证据再动手，没有靠静态断言猜。
 >
