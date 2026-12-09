@@ -917,56 +917,71 @@ jobs:
           ls -l /dev/kvm || echo "::warning::/dev/kvm 不存在，将退化为软件模拟（仍能跑，只是慢）"
           grep -c -E 'vmx|svm' /proc/cpuinfo || true
 
-      - name: Launch smoke test on AOSP API 31 (no GMS, closest to a trimmed ROM)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 31
-          arch: x86_64
-          target: default
-          ram-size: 2048M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            set -uo pipefail
-            DIAG="$GITHUB_WORKSPACE/smoke-diag.txt"
-            : > "$DIAG"
-            collect() {
-              echo "=== adb devices ===" >> "$DIAG"; adb devices >> "$DIAG" 2>&1 || true
-              echo "=== logcat (crash+main) ===" >> "$DIAG"
-              adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
-              cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true
-              {
-                echo '### 模拟器冒烟诊断'
-                echo '```text'
-                tail -120 "$DIAG"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-            }
-            trap collect EXIT
+      - name: Boot emulator + install + launch + logcat smoke
+        shell: bash
+        timeout-minutes: 18
+        run: |
+          set -u
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          DIAG="$GITHUB_WORKSPACE/smoke-diag.txt"
+          ELOG="$RUNNER_TEMP/emulator.log"
+          : > "$DIAG"; : > "$ELOG"
 
-            echo "=== step 1: locate APK ==="
-            APK=$(find dist -name '*.apk' ! -name '*enhanced*' -print -quit)
-            echo "APK=$APK"
-            test -n "$APK" || { echo "NO_APK_FOUND"; exit 1; }
-            echo "=== step 2: install ==="
-            adb install -r "$APK" 2>&1 | tee -a "$DIAG" || { echo "ADB_INSTALL_FAILED"; exit 1; }
-            echo "=== step 3: clear logcat + launch ==="
-            adb logcat -c || true
-            adb shell am start -n com.samo.quizlite/.SafeModeActivity 2>&1 | tee -a "$DIAG" \
-              || { echo "AM_START_FAILED"; exit 1; }
-            sleep 8
-            echo "=== step 4: assert ==="
-            if grep -q "FATAL EXCEPTION" "$DIAG"; then
-              echo "::error::启动崩溃（FATAL EXCEPTION）"
-              exit 1
-            fi
-            PID=$(adb shell pidof com.samo.quizlite || true)
-            echo "pid=$PID"
-            if [ -z "$PID" ]; then
-              echo "::error::进程未存活，启动失败"
-              exit 1
-            fi
-            echo "DEVICE_SMOKE_OK pid=$PID  API31 AOSP: installs, launches, stays alive"
+          echo "=== create AVD ===" | tee -a "$DIAG"
+          echo "no" | avdmanager create avd -n qlite \
+            -k "system-images;android-31;default;x86_64" --force >> "$DIAG" 2>&1 \
+            || { echo "AVD_CREATE_FAILED"; cat "$DIAG"; exit 1; }
+
+          echo "=== boot emulator ===" | tee -a "$DIAG"
+          nohup emulator -avd qlite -no-window -gpu swiftshader_indirect \
+            -no-snapshot -noaudio -no-boot-anim -no-boot-anim \
+            > "$ELOG" 2>&1 &
+          EMU_PID=$!
+          echo "emulator pid=$EMU_PID" | tee -a "$DIAG"
+
+          timeout 300 adb wait-for-device >> "$DIAG" 2>&1 \
+            || { echo "ADB_WAIT_FAILED"; tail -60 "$ELOG" >> "$DIAG"; exit 1; }
+          BOOT=""
+          for i in $(seq 1 90); do
+            BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            [ "$BOOT" = "1" ] && break
+            sleep 4
+          done
+          echo "sys.boot_completed=$BOOT" | tee -a "$DIAG"
+          if [ "$BOOT" != "1" ]; then
+            echo "EMULATOR_BOOT_TIMEOUT"; tail -80 "$ELOG" >> "$DIAG"; exit 1
+          fi
+
+          echo "=== locate APK ===" | tee -a "$DIAG"
+          APK=$(find dist -name '*.apk' ! -name '*enhanced*' -print -quit)
+          echo "APK=$APK" | tee -a "$DIAG"
+          test -n "$APK" || { echo "NO_APK_FOUND"; exit 1; }
+
+          echo "=== install ===" | tee -a "$DIAG"
+          adb install -r "$APK" >> "$DIAG" 2>&1 || { echo "ADB_INSTALL_FAILED"; exit 1; }
+          adb logcat -c || true
+          echo "=== launch ===" | tee -a "$DIAG"
+          adb shell am start -n com.samo.quizlite/.SafeModeActivity >> "$DIAG" 2>&1 \
+            || { echo "AM_START_FAILED"; exit 1; }
+          sleep 8
+          echo "=== collect logcat ===" | tee -a "$DIAG"
+          adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
+          cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true
+
+          if grep -q "FATAL EXCEPTION" "$DIAG"; then
+            echo "::error::启动崩溃（FATAL EXCEPTION）"; exit 1
+          fi
+          PID=$(adb shell pidof com.samo.quizlite || true)
+          echo "pid=$PID" | tee -a "$DIAG"
+          if [ -z "$PID" ]; then echo "::error::进程未存活"; exit 1; fi
+          echo "DEVICE_SMOKE_OK pid=$PID  API31 AOSP: installs, launches, stays alive"
+          {
+            echo '### 模拟器冒烟通过'
+            echo '```text'
+            tail -25 "$DIAG"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          kill "$EMU_PID" 2>/dev/null || true
 
       # Job logs are frequently unreachable from this environment (the Azure
       # blob endpoint is blocked by policy). Mirror the diagnostics into a
@@ -993,7 +1008,11 @@ jobs:
           BODY+="system-images: $(sdkmanager --list_installed 2>/dev/null | grep 'system-images' || echo none)\n"
           BODY+="APKs: $(find dist -name '*.apk' -printf '%f %s bytes\n' 2>/dev/null || echo none)\n"
           if [ -f smoke-diag.txt ]; then
-            BODY+="\n--- smoke-diag.txt ---\n$(tail -80 smoke-diag.txt)\n"
+            BODY+="\n--- smoke-diag.txt ---\n$(tail -100 smoke-diag.txt)\n"
+          fi
+          ELOG="$RUNNER_TEMP/emulator.log"
+          if [ -f "$ELOG" ]; then
+            BODY+="\n--- emulator.log (last 60) ---\n$(tail -60 "$ELOG")\n"
           fi
           BODY+="\`\`\`\n"
           python3 - "$BODY" <<'PY'
