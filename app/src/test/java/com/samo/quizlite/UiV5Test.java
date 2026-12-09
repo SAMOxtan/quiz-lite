@@ -300,12 +300,17 @@ public class UiV5Test {
         assertTrue("the user's opacity really reaches the real card",
                 ov.contains("root.setBackground(Ui.answerCardSurface(context, alpha))"));
         assertTrue("the real card carries provenance", ov.contains("renderSources"));
+        // Only the CARD segment: the trigger button legitimately uses Color.WHITE.
+        String cardSeg = prev.substring(
+                prev.indexOf("public static LinearLayout createCard"),
+                prev.indexOf("public static void applyAlpha"));
         assertFalse("preview no longer hand-draws a dark card",
-                prev.contains("cardColor(") || prev.contains("Color.WHITE"));
+                cardSeg.contains("cardColor(") || cardSeg.contains("Color.WHITE")
+                        || cardSeg.contains("setShadowLayer"));
         assertFalse("no explanatory waffle in the preview", prev.contains("按钮为示意"));
         String qc = read(SRC + "QuizController.java");
         assertTrue("every card.show clears or sets provenance",
-                qc.count("card.setSources(") >= qc.count("card.show("));
+                occurrences(qc, "card.setSources(") >= occurrences(qc, "card.show("));
 
         assertTrue("history hit filters and inline expansion",
                 read(LAYOUT + "activity_history.xml").contains("@+id/hist_chip_hit")
@@ -317,5 +322,15 @@ public class UiV5Test {
         assertTrue("night themes are not Light-based",
                 read("app/src/main/res/values-night/styles.xml")
                         .contains("Theme.Material.NoActionBar"));
+    }
+
+    /** Java has no String.count(): keep the provenance invariant countable. */
+    private static int occurrences(String s, String sub) {
+        int n = 0, i = 0;
+        while ((i = s.indexOf(sub, i)) >= 0) {
+            n++;
+            i += sub.length();
+        }
+        return n;
     }
 }
