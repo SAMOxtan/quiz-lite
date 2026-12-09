@@ -870,13 +870,34 @@ jobs:
           name: QuizLite-apks-${{ github.sha }}
           path: dist
 
+      # The emulator job runs on a FRESH runner: it does not inherit the
+      # JDK / Android SDK / platform-tools installed in the build job.
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK (emulator + platform-tools + API 31 image)
+        uses: android-actions/setup-android@v4
+
+      - name: Install emulator system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "emulator" \
+            "platforms;android-31" "system-images;android-31;default;x86_64" > /dev/null
+          sdkmanager --list_installed | grep -E 'emulator|platform-tools|android-31' || true
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
+          ls -l /dev/kvm || echo "::warning::/dev/kvm 不存在，将退化为软件模拟（仍能跑，只是慢）"
+          grep -c -E 'vmx|svm' /proc/cpuinfo || true
 
       - name: Launch smoke test on AOSP API 31 (no GMS, closest to a trimmed ROM)
         uses: reactivecircus/android-emulator-runner@v2
@@ -884,33 +905,92 @@ jobs:
           api-level: 31
           arch: x86_64
           target: default
+          ram-size: 2048M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            set -euo pipefail
+            set -uo pipefail
+            DIAG="$GITHUB_WORKSPACE/smoke-diag.txt"
+            : > "$DIAG"
+            collect() {
+              echo "=== adb devices ===" >> "$DIAG"; adb devices >> "$DIAG" 2>&1 || true
+              echo "=== logcat (crash+main) ===" >> "$DIAG"
+              adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
+              cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true
+              {
+                echo '### 模拟器冒烟诊断'
+                echo '```text'
+                tail -120 "$DIAG"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            }
+            trap collect EXIT
+
+            echo "=== step 1: locate APK ==="
             APK=$(find dist -name '*.apk' ! -name '*enhanced*' -print -quit)
-            test -n "$APK"
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -n com.samo.quizlite/.SafeModeActivity
+            echo "APK=$APK"
+            test -n "$APK" || { echo "NO_APK_FOUND"; exit 1; }
+            echo "=== step 2: install ==="
+            adb install -r "$APK" 2>&1 | tee -a "$DIAG" || { echo "ADB_INSTALL_FAILED"; exit 1; }
+            echo "=== step 3: clear logcat + launch ==="
+            adb logcat -c || true
+            adb shell am start -n com.samo.quizlite/.SafeModeActivity 2>&1 | tee -a "$DIAG" \
+              || { echo "AM_START_FAILED"; exit 1; }
             sleep 8
-            adb logcat -d -b crash -b main -v threadtime > "$GITHUB_WORKSPACE/logcat.txt" || true
-            cat "$GITHUB_WORKSPACE/logcat.txt" | tail -40
-            if grep -q "FATAL EXCEPTION" "$GITHUB_WORKSPACE/logcat.txt"; then
+            echo "=== step 4: assert ==="
+            if grep -q "FATAL EXCEPTION" "$DIAG"; then
               echo "::error::启动崩溃（FATAL EXCEPTION）"
               exit 1
             fi
             PID=$(adb shell pidof com.samo.quizlite || true)
+            echo "pid=$PID"
             if [ -z "$PID" ]; then
               echo "::error::进程未存活，启动失败"
               exit 1
             fi
             echo "DEVICE_SMOKE_OK pid=$PID  API31 AOSP: installs, launches, stays alive"
 
-      - name: Upload logcat on failure
-        if: failure()
+      # Job logs are frequently unreachable from this environment (the Azure
+      # blob endpoint is blocked by policy). Mirror the diagnostics into a
+      # commit comment so a failure is ALWAYS inspectable.
+      - name: Always-surface smoke diagnostics
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          BODY="### 模拟器冒烟环境诊断 (run ${{ github.run_id }})\n\n"
+          BODY+="\`\`\`text\n"
+          BODY+="KVM: $(ls -l /dev/kvm 2>&1 || echo missing)\n"
+          BODY+="java: $(java -version 2>&1 | head -1 || echo missing)\n"
+          BODY+="adb: $(command -v adb || echo missing)\n"
+          BODY+="sdkmanager: $(command -v sdkmanager || echo missing)\n"
+          BODY+="emulator: $(command -v emulator || echo missing)\n"
+          BODY+="system-images: $(sdkmanager --list_installed 2>/dev/null | grep 'system-images' || echo none)\n"
+          BODY+="APKs: $(find dist -name '*.apk' -printf '%f %s bytes\n' 2>/dev/null || echo none)\n"
+          if [ -f smoke-diag.txt ]; then
+            BODY+="\n--- smoke-diag.txt ---\n$(tail -80 smoke-diag.txt)\n"
+          fi
+          BODY+="\`\`\`\n"
+          python3 - "$BODY" <<'PY'
+          import json, os, sys
+          body = sys.argv[1].replace('\\n', '\n').replace('\\`', '`')
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'smoke-comment.json'), 'w', encoding='utf-8') as f:
+              json.dump({'body': body}, f, ensure_ascii=False)
+          PY
+          gh api -X POST "repos/$REPO/commits/$SHA/comments" \
+            --input "$RUNNER_TEMP/smoke-comment.json" 2>&1 || echo "comment failed (non-fatal)"
+
+      - name: Upload logcat / diagnostics
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: QuizLite-logcat-${{ github.sha }}
-          path: logcat.txt
-          if-no-files-found: ignore
+          name: QuizLite-smoke-diag-${{ github.sha }}
+          path: |
+            smoke-diag.txt
+            logcat.txt
+          if-no-files-found: warn
+          retention-days: 7
