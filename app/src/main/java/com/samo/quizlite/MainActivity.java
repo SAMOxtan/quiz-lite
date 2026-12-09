@@ -2,6 +2,7 @@ package com.samo.quizlite;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -33,6 +34,13 @@ import java.util.concurrent.Executors;
 
 /** The settings screen. All chrome is platform-only: no Material Components dependency. */
 public class MainActivity extends Activity {
+
+    /** Apply the user's light/dark override BEFORE any resource is resolved. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(ThemeAppearance.wrap(base));
+    }
+
     private final ExecutorService network = Executors.newSingleThreadExecutor();
 
     private QuizPrefs prefs;
@@ -193,6 +201,7 @@ public class MainActivity extends Activity {
         ThemeColors.apply(this, 0);          // full-bleed header has no corner radius
         applyEdgeToEdge();
         buildThemeDots();
+        buildAppearanceModes();
         setupNav();
         animateCards();
 
@@ -411,6 +420,32 @@ public class MainActivity extends Activity {
             row.addView(dot);
         }
         accentText.setText("当前：" + labelOf(current));
+    }
+
+    /** system / light / dark. Three chips, same component as the other filters. */
+    private void buildAppearanceModes() {
+        LinearLayout row = findViewById(R.id.appearance_modes);
+        if (row == null) return;
+        row.removeAllViews();
+        String current = prefs.getAppearance();
+        for (int i = 0; i < ThemeAppearance.MODES.length; i++) {
+            final int idx = i;
+            boolean on = ThemeAppearance.MODES[i].equals(current);
+            TextView chip = Ui.chip(this, ThemeAppearance.LABELS[i], on);
+            chip.setOnClickListener(v -> {
+                Motion.press(v);
+                if (ThemeAppearance.MODES[idx].equals(prefs.getAppearance())) return;
+                prefs.setAppearance(ThemeAppearance.MODES[idx]);
+                // Both non-Activity windows hold a Context; rebuild them so the
+                // answer card and the trigger button pick up the new appearance.
+                try { if (overlayPreview != null) overlayPreview.hide(); }
+                catch (Throwable ignored) {}
+                try { QuizController.rebuildOverlay(this); }
+                catch (Throwable ignored) {}
+                recreate();   // Activities re-attach with the overridden Configuration
+            });
+            row.addView(chip);
+        }
     }
 
     private String labelOf(String mode) {

@@ -31,6 +31,13 @@ import java.util.concurrent.Executors;
 
 /** Local browsing of past Q&amp;A. All reads happen on a background thread. */
 public class HistoryActivity extends Activity {
+
+    /** Apply the user's light/dark override BEFORE any resource is resolved. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(ThemeAppearance.wrap(base));
+    }
+
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<HistoryStore.Entry> data = new ArrayList<>();
     private final List<HistoryStore.Entry> allData = new ArrayList<>();

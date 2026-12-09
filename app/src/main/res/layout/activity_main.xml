@@ -410,6 +410,18 @@
 
                     <LinearLayout android:id="@+id/card_theme" style="@style/Card">
                         <TextView style="@style/CardTitle" android:text="@string/ui_main_33" />
+
+                        <TextView style="@style/FieldLabel"
+                            android:layout_marginTop="0dp"
+                            android:text="@string/ui_main_appearance_mode" />
+                        <LinearLayout
+                            android:id="@+id/appearance_modes"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical" />
+                        <View style="@style/InnerDivider" />
+
                         <LinearLayout
                             android:id="@+id/theme_dots"
                             android:layout_width="match_parent"

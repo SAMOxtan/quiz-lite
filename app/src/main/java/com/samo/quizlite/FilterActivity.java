@@ -1,6 +1,7 @@
 package com.samo.quizlite;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -24,6 +25,13 @@ import java.util.List;
  * Pure platform widgets, no XML layout, no third-party dependency.
  */
 public class FilterActivity extends Activity {
+
+    /** Apply the user's light/dark override BEFORE any resource is resolved. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(ThemeAppearance.wrap(base));
+    }
+
     private static final int FILTER_ALL = 0;
     private static final int FILTER_APP = 1;
 

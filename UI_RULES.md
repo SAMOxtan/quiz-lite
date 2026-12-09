@@ -113,3 +113,19 @@ surface-2 底、品牌色符号，或按语义的 scope/badge）；中间主标�
 **改契约前必须回读设计稿原文**：v0.11.2 曾把设计稿里真实存在的
 「管理模型配置」按钮断言成违规并锁进测试。任何一条断言如果不能在设计稿
 里指出对应行，就不该写进契约。
+
+## 明暗模式（v0.11.8 起）
+
+这是**功能新增**，不是对 `design/ui-v5.html` 的还原：演示稿的深浅切换按钮代表系统/演示态，不对应 App 的设置项。
+
+| 规则 | 内容 |
+|---|---|
+| 默认值 | **跟随系统**，`theme_appearance=system`。此路径 `ThemeAppearance.wrap()` 原样返回 Context，行为与 v0.11.7 完全一致，不允许引入任何回归。 |
+| 可选项 | `system / light / dark`，三选一，用与筛选 chips 相同的 `Ui.chip()` 组件呈现在「主题」卡片内。 |
+| 单一来源 | 明暗只由 `ThemeAppearance.isDark(Context)` 判定；`ThemeColors.isDark()` 必须委托它。禁止在别处直接读 `uiMode`。 |
+| 资源一致性 | override 施加在 **Context 的 Configuration** 上（`createConfigurationContext`），不是仅靠一个 boolean。`-night` 资源限定符、`Ui.color()`、系统栏外观、品牌 ramp 因此同源。 |
+| 必须 wrap 的窗口 | 4 个主 Activity（`attachBaseContext`）、`QuizOverlay`、`OverlayPreview`。**任何绘制 UI 的 Context 都要 wrap**，否则跨应用浮层会与设置页分色。 |
+| 切换动作 | 写 prefs（同步 commit）→ 隐藏预览 → `QuizController.rebuildOverlay()` 重建长生命周期浮层 → `recreate()`。缺少重建那一步，悬浮答案卡会保留旧色。 |
+| 有意例外 | `SafeModeActivity` / `CrashLog.showSafeScreen` 固定亮色纯平台主题，是启动链的诊断网，preflight 有硬断言；它不跟随明暗偏好，也不 wrap。 |
+| 兜底 | `wrap()` 全程 `catch(Throwable)`，失败返回原 Context。明暗是外观，启动不是。 |
+

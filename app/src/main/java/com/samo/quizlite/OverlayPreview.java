@@ -79,7 +79,8 @@ public final class OverlayPreview {
     private Style style;
 
     public OverlayPreview(Context context) {
-        ctx = context.getApplicationContext();
+        Context app = context.getApplicationContext();
+        ctx = ThemeAppearance.wrap(app == null ? context : app);
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
     }
 

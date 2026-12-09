@@ -74,7 +74,8 @@ public class QuizOverlay {
     private int cardButtonTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
 
     public QuizOverlay(Context context) {
-        this.context = context.getApplicationContext();
+        Context app = context.getApplicationContext();
+        this.context = ThemeAppearance.wrap(app == null ? context : app);
         this.wm = (WindowManager) this.context.getSystemService(Context.WINDOW_SERVICE);
     }
 

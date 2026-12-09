@@ -75,6 +75,7 @@
     <string name="ui_main_31">知识库 · 导入与管理</string>
     <string name="ui_main_32">读屏过滤规则</string>
     <string name="ui_main_33">主题</string>
+    <string name="ui_main_appearance_mode">明暗模式</string>
     <string name="ui_main_34">悬浮框与触发按钮</string>
     <string name="ui_main_35">不透明度</string>
     <string name="ui_main_36">自动收起（秒，0=常驻）</string>

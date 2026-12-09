@@ -1,6 +1,7 @@
 package com.samo.quizlite;
 
 import android.app.Activity;
+import android.content.Context;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
@@ -35,6 +36,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Create / edit / import knowledge bases bound to foreground app packages. */
 public class KnowledgeActivity extends Activity {
+
+    /** Apply the user's light/dark override BEFORE any resource is resolved. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(ThemeAppearance.wrap(base));
+    }
+
     private static final int REQ_IMPORT = 41;
     private static final int REQ_SNAPSHOT = 42;
     private static final int REQ_EXPORT = 43;

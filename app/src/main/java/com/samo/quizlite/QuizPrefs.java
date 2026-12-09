@@ -181,9 +181,17 @@ public class QuizPrefs {
         sp.edit().putBoolean("floating_trigger", v).commit();
     }
 
-    /** wallpaper / indigo / teal / coral / violet */
+    /** wallpaper / indigo / teal / coral / violet : the colour SEED, not light/dark. */
     public String getThemeMode() { return safeString("theme_mode", ThemeColors.WALLPAPER); }
     public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }
+
+    /** system / light / dark : the light-dark appearance. Default follows the OS. */
+    public String getAppearance() { return safeString("theme_appearance", ThemeAppearance.SYSTEM); }
+    public void setAppearance(String v) {
+        String m = ThemeAppearance.LIGHT.equals(v) || ThemeAppearance.DARK.equals(v)
+                ? v : ThemeAppearance.SYSTEM;
+        sp.edit().putString("theme_appearance", m).commit();
+    }
 
     /** Master switch for the read-screen filter rules (v5 "读屏过滤" row). */
     public boolean isFilterEnabled() { return sp.getBoolean("filter_enabled", true); }

@@ -305,6 +305,23 @@ public final class QuizController {
         };
     }
 
+    /**
+     * The overlay is a long-lived static window, not an Activity: recreate() on
+     * the settings screen does NOT rebuild it. Called only on an appearance
+     * switch so the card, sources and trigger button use the new Context.
+     */
+    static synchronized void rebuildOverlay(Context context) {
+        Context raw = context.getApplicationContext();
+        Context app = ThemeAppearance.wrap(raw == null ? context : raw);
+        QuizOverlay old = overlay;
+        if (old != null) {
+            try { old.hide(); } catch (Throwable ignored) {}
+            try { old.setTriggerButton(false, null, null); } catch (Throwable ignored) {}
+        }
+        overlay = new QuizOverlay(app);
+        applyTriggerButton(app);
+    }
+
     /** Called by MainActivity / notification toggle after saving or changing settings. */
     public static void onSettingsChanged(Context context) {
         Context app = context.getApplicationContext();

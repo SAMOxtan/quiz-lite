@@ -1,3 +1,12 @@
+> **v0.11.8（2026-12-09）· 明暗模式**：默认仍**跟随系统**，新增用户主动配置「跟随系统 / 亮色 / 暗色」三选。分 2 批改、每批单独验证，零第三方依赖。
+>
+> - **批 1 · 机制**：新增 `ThemeAppearance`（`system/light/dark`，默认 `system`）；`QuizPrefs` 存 `theme_appearance`，与原有 `theme_mode`（配色种子 **不是明暗**）分开；`ThemeColors.isDark()` 委托给它；4 个主 Activity 在 `attachBaseContext` 应用 override；`QuizOverlay` / `OverlayPreview` 构造时 wrap 自己的 application Context，保证跨应用浮层与设置页同色。
+> - **关键实现选择**：override 施加在 **Context 的 Configuration**（`createConfigurationContext`）而非仅一个 boolean，否则 `-night` 资源限定符、`Ui.color()`、系统栏外观会各自读到不同的明暗。**默认 system 路径原样返回原 Context、不进 override**，行为与上一版逐字节一致；`wrap()` 全程 `catch(Throwable)` 回退原 Context。
+> - **批 2 · UI 与联动**：「主题」卡片内新增 3 个 chip（复用 `Ui.chip()`）；切换时同步 commit → 隐藏预览 → `QuizController.rebuildOverlay()` 重建长生命周期浮层（它是 static 窗口，`recreate()` 不会重建它）→ `recreate()` 让 Activity 重新 attach。
+> - **本轮未新增契约断言**（沿用 v0.11.6 口径）：文本断言证明不了资源限定符与跨窗口行为，由静态闸门防回归、模拟器冒烟防崩溃。
+> - **如实边界**：`SafeModeActivity` / 崩溃安全页仍固定亮色纯平台主题（启动链诊断网，preflight 硬断言锁着，不跟随偏好）；主动亮/暗路径走 `createConfigurationContext`，AOSP 冒烟验过启动与 inflate，**HarmonyOS 兼容层是否完整支持仍无真机证据**；切换时若答案卡正在显示会被重建而消失；`ThemeAppearance.LABELS` 三个中文标签是 Java 常量（与既有 `ThemeColors.LABELS` 同风格），Java 中文硬编码的既有边界仍在。
+> - `versionCode 30 / versionName 0.11.8`。**检索、wasm、增强解析、签名链路一行未动。**
+>
 > **v0.11.7（2026-12-09）· 样式逐项核查轮**：不再批量断言，改为按组件清单**一个一个**比对 `design/ui-v5.html` 的每条 CSS 规则与 XML / Java 实现值，共复核 28 项。按新口径分 3 批改、每批单独跑闸门，零第三方组件。
 >
 > - **批 1 · 基准**：设计稿深色模式漏写 `.btn.primary` 文字色覆盖（实现用 `on_brand #12162A`，对比度 9:1；设计稿若按白字只有 1.9:1）。补齐基准，避免以后照着设计稿把 APK 改回去。

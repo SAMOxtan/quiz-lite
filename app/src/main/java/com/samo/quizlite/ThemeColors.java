@@ -2,7 +2,6 @@ package com.samo.quizlite;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -40,9 +39,9 @@ public final class ThemeColors {
         public boolean dark;
     }
 
+    /** Delegated so LIGHT/DARK overrides and the -night resources never diverge. */
     public static boolean isDark(Context c) {
-        int mask = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return mask == Configuration.UI_MODE_NIGHT_YES;
+        return ThemeAppearance.isDark(c);
     }
 
     public static int presetSeed(String mode) {
