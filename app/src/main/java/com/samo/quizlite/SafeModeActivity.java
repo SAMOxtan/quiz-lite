@@ -26,7 +26,7 @@ public class SafeModeActivity extends Activity {
 
         String log;
         try {
-            log = CrashLog.read(this);
+            log = CrashLog.readIfCurrent(this);
         } catch (Throwable t) {
             log = null;
         }
@@ -45,7 +45,7 @@ public class SafeModeActivity extends Activity {
             // Even forwarding can fail if MainActivity cannot be instantiated.
             // Record it and show the diagnostics screen instead of a bare crash.
             try { CrashLog.record(this, t); } catch (Throwable ignored) {}
-            CrashLog.showSafeScreen(this, "无法打开主界面", CrashLog.read(this));
+            CrashLog.showSafeScreen(this, "无法打开主界面", CrashLog.readIfCurrent(this));
         }
     }
 }

@@ -38,12 +38,15 @@ public class StartupSafetyTest {
         assertFalse("no AlertDialog.show loop", c.contains("new AlertDialog"));
         assertFalse("no lambda in crash handler", c.contains("(thread, error) ->"));
         assertTrue("read catches Throwable", c.contains("catch (Throwable"));
+        assertTrue("stale-version guard", c.contains("readIfCurrent"));
+        assertTrue("distinguishes caught from uncaught",
+                c.contains("startup failure (CAUGHT") && c.contains("UNCAUGHT"));
     }
 
     @Test
     public void mainActivityIsWrappedInSafeShell() throws Exception {
         String m = read(SRC + "MainActivity.java");
-        assertTrue("reads previous crash", m.contains("CrashLog.read(this)"));
+        assertTrue("reads previous crash", m.contains("CrashLog.readIfCurrent(this)"));
         assertTrue("isolates setup", m.contains("private void setupFull()"));
         assertTrue("catches setup Throwable", m.contains("catch (Throwable t)"));
         assertTrue("setContentView guarded", m.contains("setContentView(R.layout.activity_main)"));
@@ -80,7 +83,7 @@ public class StartupSafetyTest {
         String s = read(SRC + "SafeModeActivity.java");
         assertTrue("forwards to MainActivity", s.contains("MainActivity.class"));
         assertTrue("no XML layout", !s.contains("setContentView(R.layout"));
-        assertTrue("reads crash log", s.contains("CrashLog.read(this)"));
+        assertTrue("reads crash log", s.contains("CrashLog.readIfCurrent(this)"));
     }
 
     @Test

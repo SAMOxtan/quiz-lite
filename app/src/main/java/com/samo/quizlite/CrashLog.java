@@ -66,16 +66,22 @@ public final class CrashLog {
 
     /** Record a Throwable caught inside Activity startup (not via the handler). */
     public static void record(Context app, Throwable error) {
-        record(app, Thread.currentThread(), error);
+        record(app, Thread.currentThread(), error, true);
     }
 
     private static void record(Context app, Thread thread, Throwable error) {
+        record(app, thread, error, false);
+    }
+
+    private static void record(Context app, Thread thread, Throwable error, boolean caught) {
         FileOutputStream out = null;
         try {
             StringWriter sw = new StringWriter();
             error.printStackTrace(new PrintWriter(sw));
             StringBuilder b = new StringBuilder();
-            b.append("QuizLite crash log\n")
+            b.append(caught
+                    ? "QuizLite startup failure (CAUGHT by safe shell)\n"
+                    : "QuizLite crash log (UNCAUGHT)\n")
              .append("time=").append(new SimpleDateFormat(
                      "yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(new Date())).append('\n')
              .append("version=").append(versionName(app)).append('\n')
@@ -109,6 +115,28 @@ public final class CrashLog {
         } catch (Throwable e) {
             return null;
         }
+    }
+
+    /**
+     * Like read(), but discards a log written by an older versionCode.
+     * After an over-the-air fix the stale crash must not keep trapping the
+     * user in safe mode forever -- otherwise every upgrade still looks broken.
+     */
+    public static String readIfCurrent(Context app) {
+        String s = read(app);
+        if (s == null) return null;
+        int logged = -1;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("version=\\S+ \\((\\d+)\\)").matcher(s);
+            if (m.find()) logged = Integer.parseInt(m.group(1));
+        } catch (Throwable ignored) {}
+        int now = versionCode(app);
+        if (logged > 0 && now > 0 && logged != now) {
+            clear(app);
+            return null;
+        }
+        return s;
     }
 
     public static boolean hasCrash(Context app) {
@@ -209,6 +237,15 @@ public final class CrashLog {
         lp.setMargins(0, 0, 8, 0);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private static int versionCode(Context app) {
+        try {
+            PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            return pi.versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return -1;
+        }
     }
 
     private static String versionName(Context app) {

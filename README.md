@@ -1,3 +1,9 @@
+> **v0.10.8（2026-12-09）· 真实根因修复**：拿到 HUAWEI BRA-AL00 / Android 12 (API 31) 的崩溃日志，根因是 `java.lang.ClassCastException: android.widget.FrameLayout cannot be cast to android.widget.LinearLayout`（`MainActivity.setupFull:163`）。布局 `activity_main.xml` 里 `trigger_preview_host` 是 `<FrameLayout>`（且 `addView` 用的就是 `FrameLayout.LayoutParams`），但 Java 字段声明成了 `LinearLayout`；`findViewById` 泛型擦除后是裸强转，启动时直接抛异常。**更正上一轮判断：主题属性不是这次闪退的原因**，主题瘦身仍保留（降低兼容层风险），但真正让主界面打不开的是这一行。v0.10.3–v0.10.7 全部带此错误。
+>
+> 修复：字段改回 `FrameLayout`；新增 `CastSafetyTest` 静态扫描**所有** `findViewById` 赋值，逐一比对其声明类型与布局 XML 标签，杜绝同类笔误再次流到手机上（预演结果 122 个 id / 零不匹配）；`CrashLog` 区分 `CAUGHT by safe shell` 与 `UNCAUGHT`，并新增 `readIfCurrent()`——升级后自动丢弃旧版本 `crash.log`，**覆盖安装即可直接进主界面，不必手动点「清除日志」**。
+>
+> 顺带说明：v0.10.6 的安全壳其实是**成功**的——日志正是它在 `onCreate` 的 `catch(Throwable)` 里写下的，所以用户才能复制出完整堆栈。
+>
 > **v0.10.7（2026-12-08）· 全面启动审计**：不依赖真机日志，按「v0.8.0 → HEAD」逐文件 diff + 资源/ID/API level 静态审计，修掉 7 处确定性隐患。最要命的一处是 `AppTheme` 里的 `android:windowLightStatusBar` / `windowLightNavigationBar`（API 23/27 属性）——它们在 `Activity.performCreate` 阶段解析，**早于 `onCreate()`，所以 v0.10.5/0.10.6 里所有 `try/catch` 都拦不住**，正好解释「一点图标就闪退、也看不到日志」。本版把主题瘦到只剩 `windowBackground` + 文字色，系统栏外观全部交给已加 `Throwable` 兜底的 `ThemeColors.applySystemBarAppearance()`。
 >
 > 另外新增 **`SafeModeActivity` 作为真正的 LAUNCHER**：纯平台主题、零自定义资源、零 XML 布局，只做一件事——读 `crash.log`，有记录就显示程序化全屏安全页（堆栈 + 复制 + 清除重试），没有就转发 `MainActivity`。这样即使主界面的主题、布局、初始化全炸，也一定能看到日志，不再有「闪退循环」。其余修复：`QuizApp` 先 `super.onCreate()` 再装崩溃处理器；`QuizPrefs` 改用 `getAll()` 读历史值，避免旧版本遗留的类型不一致抛 `ClassCastException`；`QuizNotifier` 通知渠道创建加兜底；`KnowledgeStore` 的 `ALTER TABLE` 改幂等（PRAGMA 查列），避免中间版本 DB 残留导致「duplicate column」把知识库页打不开；后台回调加 `isFinishing/isDestroyed`。CI 新增 `aapt2 dump badging` 断言编译产物里的 LAUNCHER 确实是 `SafeModeActivity`。

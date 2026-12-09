@@ -20,6 +20,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -70,7 +71,10 @@ public class MainActivity extends Activity {
     private SeekBar triggerSizeSeek, triggerAlphaSeek, cardTextSeek;
     private TextView triggerSizeLabel, triggerAlphaLabel, cardTextLabel;
     private TextView triggerShape, triggerColorLabel;
-    private LinearLayout triggerColors, triggerPreviewHost;
+    private LinearLayout triggerColors;
+    // Layout declares <FrameLayout>; addView() uses FrameLayout.LayoutParams.
+    // Declaring this as LinearLayout caused ClassCastException at startup.
+    private FrameLayout triggerPreviewHost;
     private String triggerShapeMode = TriggerStyle.SHAPE_CIRCLE;
     private String triggerColorMode = TriggerStyle.COLOR_BRAND;
 
@@ -80,7 +84,7 @@ public class MainActivity extends Activity {
 
         // 1) A previous crash means the full UI is unsafe on this device. Show
         //    a programmatic, dependency-free screen with the full stack trace.
-        String previous = CrashLog.read(this);
+        String previous = CrashLog.readIfCurrent(this);
         if (previous != null) {
             CrashLog.showSafeScreen(this, "检测到上次启动崩溃", previous);
             return;
@@ -97,7 +101,7 @@ public class MainActivity extends Activity {
             layoutOk = false;
         }
         if (!layoutOk) {
-            CrashLog.showSafeScreen(this, "主界面布局加载失败", CrashLog.read(this));
+            CrashLog.showSafeScreen(this, "主界面布局加载失败", CrashLog.readIfCurrent(this));
             return;
         }
 
@@ -107,7 +111,7 @@ public class MainActivity extends Activity {
             setupFull();
         } catch (Throwable t) {
             CrashLog.record(this, t);
-            CrashLog.showSafeScreen(this, "启动初始化失败", CrashLog.read(this));
+            CrashLog.showSafeScreen(this, "启动初始化失败", CrashLog.readIfCurrent(this));
         }
     }
 
