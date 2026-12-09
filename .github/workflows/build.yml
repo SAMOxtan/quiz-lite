@@ -889,6 +889,20 @@ jobs:
           sdkmanager --install "platform-tools" "emulator" \
             "platforms;android-31" "system-images;android-31;default;x86_64" > /dev/null
           sdkmanager --list_installed | grep -E 'emulator|platform-tools|android-31' || true
+          # GitHub-hosted runners do NOT put $ANDROID_HOME/emulator on PATH,
+          # which makes android-emulator-runner fail before its script ever
+          # executes. Export it for every subsequent step.
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          ls -l "$ANDROID_HOME/emulator/emulator" || { echo "EMULATOR_BINARY_MISSING"; exit 1; }
+
+      - name: Verify emulator binary is on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v emulator
+          emulator -version | head -3
+          command -v avdmanager
 
       - name: Enable KVM
         run: |
@@ -969,6 +983,9 @@ jobs:
           BODY+="adb: $(command -v adb || echo missing)\n"
           BODY+="sdkmanager: $(command -v sdkmanager || echo missing)\n"
           BODY+="emulator: $(command -v emulator || echo missing)\n"
+          BODY+="emulator dir: $(ls -l "$ANDROID_HOME/emulator/emulator" 2>&1 || echo missing)\n"
+          BODY+="avdmanager: $(command -v avdmanager || echo missing)\n"
+          BODY+="AVDs: $(ls -1 ~/.android/avd 2>/dev/null || echo none)\n"
           BODY+="system-images: $(sdkmanager --list_installed 2>/dev/null | grep 'system-images' || echo none)\n"
           BODY+="APKs: $(find dist -name '*.apk' -printf '%f %s bytes\n' 2>/dev/null || echo none)\n"
           if [ -f smoke-diag.txt ]; then
