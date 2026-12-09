@@ -404,6 +404,7 @@ public class QuizOverlay {
         lp.y = navigationBarHeight() + dp(12);
 
         try {
+            Ui.normalizeTextMetrics(card);
             wm.addView(card, lp);
             root = card;
             params = lp;

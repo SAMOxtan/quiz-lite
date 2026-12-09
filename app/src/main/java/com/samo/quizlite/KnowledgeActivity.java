@@ -245,6 +245,8 @@ public class KnowledgeActivity extends Activity {
         super.onResume();
         reload();
         updateRagStatus();
+        try { Ui.normalizeTextMetrics(getWindow().getDecorView()); }
+        catch (Throwable ignored) {}
     }
 
     @Override

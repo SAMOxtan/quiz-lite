@@ -244,6 +244,7 @@ public final class OverlayPreview {
         row.addView(button(c, "×", interactive ? onClose : null, interactive, ts));
         card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        Ui.normalizeTextMetrics(card);
         return card;
     }
 
@@ -307,6 +308,7 @@ public final class OverlayPreview {
         lp.x = 0;
         lp.y = navBar() + dp(12);
         try {
+            Ui.normalizeTextMetrics(card);
             wm.addView(card, lp);
             cardParams = lp;
         } catch (Throwable t) {

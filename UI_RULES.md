@@ -129,3 +129,18 @@ surface-2 底、品牌色符号，或按语义的 scope/badge）；中间主标�
 | 有意例外 | `SafeModeActivity` / `CrashLog.showSafeScreen` 固定亮色纯平台主题，是启动链的诊断网，preflight 有硬断言；它不跟随明暗偏好，也不 wrap。 |
 | 兜底 | `wrap()` 全程 `catch(Throwable)`，失败返回原 Context。明暗是外观，启动不是。 |
 
+## 文本度量容错（v0.11.9 起）
+
+AOSP 上标题与副标题可以「零间隙」不重叠，是因为平台字体的 ascent/descent 恰好留够了空间。**OEM / HarmonyOS 兼容层的字体度量不同，同样的布局会成片重叠**。因此：
+
+| 规则 | 内容 |
+|---|---|
+| 禁止放大行距 | 所有 `lineSpacingMultiplier` 必须为 `1.0`；需要行距用确定值 `lineSpacingExtra`，不用倍率 |
+| 禁止零间隙双行 | 任何 vertical 容器里连续两个纯文本 View，后者必须有 ≥3dp 的 `topMargin`，不得依赖 font padding 硬顶 |
+| 消除字体留白差异 | 所有 TextView 一律 `includeFontPadding=false` |
+| 唯一兜底入口 | `Ui.normalizeTextMetrics(View)` 递归做上面三件事，**幂等**（已有 topMargin 不覆盖）。每个 Activity 在 `onResume` 末尾对 decorView 调一次（此时 `reload()` 已完成、动态 View 已建好）；`UiSheet` 主路径 show 后、`QuizOverlay` / `OverlayPreview` 卡片构建完成后各调一次 |
+| 明暗覆盖的度量保护 | `ThemeAppearance.wrap()` 必须显式固化 `fontScale / densityDpi / screenWidthDp / screenHeightDp / smallestScreenWidthDp`，并验证 wrapped Context 未改动 `fontScale` 与 `densityDpi`；不一致则**回退原 Context**（放弃外观覆盖，也不能让文字错乱） |
+| 运行时护栏 | `tools/layout_overlap.py` 解析 `uiautomator dump` 的文字 bounds，报告交叠 >35% 的文本对；冒烟在默认 / 外观页 / 暗色覆盖三态各跑一次 |
+
+这条是**运行时缺陷修复**，不是对 `design/ui-v5.html` 的还原：设计稿 `.row .d` 本来就有 `margin-top:2px`，是之前实现漏了。
+

@@ -113,6 +113,8 @@ public class HistoryActivity extends Activity {
     protected void onResume() {
         super.onResume();
         reload();
+        try { Ui.normalizeTextMetrics(getWindow().getDecorView()); }
+        catch (Throwable ignored) {}
     }
 
     @Override

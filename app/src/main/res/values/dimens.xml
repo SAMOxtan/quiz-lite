@@ -168,4 +168,7 @@
     <dimen name="histdetail_pad_h">14dp</dimen>
     <dimen name="histdetail_pad_v">12dp</dimen>
     <dimen name="histdetail_margin_bottom">12dp</dimen>
+    <!-- .row .d { margin-top:2px }. Use 3dp so OEM font metrics cannot
+         make a title/subtitle pair touch. Applied by Ui.normalizeTextMetrics. -->
+    <dimen name="subtitle_gap">3dp</dimen>
 </resources>

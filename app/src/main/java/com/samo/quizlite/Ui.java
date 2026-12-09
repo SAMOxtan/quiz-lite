@@ -7,6 +7,9 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
+import android.widget.Button;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -56,8 +59,64 @@ public final class Ui {
         return d;
     }
 
+    /**
+     * OEM font metrics (notably HarmonyOS compatibility layers) can give a
+     * TextView a taller ascent/descent than AOSP. Two stacked TextViews with
+     * zero gap then visibly overlap -- exactly the "many texts overlap" bug.
+     *
+     * Called once after the whole view tree is built. It:
+     *   - removes the extra font padding that differs per font;
+     *   - normalises any >1 line-spacing multiplier back to 1.0 while keeping
+     *     the explicit extra spacing;
+     *   - gives every consecutive title/subtitle pair a DETERMINISTIC gap.
+     * Idempotent: a non-zero topMargin is never overwritten.
+     */
+    public static void normalizeTextMetrics(View v) {
+        if (v == null) return;
+        try {
+            if (v instanceof TextView) {
+                TextView t = (TextView) v;
+                t.setIncludeFontPadding(false);
+                if (t.getLineSpacingMultiplier() > 1.001f) {
+                    t.setLineSpacing(t.getLineSpacingExtra(), 1f);
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (!(v instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) v;
+        boolean vertical = v instanceof LinearLayout
+                && ((LinearLayout) v).getOrientation() == LinearLayout.VERTICAL;
+        View prev = null;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            try {
+                if (vertical && plainText(prev) && plainText(c)) {
+                    ViewGroup.LayoutParams lp = c.getLayoutParams();
+                    if (lp instanceof LinearLayout.LayoutParams) {
+                        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) lp;
+                        if (p.topMargin <= 0) {
+                            p.topMargin = dimen(v.getContext(), R.dimen.subtitle_gap);
+                            c.setLayoutParams(p);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            normalizeTextMetrics(c);
+            prev = c;
+        }
+    }
+
+    private static boolean plainText(View v) {
+        return v instanceof TextView
+                && !(v instanceof Button)
+                && !(v instanceof EditText)
+                && !(v instanceof android.widget.CompoundButton)
+                && !(v instanceof android.widget.CheckedTextView);
+    }
+
     public static TextView pageTitle(Context c, String s) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, R.color.text_primary));
         t.setTextSize(sp(c, R.dimen.text_display));
@@ -68,6 +127,7 @@ public final class Ui {
 
     public static TextView sectionTitle(Context c, String s) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, R.color.accent));
         t.setTextSize(sp(c, R.dimen.text_title));
@@ -78,6 +138,7 @@ public final class Ui {
 
     public static TextView note(Context c, String s) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_label));
@@ -88,6 +149,7 @@ public final class Ui {
 
     public static TextView caption(Context c, String s) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, R.color.text_hint));
         t.setTextSize(sp(c, R.dimen.text_caption));
@@ -115,6 +177,7 @@ public final class Ui {
     /** .chip: pill, 40dp high, 13sp. Selected state uses bg_chip_on. */
     public static TextView chip(Context c, String s, boolean selected) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, selected ? R.color.accent : R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_label));
@@ -140,6 +203,7 @@ public final class Ui {
     /** .pill: 11sp bold, 4dp/9dp padding, ok/err surfaces. */
     public static TextView pillBadge(Context c, String s, boolean warn) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, warn ? R.color.fail_text : R.color.success_text));
         t.setTextSize(sp(c, R.dimen.text_mini));
@@ -155,6 +219,7 @@ public final class Ui {
      */
     public static View dot(Context c, int argb, boolean selected, String description) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         int size = dimen(c, R.dimen.touch_target);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
         lp.setMargins(0, 0, dimen(c, R.dimen.dot_gap), 0);
@@ -195,6 +260,7 @@ public final class Ui {
     /** .src : a provenance pill, never a prose sentence. */
     public static TextView srcChip(Context c, String s) {
         TextView t = new TextView(c);
+        t.setIncludeFontPadding(false);
         t.setText(s);
         t.setTextColor(color(c, R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_mini));

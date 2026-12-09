@@ -61,7 +61,7 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">@dimen/text_title</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:lineSpacingMultiplier">1.35</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <style name="SectionNote">
@@ -70,7 +70,7 @@
         <item name="android:layout_marginBottom">@dimen/space_2</item>
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_label</item>
-        <item name="android:lineSpacingMultiplier">1.6</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <style name="FieldLabel">
@@ -80,7 +80,7 @@
         <item name="android:layout_marginBottom">@dimen/field_label_gap</item>
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_caption</item>
-        <item name="android:lineSpacingMultiplier">1.5</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <style name="FieldEdit">
@@ -109,7 +109,7 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:lineSpacingMultiplier">1.35</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <!-- .permbar : 6dp track, one colour for granted, one for missing. -->
@@ -194,7 +194,7 @@
         <item name="android:layout_weight">1</item>
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_label</item>
-        <item name="android:lineSpacingMultiplier">1.5</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <style name="RowInput">
@@ -270,7 +270,7 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/text_hint</item>
         <item name="android:textSize">@dimen/text_caption</item>
-        <item name="android:lineSpacingMultiplier">1.6</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
     </style>
 
     <style name="StatLabel">

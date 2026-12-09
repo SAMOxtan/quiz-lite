@@ -475,6 +475,8 @@ public class MainActivity extends Activity {
         if (!detailMode && navButtons != null) showGroup(currentGroup, false);
         updatePreviewButton();
         refreshPreview();
+        try { Ui.normalizeTextMetrics(getWindow().getDecorView()); }
+        catch (Throwable ignored) {}
     }
 
     private void updateFilterStatus() {

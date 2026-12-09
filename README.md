@@ -1,3 +1,12 @@
+> **v0.11.9（2026-12-09）· 修复「很多文字重叠」**：先拿运行时证据再动手，没有靠静态断言猜。
+>
+> - **证据**：新增 `tools/layout_overlap.py`，解析 `uiautomator dump` 的真实文字 bounds。AOSP API 31 上三态（默认 / 外观页 / 暗色覆盖）均报 `LAYOUT_OVERLAP_NONE`，**即标准 AOSP 不复现**；但坐标暴露了临界点——所有「主标题 + 副标题」都是首尾相接、零间隙，例如 `无障碍读取 (83,223,227,242)` 紧接 `读取当前界面文字 (83,242,227,259)`。设计稿 `.row .d` 有 `margin-top:2px`，实现漏了；再叠加 `lineSpacingMultiplier` 1.35~1.6 放大字体度量差异，兼容层字体稍大就会成片压在一起。
+> - **批 A · 主修**：6 处 `lineSpacingMultiplier` 归一到 `1.0`；新增 `subtitle_gap=3dp`；`Ui.normalizeTextMetrics(View)` 递归给所有 TextView 设 `includeFontPadding=false`、把 >1 的行距倍率归 1（保留 extra）、给 vertical 容器里连续纯文本对补确定间距（**幂等**）；4 个 Activity 在 `onResume` 末尾、`UiSheet` 主路径 show 后接入。
+> - **批 B · 防御**：`QuizOverlay` / `OverlayPreview` 两张 `SYSTEM_ALERT_WINDOW` 卡片构建完成后同样兜底；`ThemeAppearance.wrap()` 显式固化 `fontScale / densityDpi / 三个 *Dp`，并验证 wrapped Context 未改 `fontScale` 与 `densityDpi`，**不一致就回退原 Context**——宁可外观覆盖不生效，也不能让全局文字度量错乱。
+> - **护栏**：冒烟 job 现在在三态各 dump 一次 View 层级并报告交叠 >35% 的文本对，报告回传 commit comment + artifact。这是**检测器不是闸门**，按 v0.11.6 口径不拿它当验收结论。
+> - **如实边界**：AOSP 上本来就不重叠，所以本轮修复**无法在 CI 里证明「真机不再重叠」**；只能证明「零间隙这个结构性隐患被消除、度量被固化、AOSP 三态仍无回归」。`createConfigurationContext` 在 HarmonyOS 兼容层是否改度量、真机字体是否还有别的差异，仍需你在 BRA-AL00 上确认。若某台设备上 `wrap()` 检测到度量被改，明暗覆盖会自动退回跟随系统（属预期降级）。
+> - `versionCode 31 / versionName 0.11.9`。**检索、wasm、增强解析、签名链路一行未动。**
+>
 > **v0.11.8（2026-12-09）· 明暗模式**：默认仍**跟随系统**，新增用户主动配置「跟随系统 / 亮色 / 暗色」三选。分 2 批改、每批单独验证，零第三方依赖。
 >
 > - **批 1 · 机制**：新增 `ThemeAppearance`（`system/light/dark`，默认 `system`）；`QuizPrefs` 存 `theme_appearance`，与原有 `theme_mode`（配色种子 **不是明暗**）分开；`ThemeColors.isDark()` 委托给它；4 个主 Activity 在 `attachBaseContext` 应用 override；`QuizOverlay` / `OverlayPreview` 构造时 wrap 自己的 application Context，保证跨应用浮层与设置页同色。

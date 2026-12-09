@@ -77,7 +77,12 @@ public class FilterActivity extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); reload(); }
+    @Override protected void onResume() {
+        super.onResume();
+        reload();
+        try { Ui.normalizeTextMetrics(getWindow().getDecorView()); }
+        catch (Throwable ignored) {}
+    }
 
     private void reload() {
         rules = FilterRuleStore.load(this);

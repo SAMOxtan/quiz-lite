@@ -59,12 +59,30 @@ public final class ThemeAppearance {
         try {
             String m = mode(base);
             if (!LIGHT.equals(m) && !DARK.equals(m)) return base;
-            Configuration cfg = new Configuration(base.getResources().getConfiguration());
+            Configuration src = base.getResources().getConfiguration();
+            Configuration cfg = new Configuration(src);
             cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
                     | (DARK.equals(m) ? Configuration.UI_MODE_NIGHT_YES
                                       : Configuration.UI_MODE_NIGHT_NO);
+            // Some compatibility layers reset fontScale / densityDpi when a
+            // Configuration is applied. That changes EVERY text measurement
+            // while all layout heights stay fixed -> texts overlap. Pin the
+            // metrics explicitly, then VERIFY the wrapped Context kept them.
+            cfg.fontScale = src.fontScale;
+            cfg.densityDpi = src.densityDpi;
+            cfg.screenWidthDp = src.screenWidthDp;
+            cfg.screenHeightDp = src.screenHeightDp;
+            cfg.smallestScreenWidthDp = src.smallestScreenWidthDp;
             Context wrapped = base.createConfigurationContext(cfg);
-            return wrapped == null ? base : wrapped;
+            if (wrapped == null) return base;
+            Configuration got = wrapped.getResources().getConfiguration();
+            if (Math.abs(got.fontScale - src.fontScale) > 0.01f
+                    || got.densityDpi != src.densityDpi) {
+                // Cosmetic preference is not worth broken text. Fall back to
+                // the unmodified Context (system appearance) instead.
+                return base;
+            }
+            return wrapped;
         } catch (Throwable t) {
             return base;
         }

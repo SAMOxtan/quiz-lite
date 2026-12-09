@@ -76,6 +76,8 @@ public final class UiSheet {
             holder[0] = dlg;
             style(a, dlg, true);
             dlg.show();
+            try { Ui.normalizeTextMetrics(dlg.getWindow() == null ? null
+                    : dlg.getWindow().getDecorView()); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             try {
                 new AlertDialog.Builder(a).setTitle(title)
@@ -100,6 +102,8 @@ public final class UiSheet {
             holder[0] = dlg;
             style(a, dlg, false);
             dlg.show();
+            try { Ui.normalizeTextMetrics(dlg.getWindow() == null ? null
+                    : dlg.getWindow().getDecorView()); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             try {
                 new AlertDialog.Builder(a).setTitle(title).setMessage(message)
@@ -145,6 +149,8 @@ public final class UiSheet {
             holder[0] = dlg;
             style(a, dlg, false);
             dlg.show();
+            try { Ui.normalizeTextMetrics(dlg.getWindow() == null ? null
+                    : dlg.getWindow().getDecorView()); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             try {
                 final EditText input = new EditText(a);
@@ -177,6 +183,8 @@ public final class UiSheet {
             holder[0] = dlg;
             style(a, dlg, false);
             dlg.show();
+            try { Ui.normalizeTextMetrics(dlg.getWindow() == null ? null
+                    : dlg.getWindow().getDecorView()); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             try {
                 new AlertDialog.Builder(a).setTitle(title).setView(content)
