@@ -445,8 +445,12 @@ for tok in ("Ui.answerCardSurface(c, alpha)", "R.color.answer_title",
     check(tok in card_seg, "preview card must share the real card: " + tok)
 check("R.drawable.bg_chip" in prev and "Ui.color(c, R.color.accent)" in prev,
       "answer-card buttons must use the shared chip surface and accent ink")
-for bad in ("cardColor(", "setShadowLayer", "Color.WHITE", "0x33, 255, 255, 255"):
-    check(bad not in card_seg, "preview card still hand-draws a dark surface: " + bad)
+for bad in ("cardColor(", "setShadowLayer", "Color.WHITE",
+            "0x33, 255, 255, 255", "density", "(int) (14"):
+    check(bad not in card_seg, "preview card still hand-draws geometry: " + bad)
+check("R.dimen.answer_pad_h" in card_seg and "R.dimen.answer_pad_v" in card_seg
+      and "R.dimen.answer_elevation" in card_seg,
+      "preview card padding/elevation must be the SAME tokens as the real card")
 check("Ui.answerCardSurface(card.getContext(), alpha)" in prev,
       "applyAlpha() must use the same surface (live opacity slider)")
 check("Ui.answerCardSurface(context, alpha)" in ov and

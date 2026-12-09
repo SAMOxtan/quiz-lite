@@ -184,22 +184,22 @@ public final class OverlayPreview {
                                           boolean interactive,
                                           Runnable onToggle, Runnable onClose,
                                           View.OnTouchListener drag, int buttonTextSp) {
-        float density = c.getResources().getDisplayMetrics().density;
-        int dp14 = (int) (14 * density), dp10 = (int) (10 * density);
-        int dp8 = (int) (8 * density);
+        int padH = Ui.dimen(c, R.dimen.answer_pad_h);
+        int padV = Ui.dimen(c, R.dimen.answer_pad_v);
+        int gap = Ui.dimen(c, R.dimen.space_1);
 
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.answerCardSurface(c, alpha));
-        card.setPadding(dp14, dp10, dp14, dp8);
-        card.setElevation(8 * density);
+        card.setPadding(padH, padV, padH, padV);
+        card.setElevation(Ui.dimen(c, R.dimen.answer_elevation));
 
         TextView title = new TextView(c);
         title.setText(titleText);
         title.setTextColor(Ui.color(c, R.color.answer_title));
         title.setTextSize(Ui.sp(c, R.dimen.text_label));
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        title.setPadding(0, 0, 0, (int) (2 * density));
+        title.setPadding(0, 0, 0, Ui.dimen(c, R.dimen.answer_title_gap));
         if (drag != null) title.setOnTouchListener(drag);
         card.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
 
@@ -207,11 +207,12 @@ public final class OverlayPreview {
         hint.setText(hintText);
         hint.setTextColor(Ui.color(c, R.color.text_hint));
         hint.setTextSize(Ui.sp(c, R.dimen.text_mini));
-        hint.setPadding(0, 0, 0, (int) (6 * density));
+        hint.setPadding(0, 0, 0, Ui.dimen(c, R.dimen.answer_hint_gap));
         card.addView(hint, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         ScrollView scroll = new ScrollView(c);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(MATCH, (int) (72 * density)));
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                MATCH, Ui.dimen(c, R.dimen.answer_scroll_height)));
         scroll.setVerticalScrollBarEnabled(true);
         TextView bodyView = new TextView(c);
         bodyView.setText(bodyText);
@@ -224,7 +225,7 @@ public final class OverlayPreview {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp8, 0, 0);
+        row.setPadding(0, gap, 0, 0);
         // Same button row as the real answer card, plus a length switch in the real preview.
         int ts = TriggerStyle.clampCardText(buttonTextSp);
         row.addView(button(c, "复制", null, interactive, ts));

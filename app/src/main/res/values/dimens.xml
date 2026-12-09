@@ -150,4 +150,7 @@
     <dimen name="radio_stroke">2dp</dimen>
     <dimen name="radio_dot">10dp</dimen>
     <dimen name="dot_stroke">3dp</dimen>
+    <dimen name="answer_title_gap">2dp</dimen>
+    <dimen name="answer_hint_gap">6dp</dimen>
+    <dimen name="answer_scroll_height">72dp</dimen>
 </resources>

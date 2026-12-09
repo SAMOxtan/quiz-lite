@@ -373,7 +373,7 @@ public class QuizOverlay {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, 0);
+        row.setPadding(0, Ui.dimen(context, R.dimen.space_1), 0, 0);
         row.addView(button("复制", () -> { if (actions != null) actions.onCopy(currentText()); }));
         row.addView(button("重答", () -> { if (actions != null) actions.onRetry(); }));
         row.addView(button("历史", () -> { if (actions != null) actions.onHistory(); }));

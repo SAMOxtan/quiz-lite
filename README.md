@@ -1,3 +1,10 @@
+> **v0.11.5（2026-12-09）· 把「唯一答案卡」做彻底**：v0.11.4 已让背景、文字色、按钮同源，但复查发现预览卡的 padding / elevation / 滚动区高度仍是 `(int)(14*density)`、`8*density` 这类手写换算，与真卡的 `answer_pad_v=12dp` 不一致，且契约只扫 `Ui.dp(数字)`，扫不到这种写法。本轮是收口，不引入任何第三方组件。
+>
+> - `OverlayPreview.createCard` 的几何全部改走 `answer_pad_h/v`、`answer_elevation`、`answer_scroll_height`、`answer_title_gap`、`answer_hint_gap` 等 token，`density` 变量从卡片段彻底消失；`QuizOverlay` 按钮行 padding 同步收敛。**预览与真卡现在连内边距都是同一份 token。**
+> - 契约 261 → **264 项**：新增「卡片段禁止 `density` / `(int) (14` 手写换算」与「预览卡必须引用与真卡相同的 padding/elevation token」两条，堵住上一轮的扫描盲区。
+> - 诚实边界：v0.11.4 的模拟器冒烟验证的是当时的字节码；本轮改动会重新跑一次带冒烟的构建，正式版复用那个已验证 run 的产物。
+> - `versionCode 27 / versionName 0.11.5`。**检索、wasm、增强解析、签名链路一行未动。**
+>
 > **v0.11.4（2026-12-09）· 对 v0.11.3 的返工（诚实更正）**：复查发现上一轮「答案卡已统一」不成立——只把 `QuizOverlay` 真卡改成白卡，`OverlayPreview` 预览卡仍是 `Color.argb(alpha,16,18,26)` 深灰半透明 + 白字 + 黑阴影，两张卡依然相反；同时「不透明度」滑块对真卡完全失效（`alpha` 赋值后无人使用），错误卡还会挂上一次的来源标签。本轮修到真正同源，仍不引入任何第三方组件。
 >
 > - **唯一答案卡表面**：新增 `Ui.answerCardSurface()`（基于 `bg_answer` + `mutate().setAlpha()`），`OverlayPreview.createCard`、`OverlayPreview.applyAlpha`（实时滑块）、`QuizOverlay.buildWindow` 三处全部调它；删掉两套私有 `rounded()` / `cardColor()` 死代码。
