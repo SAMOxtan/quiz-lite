@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UiSwitch rich-row metadata. Keeps the XML declarative; no literals in Java. -->
+<resources>
+    <declare-styleable name="UiSwitch">
+        <attr name="summary" format="string" />
+        <attr name="iconGlyph" format="string" />
+    </declare-styleable>
+</resources>

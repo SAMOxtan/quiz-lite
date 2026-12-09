@@ -5,11 +5,11 @@
         android:width="@dimen/radio_size" android:height="@dimen/radio_size">
         <shape android:shape="oval">
             <solid android:color="@android:color/transparent" />
-            <stroke android:width="2dp" android:color="@color/accent" />
+            <stroke android:width="@dimen/radio_stroke" android:color="@color/accent" />
         </shape>
     </item>
     <item android:gravity="center"
-        android:width="10dp" android:height="10dp">
+        android:width="@dimen/radio_dot" android:height="@dimen/radio_dot">
         <shape android:shape="oval">
             <solid android:color="@color/accent" />
         </shape>

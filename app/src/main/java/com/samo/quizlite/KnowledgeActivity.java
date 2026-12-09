@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class KnowledgeActivity extends Activity {
     private static final int REQ_IMPORT = 41;
     private static final int REQ_SNAPSHOT = 42;
+    private static final int REQ_EXPORT = 43;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<KnowledgeStore.Entry> data = new ArrayList<>();
@@ -89,6 +90,12 @@ public class KnowledgeActivity extends Activity {
             pickSnapshot();
         });
         findViewById(R.id.rag_status).setOnClickListener(v -> openRagOptions());
+        findViewById(R.id.export_snapshot).setOnClickListener(v -> {
+            Motion.press(v); exportSnapshot();
+        });
+        findViewById(R.id.import_snapshot_row).setOnClickListener(v -> {
+            Motion.press(v); pickSnapshot();
+        });
         findViewById(R.id.enhanced_status).setOnClickListener(v -> openEnhancedOptions());
 
         pluginLine = findViewById(R.id.kb_plugin_line);
@@ -330,15 +337,26 @@ public class KnowledgeActivity extends Activity {
                 if (!alive) return;
                 TextView v = findViewById(R.id.rag_status);
                 if (v == null) return;
+                TextView overview = findViewById(R.id.kb_overview_title);
+                TextView pill = findViewById(R.id.kb_overview_pill);
+                if (overview != null) {
+                    overview.setText(data.size() + " 个库 · " + st.docs + " 个片段");
+                }
+                if (pill != null) {
+                    pill.setText(st.ready ? "就绪" : "未就绪");
+                    pill.setBackgroundResource(st.ready
+                            ? R.drawable.bg_pill_ok : R.drawable.bg_pill_warn);
+                    pill.setTextColor(color(st.ready
+                            ? R.color.success_text : R.color.fail_text));
+                }
                 if (st.ready) {
-                    v.setText("● 检索引擎就绪 · " + st.docs + " 个片段"
-                            + (st.restored ? " · 快照恢复" : ""));
-                    v.setTextColor(color(R.color.success_text));
+                    v.setText("索引已就绪" + (st.restored ? " · 快照恢复" : ""));
+                    v.setTextColor(color(R.color.text_hint));
                 } else {
                     String m = st.message.length() > 60
                             ? st.message.substring(0, 60) + "…" : st.message;
-                    v.setText("● 检索引擎不可用：" + m);
-                    v.setTextColor(color(R.color.fail_text));
+                    v.setText("索引未就绪：" + m);
+                    v.setTextColor(color(R.color.text_hint));
                 }
             });
         });
@@ -433,6 +451,40 @@ public class KnowledgeActivity extends Activity {
         } catch (Exception e) {
             toast("打不开文件选择器，请确认已安装文件管理 App");
         }
+    }
+
+    /** Export the atomic MSK3 snapshot through SAF. */
+    private void exportSnapshot() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, "quizlite-index.msk3");
+        try {
+            startActivityForResult(i, REQ_EXPORT);
+        } catch (Exception e) {
+            toast("打不开文件选择器，请确认已安装文件管理 App");
+        }
+    }
+
+    private void writeSnapshot(Uri uri) {
+        io.execute(() -> {
+            File src = MoonseekIndex.get(getApplicationContext()).snapshotFile();
+            if (!src.isFile()) {
+                runOnUiThread(() -> toast("还没有可导出的索引，先重建一次"));
+                return;
+            }
+            try (java.io.InputStream in = new java.io.FileInputStream(src);
+                 java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new java.io.IOException("no output stream");
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                runOnUiThread(() -> toast("快照已导出"));
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast("导出失败：" + t.getMessage()));
+            }
+        });
     }
 
     /** Import a pre-built MSK3 index (binary or base64 text), no re-parsing on device. */
@@ -735,6 +787,12 @@ public class KnowledgeActivity extends Activity {
         if (requestCode == REQ_SNAPSHOT) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 importSnapshot(data.getData());
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                writeSnapshot(data.getData());
             }
             return;
         }

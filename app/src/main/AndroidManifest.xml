@@ -52,7 +52,7 @@
         <activity
             android:name=".FilterActivity"
             android:exported="false"
-            android:label="读屏过滤器"
+            android:label="@string/filter_title"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Screen reading + volume-key shortcut. The user enables this by hand under

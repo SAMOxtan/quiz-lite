@@ -210,24 +210,28 @@ check("R.drawable.bg_sheet" in sheet_java and "R.drawable.bg_dialog" in sheet_ja
 check('w.setBackgroundDrawableResource(R.drawable.bg_sheet)' in sheet_java,
       "UiSheet must keep the single bottom-sheet surface (UiV5Test asserts it)")
 
-# -------------------------------------- 6. no literal styling in XML layouts/drawables
-for p in sorted(glob.glob(os.path.join(ROOT, "app/src/main/res/layout/*.xml"))):
+# ------------------------------- 6. NO literal styling, ANY attribute, ANY file
+# v0.11.2 only looked at three attribute spellings, so 52 dp/sp literals
+# survived "zero literals". Scan every android:* attribute in layouts,
+# styles and drawables (fixed launcher/illustration artwork excepted).
+LITERAL = re.compile(r'android:[A-Za-z]+="(\d+(?:\.\d+)?(?:dp|sp))"')
+FIXED_ART = {"ic_launcher_foreground.xml", "ic_launcher_monochrome.xml",
+             "ic_launcher_bg.xml", "ic_empty_book.xml", "ic_empty_history.xml",
+             "bg_handle.xml", "ic_arrow_down.xml"}
+SCAN_XML = (sorted(glob.glob(os.path.join(ROOT, "app/src/main/res/layout/*.xml")))
+            + sorted(glob.glob(os.path.join(ROOT, "app/src/main/res/drawable/*.xml")))
+            + [os.path.join(ROOT, "app/src/main/res/values/styles.xml"),
+               os.path.join(ROOT, "app/src/main/res/values-night/styles.xml")])
+for p in SCAN_XML:
+    base = os.path.basename(p)
+    if base in FIXED_ART:
+        continue
     s = open(p, encoding="utf-8").read()
-    for pat, label in ((r'android:textSize="\d+(?:\.\d+)?(?:sp|dp)"', "textSize"),
-                       (r'android:padding="\d+dp"', "padding"),
-                       (r'android:radius="\d+dp"', "radius")):
-        for m in re.finditer(pat, s):
-            # Editor-only decorative 1px dividers / zero-size spacers are fine.
-            if m.group(0) in ('android:padding="0dp"', 'android:radius="0dp"'):
-                continue
-            check(False, "%s has literal %s: %s" % (rel(p), label, m.group(0)))
-
-for p in sorted(glob.glob(os.path.join(ROOT, "app/src/main/res/drawable/*.xml"))):
-    s = open(p, encoding="utf-8").read()
-    if "ic_launcher" in os.path.basename(p) or os.path.basename(p) == "bg_handle.xml":
-        continue  # launcher artwork and the 4dp sheet handle are fixed assets
-    for m in re.finditer(r'android:radius="(\d+)dp"', s):
-        check(False, "%s has literal radius %sdp" % (rel(p), m.group(1)))
+    for m in LITERAL.finditer(s):
+        v = m.group(1)
+        if v in ("0dp", "1dp", "0sp"):
+            continue
+        check(False, "%s has literal %s (%s)" % (rel(p), v, m.group(0)))
     for m in re.finditer(r'android:color="#([0-9A-Fa-f]{6,8})"', s):
         check(False, "%s hard-codes colour #%s" % (rel(p), m.group(1)))
 
@@ -260,6 +264,15 @@ for p in sorted(glob.glob(os.path.join(ROOT, "app/src/main/java/com/samo/quizlit
         check("new Spinner(" not in s, "%s still creates a system Spinner" % base)
         check("simple_spinner_item" not in s,
               "%s still uses the unstyled platform spinner row" % base)
+
+# Activities must not hand-convert dp: geometry comes from R.dimen.
+for p in sorted(glob.glob(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/*.java"))):
+    base = os.path.basename(p)
+    if base in WHITELIST:
+        continue
+    src = open(p, encoding="utf-8").read()
+    for m in re.finditer(r"Ui\.dp\(\s*\d+", src):
+        check(False, "%s hand-converts dp: %s" % (base, m.group(0)))
 
 # Every plain AlertDialog is now styled by the shared theme, not per call site.
 check('android:alertDialogTheme' in styles,
@@ -297,7 +310,7 @@ for token in ("extends CompoundButton", "R.dimen.switch_width",
     check(token in sw, "UiSwitch.java must reference %s" % token)
 
 toast_src = read("app/src/main/java/com/samo/quizlite/UiToast.java")
-check("R.drawable.bg_toast" in toast_src and "Ui.sp(c, R.dimen.text_label)" in toast_src,
+check("R.drawable.bg_toast" in toast_src and "Ui.sp(c, R.dimen.text_toast)" in toast_src,
       "UiToast must own the one dark pill surface and the shared type scale")
 for base in VISIBLE:
     act = read("app/src/main/java/com/samo/quizlite/%s" % base)
@@ -342,6 +355,96 @@ check(light_names == dark_names,
 ui = read("app/src/main/java/com/samo/quizlite/Ui.java")
 for method in ("permBar(", "statusDot(", "srcChip(", "toast("):
     check(method in ui, "Ui.java must export the %s component factory" % method)
+
+# ------------------------------- 9. structure, runtime window, copy, WCAG
+def contrast(a, b):
+    def lum(h):
+        h = h.lstrip("#")
+        v = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        v = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+for scheme, table in (("light", LC), ("dark", DC)):
+    ratio = contrast(table.get("text_hint", "#000000"),
+                     table.get("surface", "#FFFFFF"))
+    check(ratio >= 4.5,
+          "%s text_hint/surface is %.2f:1 (AA needs 4.5)" % (scheme, ratio))
+# text_tertiary is decorative ONLY: no information text may use it.
+check("@color/text_tertiary" not in styles,
+      "styles.xml uses the decorative text_tertiary for information text")
+check("R.color.text_tertiary" not in sheet_java,
+      "UiSheet uses the decorative text_tertiary for options/hints/buttons")
+
+# One source of copy: no CJK literals left in layouts.
+STRINGS = read("app/src/main/res/values/strings.xml")
+for p in all_layouts:
+    src = open(p, encoding="utf-8").read()
+    for m in re.finditer(r'android:(?:text|hint)="([^"]*[\u4e00-\u9fff][^"]*)"', src):
+        check(False, "%s hard-codes copy: %s" % (rel(p), m.group(1)))
+for phrase in ("管理模型配置", "生效中", "读屏过滤", "有资料命中", "未命中",
+               "导出快照", "启用答题", "保存并启用", "清空历史问答"):
+    check(">" + phrase + "</string>" in STRINGS,
+          "strings.xml is missing prototype copy: " + phrase)
+
+# The prototype itself carries the dark values the implementation had fixed.
+check('html[data-theme="dark"] .answer' in html,
+      "design/ui-v5.html must carry the dark .answer override")
+check(".mini[disabled], .mini.primary[disabled]" in html,
+      "design/ui-v5.html must have one unified disabled rule")
+
+# Dialog/sheet window: full-width bottom sheet, dim, animation, 72% cap.
+for tok in ("WindowManager.LayoutParams.MATCH_PARENT", "setDimAmount(0.45f)",
+            "setWindowAnimations", "MaxHeightLinearLayout",
+            "R.drawable.bg_btn_text_pill"):
+    check(tok in sheet_java, "UiSheet window is missing %s" % tok)
+check("android:alertDialogTheme" in read("app/src/main/res/values/styles.xml")
+      .split('name="LaunchTheme"')[1].split("</style>")[0],
+      "LaunchTheme must wire alertDialogTheme (MainActivity uses it)")
+check('Theme.Material.NoActionBar' in read("app/src/main/res/values-night/styles.xml"),
+      "night AppTheme/LaunchTheme must not inherit a Light platform theme")
+
+# Interaction feedback on the new controls.
+check("Motion.press(this)" in read("app/src/main/java/com/samo/quizlite/UiSwitch.java"),
+      "UiSwitch must give press feedback")
+check("0.985f" in read("app/src/main/java/com/samo/quizlite/Motion.java"),
+      "Motion.press must match .btn:active scale(.985)")
+check("Motion.press(v)" in read("app/src/main/java/com/samo/quizlite/FilterActivity.java"),
+      "FilterActivity must give press feedback")
+check("setWindowAnimations" in sheet_java and "anim/sheet_in" in styles,
+      "sheet enter animation must be wired")
+
+# Runtime overlay: the card the user ACTUALLY sees must match the preview.
+ov = read("app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+for tok in ("R.drawable.bg_answer", "R.color.answer_title", "R.color.answer_text",
+            "renderSources", "Ui.srcChip", "UiToast.show"):
+    check(tok in ov, "QuizOverlay must use the shared answer card: " + tok)
+check("setSources(kb.names)" in read(
+      "app/src/main/java/com/samo/quizlite/QuizController.java"),
+      "QuizController must pass provenance to the answer card")
+check("按钮为示意" not in read(
+      "app/src/main/java/com/samo/quizlite/OverlayPreview.java"),
+      "preview must not carry explanatory waffle")
+
+# Sub-page skeletons from the prototype.
+hx = read("app/src/main/res/layout/activity_history.xml")
+for tok in ("@+id/hist_chip_all", "@+id/hist_chip_hit", "@+id/hist_chip_miss"):
+    check(tok in hx, "history page missing filter chip " + tok)
+check("@+id/detail_host" in read("app/src/main/res/layout/item_history.xml"),
+      "history rows must expand inline instead of a platform dialog")
+hj = read("app/src/main/java/com/samo/quizlite/HistoryActivity.java")
+check("renderDetail(" in hj and "applyFilter()" in hj and "UiSheet.confirm(" in hj,
+      "HistoryActivity must own inline expansion + hit filtering")
+kx = read("app/src/main/res/layout/activity_knowledge.xml")
+for tok in ("@style/CardFlat", "@+id/export_snapshot", "@+id/kb_overview_title",
+            "@+id/rag_status"):
+    check(tok in kx, "knowledge page missing " + tok)
+check("writeSnapshot(" in read(
+      "app/src/main/java/com/samo/quizlite/KnowledgeActivity.java"),
+      "knowledge page must really export a snapshot")
+check("@style/RowIcon" in main_xml and "@style/Chevron" in main_xml,
+      "permission rows must carry the full .row anatomy")
 
 # ------------------------------------------------------------------ verdict
 if FAILURES:

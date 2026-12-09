@@ -185,6 +185,12 @@ public class QuizPrefs {
     public String getThemeMode() { return safeString("theme_mode", ThemeColors.WALLPAPER); }
     public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }
 
+    /** Master switch for the read-screen filter rules (v5 "读屏过滤" row). */
+    public boolean isFilterEnabled() { return sp.getBoolean("filter_enabled", true); }
+    public void setFilterEnabled(boolean v) {
+        sp.edit().putBoolean("filter_enabled", v).commit();
+    }
+
     /** Master switch for injecting the knowledge base matched to the foreground app. */
     public boolean isKnowledgeEnabled() { return sp.getBoolean("knowledge_enabled", true); }
     public void setKnowledgeEnabled(boolean v) {
@@ -346,6 +352,7 @@ public class QuizPrefs {
         public int knowledgeMaxChars;
         public int ragTopK;
         public boolean ragFallbackWholeLibrary;
+        public boolean filterEnabled;
         public int triggerSizeDp;
         public String triggerShape;
         public String triggerColorMode;
@@ -373,6 +380,7 @@ public class QuizPrefs {
         s.knowledgeMaxChars = getKnowledgeMaxChars();
         s.ragTopK = getRagTopK();
         s.ragFallbackWholeLibrary = isRagFallbackWholeLibrary();
+        s.filterEnabled = isFilterEnabled();
         s.triggerSizeDp = getTriggerSizeDp();
         s.triggerShape = getTriggerShape();
         s.triggerColorMode = getTriggerColorMode();

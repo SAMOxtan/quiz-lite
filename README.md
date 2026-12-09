@@ -1,3 +1,15 @@
+> **v0.11.3（2026-12-09）· 深度样式审计后的全量整改**：上一轮审计发现「CI 绿」只锁了数值、没锁形态与运行时窗口，且契约把设计稿里真实存在的按钮断言成违规。本轮按审计报告 A–C 全量修完，仍不引入任何第三方组件。
+>
+> - **先对齐基准**：修订 `UI_RULES.md` 三处自相矛盾（行分隔线 / 48dp 触控 / 组件清单），把实现里已修正的深色 `.answer`、`.mini.primary`、统一 disabled 规则回写 `design/ui-v5.html`。
+> - **服务页回到设计稿**：恢复「生效中」pill 与整宽「管理模型配置」按钮；答题方式改为 3 个带 ricon + 副标题的 rich row（含新增且真实生效的「读屏过滤」开关），其余 4 个开关收进默认折叠的「更多设置」，功能一个不丢；删掉 `UiV5Test` 里那条反向断言。
+> - **真正给用户看的答案卡统一**：`QuizOverlay` 从深色手写卡改为 `bg_answer` 白卡 + 品牌色答案标题 + `.sources` 来源标签（由 `QuizController` 传入 `kb.names`）；删掉预览里「按钮为示意」旁白；悬浮窗 / 无障碍服务的系统 Toast 一并收编 `UiToast`（安全模式页保留平台 Toast 作为启动兜底）。
+> - **弹层与对话框**：`LaunchTheme` 补 `alertDialogTheme`（MainActivity 的对话框此前根本没被收编）；`UiSheet` 改为全宽贴底、单层背景、0.45 遮罩、72% 高度上限、sheet/dialog 进出场动画、透明 option 与 pill 文本按钮、输入框 focus 外环；「取消」文字从 3.64:1 的装饰色改为 6.74:1。
+> - **状态点 / 渐变 / 动效**：`bg_dot_*` 改 layer-list 外扩光环（原 4dp 内描边只剩 1dp 实心）；舞台渐变改对角；开关 200ms + 滑块投影 + 按压反馈；权限条 250ms 宽度过渡；`Motion.press` 0.97→0.985；`FilterActivity` 补按压。
+> - **子页骨架**：历史页补「全部 / 有资料命中 / 未命中」筛选 chips 与内联 `.histdetail`（答案 + 来源 chips + 复制），删掉两个平台 AlertDialog；知识库补 `.card.flat` 概览卡与真实可用的「导出快照 / 导入快照」；列表行统一 ricon、chevron、分隔线。
+> - **可读性与夜间**：分组标题、说明、placeholder、取消按钮全部改用 WCAG 安全的 `text_hint/secondary`；`values-night` 主题父级改非 Light，平台控件默认色不再串味。
+> - **工程收口**：113 条 layout 文案 + Manifest label 全部进 `strings.xml`；52 处 dp/sp 字面量清零（仅固定图标资产例外）；删死资源 `bg_dot_on` / `ic_arrow_down`；`ui_contract.py` 扩到 **245 项**——扫全部 `android:*`、styles.xml、Java `Ui.dp(数字)`、文案单一来源、WCAG 实测、设计稿关键文案、弹层窗口参数、运行时悬浮卡、子页骨架、深浅主题父级；`UiV5Test` 同步并新增形态锁定测试。
+> - `versionCode 25 / versionName 0.11.3`。**检索、wasm、增强解析、签名链路一行未动。**
+>
 > **v0.11.2（2026-12-09）· 前端形态治理（不引入任何第三方组件库）**：上一轮只统一了颜色、圆角、字号**数值**，没锁控件**形态**，所以仍有平台 CheckBox、缺进度条、状态条是卡片加大按钮、舞台是空白框、系统 Toast 散落四个页面。本轮按 `UI_RULES.md` 的单一设计系统补齐：
 > - **自绘 `UiSwitch`**：继承 `CompoundButton` 保留 `isChecked / setChecked / setOnCheckedChangeListener` 与 TalkBack 语义，自己画 46×28 胶囊轨道 + 22dp 中性滑块（180ms 位移、跟随减弱动效开关）；9 处平台 CheckBox 全部退出布局，行的解剖改成「左标签 + 右开关」。
 > - **补齐 6 处形态**：2 项权限的 6dp 进度条（就绪绿 / 缺失红）、当前模型改横向状态条（状态点 + 两行 + 箭头，整条可点）、预览舞台（渐变底 + 3 条骨架线 + 答案卡 + 48dp 触发圆点）、历史行的 `.src` 来源标签、四个可见页面统一 `UiToast` 深色胶囊提示；几何与颜色全部走 `R.dimen / R.color`，无一处硬编码。

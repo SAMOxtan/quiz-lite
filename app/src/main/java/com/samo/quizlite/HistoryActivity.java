@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -22,7 +23,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -30,6 +33,10 @@ import java.util.concurrent.Executors;
 public class HistoryActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<HistoryStore.Entry> data = new ArrayList<>();
+    private final List<HistoryStore.Entry> allData = new ArrayList<>();
+    private final Set<Long> expanded = new HashSet<>();
+    private int histFilter = 0;   // 0 all / 1 hit / 2 miss
+    private TextView[] histChips;
     private final SimpleDateFormat fmt =
             new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
 
@@ -57,9 +64,15 @@ public class HistoryActivity extends Activity {
         adapter = new HistoryAdapter();
         list.setAdapter(adapter);
         list.setEmptyView(empty);
+        // .hist: tap toggles an INLINE .histdetail panel, not a platform dialog.
         list.setOnItemClickListener((parent, view, position, id) -> {
-            if (position >= 0 && position < data.size()) showDetail(data.get(position));
+            if (position < 0 || position >= data.size()) return;
+            long eid = data.get(position).id;
+            if (expanded.contains(eid)) expanded.remove(eid);
+            else expanded.add(eid);
+            adapter.notifyDataSetChanged();
         });
+        setupChips();
 
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -118,9 +131,9 @@ public class HistoryActivity extends Activity {
             final int count = total;
             runOnUiThread(() -> {
                 if (seq != requestSeq) return;
-                data.clear();
-                data.addAll(result);
-                adapter.notifyDataSetChanged();
+                allData.clear();
+                allData.addAll(result);
+                applyFilter();
                 stats.setText(kw.trim().isEmpty()
                         ? "共 " + count + " 条 · 仅存本机 · 最多保留 " + HistoryStore.MAX_ROWS + " 条"
                         : "匹配 " + result.size() + " 条 / 共 " + count + " 条");
@@ -129,45 +142,113 @@ public class HistoryActivity extends Activity {
     }
 
     private void confirmClear() {
-        new AlertDialog.Builder(this)
-                .setTitle("清空历史问答")
-                .setMessage("将删除本机保存的全部问答记录，此操作不可撤销。\n\nAPI Key 本来就没有存进历史，无需担心泄露。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确认清空", (d, w) -> io.execute(() -> {
+        UiSheet.confirm(this, getString(R.string.ui_confirm_clear_history),
+                "将删除本机保存的全部问答记录，此操作不可撤销。API Key 本来就没有存进历史。",
+                "确认清空", () -> io.execute(() -> {
                     store.clear();
                     runOnUiThread(() -> { reload(); toast("历史已清空"); });
-                }))
-                .show();
+                }));
     }
 
-    private void showDetail(HistoryStore.Entry e) {
-        ScrollView scroll = new ScrollView(this);
-        TextView body = new TextView(this);
-        body.setText(buildDetail(e));
-        body.setTextIsSelectable(true);
-        body.setTextSize(Ui.sp(this, R.dimen.text_body));
-        body.setTextColor(color(R.color.text_primary));
-        body.setLineSpacing(6f, 1f);
-        int pad = (int) (18 * getResources().getDisplayMetrics().density);
-        body.setPadding(pad, pad / 2, pad, pad);
-        scroll.addView(body);
+    private void setupChips() {
+        histChips = new TextView[]{
+                findViewById(R.id.hist_chip_all),
+                findViewById(R.id.hist_chip_hit),
+                findViewById(R.id.hist_chip_miss)};
+        for (int i = 0; i < histChips.length; i++) {
+            final int f = i;
+            histChips[i].setOnClickListener(v -> {
+                Motion.press(v);
+                histFilter = f;
+                updateChips();
+                applyFilter();
+            });
+        }
+        updateChips();
+    }
 
-        new AlertDialog.Builder(this)
-                .setTitle((e.ok ? "✓ 已回答" : "! 未成功") + " · " + fmt.format(new Date(e.ts)))
-                .setView(scroll)
-                .setNegativeButton("关闭", null)
-                .setNeutralButton("删除这条", (d, w) -> io.execute(() -> {
-                    store.delete(e.id);
-                    runOnUiThread(this::reload);
-                }))
-                .setPositiveButton("复制答案", (d, w) -> {
-                    String text = e.ok ? e.answer : e.error;
-                    if (text == null || text.trim().isEmpty()) { toast("这条没有可复制的内容"); return; }
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("轻答答案", text));
-                    toast("已复制");
-                })
-                .show();
+    private void updateChips() {
+        for (int i = 0; i < histChips.length; i++) {
+            boolean on = i == histFilter;
+            histChips[i].setBackgroundResource(on
+                    ? R.drawable.bg_chip_on : R.drawable.bg_chip);
+            histChips[i].setTextColor(color(on
+                    ? R.color.accent : R.color.text_secondary));
+        }
+    }
+
+    private void applyFilter() {
+        data.clear();
+        for (HistoryStore.Entry e : allData) {
+            boolean hit = e.knowledge != null && !e.knowledge.isEmpty();
+            if (histFilter == 1 && !hit) continue;
+            if (histFilter == 2 && hit) continue;
+            data.add(e);
+        }
+        adapter.notifyDataSetChanged();
+    }
+
+    /** .histdetail: answer + provenance chips + one copy action. */
+    private void renderDetail(LinearLayout host, HistoryStore.Entry e) {
+        host.removeAllViews();
+        host.setBackgroundResource(R.drawable.bg_card_flat);
+        int pad = Ui.dimen(this, R.dimen.space_2);
+        host.setPadding(pad, pad, pad, pad);
+
+        TextView ans = new TextView(this);
+        ans.setText(e.ok
+                ? (e.answer.isEmpty() ? "（模型返回为空）" : e.answer)
+                : ("失败原因：" + (e.error.isEmpty() ? "未知" : e.error)));
+        ans.setTextColor(color(R.color.answer_text));
+        ans.setTextSize(Ui.sp(this, R.dimen.text_body));
+        ans.setTextIsSelectable(true);
+        host.addView(ans);
+
+        if (e.knowledge != null && !e.knowledge.isEmpty()) {
+            LinearLayout srcs = new LinearLayout(this);
+            srcs.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dimen(this, R.dimen.space_1);
+            host.addView(srcs, lp);
+            for (String part : e.knowledge.split("[,、;；]")) {
+                String n = part.trim();
+                if (n.isEmpty()) continue;
+                TextView chip = Ui.srcChip(this, n);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                cp.setMargins(0, 0, Ui.dimen(this, R.dimen.space_1), 0);
+                srcs.addView(chip, cp);
+            }
+        } else {
+            TextView miss = new TextView(this);
+            miss.setText("本地资料未命中，仅依据界面文字作答。");
+            miss.setTextColor(color(R.color.text_hint));
+            miss.setTextSize(Ui.sp(this, R.dimen.text_caption));
+            host.addView(miss);
+        }
+
+        TextView copy = new TextView(this);
+        copy.setText("复制答案");
+        copy.setGravity(android.view.Gravity.CENTER);
+        copy.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
+        copy.setTextColor(color(R.color.accent));
+        copy.setTextSize(Ui.sp(this, R.dimen.text_label));
+        copy.setBackgroundResource(R.drawable.bg_btn_tonal_ripple);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        bp.topMargin = Ui.dimen(this, R.dimen.space_1);
+        host.addView(copy, bp);
+        copy.setOnClickListener(v -> {
+            Motion.press(v);
+            String text = e.ok ? e.answer : e.error;
+            if (text == null || text.trim().isEmpty()) { toast("这条没有可复制的内容"); return; }
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("轻答答案", text));
+            toast("已复制");
+        });
     }
 
     private String buildDetail(HistoryStore.Entry e) {
@@ -216,6 +297,8 @@ public class HistoryActivity extends Activity {
                 h.answer = v.findViewById(R.id.answer);
                 h.src = v.findViewById(R.id.src);
                 h.meta = v.findViewById(R.id.meta);
+                h.chevron = v.findViewById(R.id.chevron);
+                h.detail = v.findViewById(R.id.detail_host);
                 v.setTag(h);
             } else {
                 h = (Holder) v.getTag();
@@ -245,6 +328,11 @@ public class HistoryActivity extends Activity {
             h.meta.setText(String.format(Locale.getDefault(), "耗时 %.1fs · %s",
                     e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model));
 
+            boolean open = expanded.contains(e.id);
+            h.chevron.setText(open ? "⌃" : "⌄");
+            h.detail.setVisibility(open ? View.VISIBLE : View.GONE);
+            if (open) renderDetail(h.detail, e);
+
             // 20-40ms stagger for the first screenful of cards; skipped when reduced motion.
             if (fresh && position < 8 && !Motion.reduced(HistoryActivity.this)) {
                 Motion.popIn(v, Math.min(position * 30, 180));
@@ -254,6 +342,7 @@ public class HistoryActivity extends Activity {
     }
 
     private static class Holder {
-        TextView badge, time, pkg, question, answer, src, meta;
+        TextView badge, time, pkg, question, answer, src, meta, chevron;
+        LinearLayout detail;
     }
 }

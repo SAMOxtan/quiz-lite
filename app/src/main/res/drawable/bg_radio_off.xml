@@ -5,7 +5,7 @@
         android:width="@dimen/radio_size" android:height="@dimen/radio_size">
         <shape android:shape="oval">
             <solid android:color="@android:color/transparent" />
-            <stroke android:width="2dp" android:color="@color/outline" />
+            <stroke android:width="@dimen/radio_stroke" android:color="@color/outline" />
         </shape>
     </item>
 </layer-list>

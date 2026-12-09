@@ -30,7 +30,7 @@
                 android:layout_height="@dimen/touch_target"
                 android:gravity="center"
                 android:background="@drawable/bg_row_ripple"
-                android:text="‹ 返回"
+                android:text="@string/ui_hist_01"
                 android:textColor="@color/accent"
                 android:textSize="@dimen/text_body"
                 android:textStyle="bold" />
@@ -39,7 +39,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_1"
-                android:text="历史问答"
+                android:text="@string/ui_hist_02"
                 android:textColor="@color/text_primary"
                 android:textSize="@dimen/text_title"
                 android:textStyle="bold" />
@@ -50,12 +50,12 @@
                 android:id="@+id/clear"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/touch_target"
-                android:minWidth="56dp"
+                android:minWidth="@dimen/toolbar_action_min_width"
                 android:gravity="center"
                 android:paddingStart="@dimen/space_1"
                 android:paddingEnd="@dimen/space_1"
                 android:background="@drawable/bg_row_ripple"
-                android:text="清空"
+                android:text="@string/ui_hist_03"
                 android:textColor="@color/accent"
                 android:textSize="@dimen/text_label" />
         </LinearLayout>
@@ -65,7 +65,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_1"
-            android:text="共 0 条 · 仅存本机"
+            android:text="@string/ui_hist_04"
             android:textColor="@color/text_secondary"
             android:textSize="@dimen/text_caption" />
     </LinearLayout>
@@ -74,19 +74,35 @@
         android:id="@+id/search"
         android:layout_width="match_parent"
         android:layout_height="@dimen/touch_target"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginStart="@dimen/search_gutter"
+        android:layout_marginEnd="@dimen/search_gutter"
         android:layout_marginTop="@dimen/space_1"
-        android:layout_marginBottom="4dp"
+        android:layout_marginBottom="@dimen/filter_gap_small"
         android:background="@drawable/bg_input"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:hint="搜索题目 / 答案 / 前台应用"
+        android:paddingStart="@dimen/search_pad_h"
+        android:paddingEnd="@dimen/search_pad_h"
+        android:hint="@string/ui_hist_05"
         android:textColor="@color/text_primary"
         android:textColorHint="@color/text_hint"
         android:textSize="@dimen/text_body"
         android:inputType="text"
         android:imeOptions="actionSearch" />
+
+    <!-- .chips: 全部 / 有资料命中 / 未命中 (v5 sub-history) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/page_gutter"
+        android:layout_marginEnd="@dimen/page_gutter"
+        android:layout_marginBottom="@dimen/card_gap"
+        android:orientation="horizontal">
+        <TextView android:id="@+id/hist_chip_all" style="@style/PillChip"
+            android:layout_marginEnd="@dimen/space_1" android:text="@string/ui_hist_06" />
+        <TextView android:id="@+id/hist_chip_hit" style="@style/PillChip"
+            android:layout_marginEnd="@dimen/space_1" android:text="@string/ui_hist_07" />
+        <TextView android:id="@+id/hist_chip_miss" style="@style/PillChip"
+            android:text="@string/ui_hist_08" />
+    </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -101,7 +117,7 @@
             android:dividerHeight="0dp"
             android:scrollbars="vertical"
             android:clipToPadding="false"
-            android:paddingTop="4dp" />
+            android:paddingTop="@dimen/filter_gap_small" />
 
         <!-- Empty state: illustration + explanation + a real action, not just "no data". -->
         <LinearLayout
@@ -115,17 +131,17 @@
             android:visibility="gone">
 
             <ImageView
-                android:layout_width="120dp"
-                android:layout_height="120dp"
+                android:layout_width="@dimen/empty_icon_size"
+                android:layout_height="@dimen/empty_icon_size"
                 android:src="@drawable/ic_empty_history"
-                android:contentDescription="暂无问答记录" />
+                android:contentDescription="@string/ui_hist_09" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_1"
                 android:gravity="center"
-                android:text="还没有问答记录"
+                android:text="@string/ui_hist_10"
                 android:textColor="@color/text_primary"
                 android:textSize="@dimen/text_title"
                 android:textStyle="bold" />
@@ -133,24 +149,24 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="@dimen/empty_text_margin"
                 android:gravity="center"
-                android:text="点右下角「答」按钮或连按 3 下音量键，答完会自动记在这里"
+                android:text="@string/ui_hist_11"
                 android:textColor="@color/text_secondary"
                 android:textSize="@dimen/text_label"
-                android:lineSpacingExtra="4dp" />
+                android:lineSpacingExtra="@dimen/filter_gap_small" />
 
             <TextView
                 android:id="@+id/empty_action"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/touch_target"
-                android:layout_marginTop="18dp"
-                android:minWidth="130dp"
+                android:layout_marginTop="@dimen/empty_action_margin_top"
+                android:minWidth="@dimen/empty_action_min_width"
                 android:gravity="center"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
+                android:paddingStart="@dimen/empty_action_pad_h"
+                android:paddingEnd="@dimen/empty_action_pad_h"
                 android:background="@drawable/bg_btn_ghost_ripple"
-                android:text="返回设置"
+                android:text="@string/ui_hist_12"
                 android:textColor="@color/accent"
                 android:textSize="@dimen/text_body" />
         </LinearLayout>

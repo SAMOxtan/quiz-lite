@@ -87,7 +87,7 @@ public class QuizAccessibilityService extends AccessibilityService {
 
     private void toast(String message) {
         try {
-            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+            UiToast.show(getApplicationContext(), message);
         } catch (Throwable ignored) {
             // A few ROMs block background Toasts; the ongoing notification still works.
         }

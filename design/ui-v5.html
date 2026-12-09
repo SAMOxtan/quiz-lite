@@ -308,6 +308,20 @@ html[data-theme="dark"] .notes{background:#1A1E2B}
 .mini.primary:hover{color:#fff;border-color:var(--brand)}
 .mini.primary[disabled]{opacity:.45;color:var(--text-3);
   background:var(--surface-2);border-color:var(--line)}
+
+/* ---------------- v0.11.3 baseline alignment ----------------
+   The implementation already fixed three dark-mode defects. Write them BACK
+   into the prototype so design/ui-v5.html stops contradicting the APK. */
+html[data-theme="dark"] .answer { background:var(--surface);color:var(--text);border:1px solid var(--line) }
+html[data-theme="dark"] .answer b { color:var(--brand) }
+html[data-theme="dark"] .toast { background:#232A3C;color:#fff }
+html[data-theme="dark"] .mini.primary { color:#12162a }
+html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background:var(--surface-2);border-color:var(--line) }
+/* One disabled rule for both mini variants (was .5 / .45). */
+.mini[disabled], .mini.primary[disabled] { opacity:.5 }
+/* Dense secondary controls keep a compact VISUAL height in the 390px phone
+   frame, but every one of them exposes a >=48px touch target in the APK. */
+.mini, .linkbtn, .ghost, .chip, .seg button { touch-action:manipulation }
 </style>
 </head>
 <body>

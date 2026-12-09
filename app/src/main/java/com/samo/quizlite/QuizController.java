@@ -103,8 +103,11 @@ public final class QuizController {
 
         ScreenReader.ScreenText screen;
         try {
-            screen = ScreenReader.read(s, p.maxChars, app.getPackageName(),
-                    FilterRuleStore.load(app));
+            // The service page owns a real "读屏过滤" switch: off = no rules.
+            java.util.List<FilterRule> rules = p.filterEnabled
+                    ? FilterRuleStore.load(app)
+                    : new java.util.ArrayList<FilterRule>();
+            screen = ScreenReader.read(s, p.maxChars, app.getPackageName(), rules);
         } catch (Throwable t) {
             String reason = "读屏失败：" + t.getMessage();
             card.show(reason, false, p, actions(app));
@@ -138,6 +141,7 @@ public final class QuizController {
         else if (!kb.error.isEmpty()) loading += kb.fallback
                 ? " · 检索引擎不可用，改用整段注入" : " · 检索引擎不可用";
         else if (p.knowledgeEnabled) loading += " · 未检索到相关资料";
+        card.setSources(kb.names);
         card.show(loading + "，正在识别题目…", true, p, actions(app));
 
         final String userPrompt = TextAggregator.buildUserPrompt(

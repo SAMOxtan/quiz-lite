@@ -25,7 +25,7 @@ public final class Motion {
     public static final int EXIT_MS = 180;
     public static final int STAGGER_MS = 24;
     /** Thumb travel for UiSwitch, one shared easing with the rest of the app. */
-    public static final int SWITCH_MS = 180;
+    public static final int SWITCH_MS = 200;
 
     public static boolean reduced(Context c) {
         try {
@@ -80,7 +80,7 @@ public final class Motion {
     public static void press(View v) {
         if (v == null || reduced(v.getContext())) return;
         v.animate().cancel();
-        v.animate().scaleX(0.97f).scaleY(0.97f)
+        v.animate().scaleX(0.985f).scaleY(0.985f)
                 .setDuration(MICRO_MS)
                 .setInterpolator(decelerate())
                 .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)

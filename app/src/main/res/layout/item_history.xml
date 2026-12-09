@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@drawable/bg_card_ripple"
+        android:background="@drawable/bg_row_ripple"
         android:padding="@dimen/space_2">
 
         <LinearLayout
@@ -34,6 +34,12 @@
                 android:layout_height="wrap_content"
                 android:textColor="@color/text_hint"
                 android:textSize="@dimen/text_mini" />
+
+            <TextView
+                android:id="@+id/chevron"
+                style="@style/Chevron"
+                android:layout_marginStart="@dimen/space_1"
+                android:text="⌄" />
         </LinearLayout>
 
         <TextView
@@ -83,5 +89,15 @@
             android:textColor="@color/text_hint"
             android:textSize="@dimen/text_mini" />
 
+        <!-- .histdetail: inline expansion (no platform dialog). -->
+        <LinearLayout
+            android:id="@+id/detail_host"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_1"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
     </LinearLayout>
+    <View style="@style/RowDivider" android:layout_gravity="bottom" />
 </FrameLayout>

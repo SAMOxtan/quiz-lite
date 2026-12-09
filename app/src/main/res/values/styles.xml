@@ -19,6 +19,9 @@
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_hint</item>
+        <!-- MainActivity uses LaunchTheme: without this its platform
+             AlertDialog stayed a square, unstyled system dialog. -->
+        <item name="android:alertDialogTheme">@style/QuizDialogTheme</item>
     </style>
 
     <!-- Every plain AlertDialog in Knowledge/History/Main now inherits this.
@@ -46,7 +49,7 @@
         <item name="android:background">@drawable/bg_card</item>
         <item name="android:elevation">@dimen/card_elevation</item>
         <item name="android:padding">@dimen/space_2</item>
-        <item name="android:layout_marginTop">@dimen/space_2</item>
+        <item name="android:layout_marginBottom">@dimen/card_gap</item>
         <item name="android:layout_marginStart">1dp</item>
         <item name="android:layout_marginEnd">1dp</item>
     </style>
@@ -105,6 +108,7 @@
         <item name="android:background">@drawable/bg_row_ripple</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
     </style>
 
     <!-- .permbar : 6dp track, one colour for granted, one for missing. -->
@@ -128,8 +132,8 @@
     </style>
 
     <style name="StatusDot">
-        <item name="android:layout_width">@dimen/dot_size</item>
-        <item name="android:layout_height">@dimen/dot_size</item>
+        <item name="android:layout_width">@dimen/dot_total</item>
+        <item name="android:layout_height">@dimen/dot_total</item>
         <item name="android:layout_marginEnd">@dimen/switch_gap</item>
         <item name="android:background">@drawable/bg_dot_ok</item>
     </style>
@@ -275,9 +279,9 @@
     <style name="GroupLabel">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">@dimen/space_3</item>
+        <item name="android:layout_marginTop">@dimen/group_gap</item>
         <item name="android:layout_marginBottom">@dimen/space_1</item>
-        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:textColor">@color/text_hint</item>
         <item name="android:textSize">@dimen/text_caption</item>
         <item name="android:textStyle">bold</item>
     </style>
@@ -285,7 +289,7 @@
     <style name="MiniButton">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">@dimen/mini_height</item>
-        <item name="android:minWidth">64dp</item>
+        <item name="android:minWidth">@dimen/mini_min_width</item>
         <item name="android:minHeight">@dimen/mini_height</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/bg_mini</item>
@@ -299,7 +303,7 @@
     <style name="MiniButtonPrimary">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">@dimen/mini_height</item>
-        <item name="android:minWidth">64dp</item>
+        <item name="android:minWidth">@dimen/mini_min_width</item>
         <item name="android:minHeight">@dimen/mini_height</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/bg_mini_primary</item>
@@ -330,10 +334,10 @@
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:background">@drawable/bg_pill_ok</item>
-        <item name="android:paddingStart">9dp</item>
-        <item name="android:paddingEnd">9dp</item>
-        <item name="android:paddingTop">4dp</item>
-        <item name="android:paddingBottom">4dp</item>
+        <item name="android:paddingStart">@dimen/badge_pad_h</item>
+        <item name="android:paddingEnd">@dimen/badge_pad_h</item>
+        <item name="android:paddingTop">@dimen/badge_pad_v</item>
+        <item name="android:paddingBottom">@dimen/badge_pad_v</item>
         <item name="android:textColor">@color/success_text</item>
         <item name="android:textSize">@dimen/text_mini</item>
         <item name="android:textStyle">bold</item>
@@ -342,14 +346,14 @@
     <style name="ScopeBadge">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:maxWidth">132dp</item>
+        <item name="android:maxWidth">@dimen/scope_max_width</item>
         <item name="android:ellipsize">end</item>
         <item name="android:maxLines">1</item>
         <item name="android:background">@drawable/bg_scope</item>
         <item name="android:paddingStart">@dimen/space_1</item>
         <item name="android:paddingEnd">@dimen/space_1</item>
-        <item name="android:paddingTop">4dp</item>
-        <item name="android:paddingBottom">4dp</item>
+        <item name="android:paddingTop">@dimen/badge_pad_v</item>
+        <item name="android:paddingBottom">@dimen/badge_pad_v</item>
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_badge</item>
         <item name="android:textStyle">bold</item>
@@ -358,8 +362,8 @@
     <style name="InnerDivider">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">1dp</item>
-        <item name="android:layout_marginTop">@dimen/space_2</item>
-        <item name="android:layout_marginBottom">@dimen/space_2</item>
+        <item name="android:layout_marginTop">@dimen/inner_sep_top</item>
+        <item name="android:layout_marginBottom">@dimen/inner_sep_bottom</item>
         <item name="android:background">@drawable/bg_inner_divider</item>
     </style>
 
@@ -368,7 +372,7 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textSize">17sp</item>
+        <item name="android:textSize">@dimen/text_sheet_title</item>
         <item name="android:textStyle">bold</item>
     </style>
 
@@ -376,14 +380,82 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textSize">18sp</item>
+        <item name="android:textSize">@dimen/text_dialog_title</item>
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="SheetCaption">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:textColor">@color/text_hint</item>
         <item name="android:textSize">@dimen/text_caption</item>
+    </style>
+    <!-- v0.11.3: components the prototype always had but the APK never built. -->
+    <style name="CardFlat">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_card_flat</item>
+        <item name="android:padding">@dimen/space_2</item>
+        <item name="android:layout_marginBottom">@dimen/card_gap</item>
+    </style>
+
+    <style name="RowIcon">
+        <item name="android:layout_width">@dimen/ricon_size</item>
+        <item name="android:layout_height">@dimen/ricon_size</item>
+        <item name="android:layout_marginEnd">@dimen/row_gap</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/bg_ricon</item>
+        <item name="android:textColor">@color/ricon_tint</item>
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="RowDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">@color/row_divider</item>
+    </style>
+
+    <style name="SelectRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/select_height</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@drawable/bg_input_ripple</item>
+        <item name="android:paddingStart">@dimen/input_pad_h</item>
+        <item name="android:paddingEnd">@dimen/input_pad_h</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+
+    <style name="StatusPill">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/bg_pill_ok</item>
+        <item name="android:paddingStart">@dimen/badge_pad_h</item>
+        <item name="android:paddingEnd">@dimen/badge_pad_h</item>
+        <item name="android:paddingTop">@dimen/badge_pad_v</item>
+        <item name="android:paddingBottom">@dimen/badge_pad_v</item>
+        <item name="android:textColor">@color/success_text</item>
+        <item name="android:textSize">@dimen/text_mini</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Chevron">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_hint</item>
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <!-- .sheet / .dialog window animations (240ms / 180ms). -->
+    <style name="SheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
+    </style>
+    <style name="DialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
     </style>
 </resources>

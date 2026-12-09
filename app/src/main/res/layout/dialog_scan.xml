@@ -22,7 +22,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:lineSpacingExtra="3dp"
+            android:lineSpacingExtra="@dimen/focus_ring_width"
             android:textColor="@color/text_primary"
             android:textSize="@dimen/text_label" />
 
@@ -32,8 +32,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:adjustViewBounds="true"
-            android:contentDescription="PDF 首页预览"
-            android:maxHeight="220dp"
+            android:contentDescription="@string/ui_dlgkb_10"
+            android:maxHeight="@dimen/dialog_scan_min_height"
             android:scaleType="fitCenter" />
 
         <TextView
@@ -43,7 +43,7 @@
             android:layout_marginTop="@dimen/space_2"
             android:background="@drawable/bg_btn_primary_ripple"
             android:gravity="center"
-            android:text="深度识别（端侧 OCR）"
+            android:text="@string/ui_dlgkb_11"
             android:textColor="@color/on_brand"
             android:textSize="@dimen/text_body"
             android:textStyle="bold" />
@@ -52,6 +52,6 @@
             android:id="@+id/scan_hint"
             style="@style/HintText"
             android:layout_marginTop="10dp"
-            android:text="当前版本未内置 OCR 模型。点击会记录一次需求；本次请把文件另存为 txt / docx，或用系统/第三方 OCR 转成文字后再导入。" />
+            android:text="@string/ui_dlgscan_01" />
     </LinearLayout>
 </ScrollView>

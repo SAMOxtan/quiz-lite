@@ -87,4 +87,11 @@
     <color name="answer_text">#161B2E</color>
     <color name="toast_bg">#232A3C</color>
     <color name="toast_text">#FFFFFF</color>
+    <!-- v0.11.3: focus ring, row icon, answer/sheet decorative roles -->
+    <color name="focus_ring">#1A3B54C4</color>
+    <color name="ricon_bg">#F4F6FB</color>
+    <color name="ricon_tint">#3B54C4</color>
+    <color name="answer_title">#3B54C4</color>
+    <color name="row_divider">#E4E8F2</color>
+    <color name="answer_shadow">#29161B2E</color>
 </resources>

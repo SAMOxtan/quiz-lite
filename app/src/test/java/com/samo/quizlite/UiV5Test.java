@@ -45,10 +45,11 @@ public class UiV5Test {
     @Test
     public void exactlyThreeDestinations() throws Exception {
         String x = read(LAYOUT + "activity_main.xml");
+        String strings = read("app/src/main/res/values/strings.xml");
         assertTrue("service", x.contains("android:id=\"@+id/nav_answer\"")
-                && x.contains("android:text=\"服务\""));
-        assertTrue("data", x.contains("android:text=\"资料\""));
-        assertTrue("appearance", x.contains("android:text=\"外观\""));
+                && strings.contains(">服务</string>"));
+        assertTrue("data", strings.contains(">资料</string>"));
+        assertTrue("appearance", strings.contains(">外观</string>"));
         assertTrue("legacy connect tab hidden",
                 x.matches("(?s).*?android:id=\"@\\+id/nav_connect\".*?android:visibility=\"gone\".*"));
         String m = read(SRC + "MainActivity.java");
@@ -62,6 +63,7 @@ public class UiV5Test {
     @Test
     public void servicePageHasPermissionsAndActiveModel() throws Exception {
         String x = read(LAYOUT + "activity_main.xml");
+        String strings = read("app/src/main/res/values/strings.xml");
         assertTrue("permission summary", x.contains("@+id/perm_summary"));
         assertTrue("accessibility row", x.contains("@+id/perm_a11y_row"));
         assertTrue("overlay row", x.contains("@+id/perm_overlay_row"));
@@ -73,7 +75,12 @@ public class UiV5Test {
         assertTrue("whole strip opens the detail page",
                 x.contains("@+id/open_connection")
                 && read(SRC + "MainActivity.java").contains("R.id.model_strip).setOnClickListener"));
-        assertFalse("no oversized manage button", x.contains("android:text=\"管理模型配置\""));
+        assertTrue("prototype manage button restored",
+                x.contains("@+id/open_connection") && strings.contains(">管理模型配置</string>"));
+        assertTrue("prototype status pill restored",
+                x.contains("@+id/model_pill") && strings.contains(">生效中</string>"));
+        assertTrue("three rich rows plus a collapsed more card",
+                x.contains("@+id/filter_enabled") && x.contains("@+id/more_box"));
         assertFalse("no service status block on the service page",
                 x.contains("android:text=\"服务状态\""));
         String m = read(SRC + "MainActivity.java");
@@ -89,7 +96,8 @@ public class UiV5Test {
         assertTrue("detail back row", x.contains("@+id/detail_backbar"));
         assertTrue("save bar hidden by default",
                 x.matches("(?s).*?android:id=\"@\\+id/save_bar\".*?android:visibility=\"gone\".*"));
-        assertTrue("save button renamed", x.contains("android:text=\"保存并启用\""));
+        assertTrue("save button renamed", read("app/src/main/res/values/strings.xml")
+                .contains(">保存并启用</string>"));
         assertTrue("test connection lives in the merged card", x.contains("@+id/test_in_card"));
         assertTrue("radio list replaces the spinner", x.contains("@+id/profile_list"));
         assertTrue("hidden spinner kept for bindings", x.contains("@+id/profile_spinner"));
@@ -257,5 +265,45 @@ public class UiV5Test {
             assertTrue("styles.xml missing " + s, styles.contains("name=\"" + s + "\""));
         }
         assertFalse("no platform CheckBox tint", styles.contains("buttonTint"));
+    }
+
+    /** Locks the deep-audit fixes: a green contract must now also mean the
+     *  runtime window, the real answer card and the sub-page skeletons match. */
+    @Test
+    public void deepAuditFixesAreLocked() throws Exception {
+        String x = read(LAYOUT + "activity_main.xml");
+        String strings = read("app/src/main/res/values/strings.xml");
+        assertTrue("rich rows carry icon and summary",
+                x.contains("app:iconGlyph") && x.contains("app:summary"));
+        assertTrue("full .row anatomy",
+                x.contains("@style/RowIcon") && x.contains("@style/Chevron"));
+        assertTrue("manage button is a real full-width button",
+                x.contains("@+id/open_connection") && x.contains("@style/TonalButton"));
+
+        String sheet = read(SRC + "UiSheet.java");
+        assertTrue("bottom sheet is full-width and dimmed",
+                sheet.contains("WindowManager.LayoutParams.MATCH_PARENT")
+                        && sheet.contains("setDimAmount(0.45f)"));
+        assertTrue("sheet animation and 72% cap",
+                sheet.contains("setWindowAnimations") && sheet.contains("MaxHeightLinearLayout"));
+        assertFalse("no duplicated sheet background",
+                sheet.contains("box.setBackgroundResource(R.drawable.bg_sheet)"));
+
+        String ov = read(SRC + "QuizOverlay.java");
+        assertTrue("the card the user really sees is white with provenance",
+                ov.contains("R.drawable.bg_answer") && ov.contains("renderSources"));
+        assertFalse("no explanatory waffle in the preview",
+                read(SRC + "OverlayPreview.java").contains("按钮为示意"));
+
+        assertTrue("history hit filters and inline expansion",
+                read(LAYOUT + "activity_history.xml").contains("@+id/hist_chip_hit")
+                        && read(LAYOUT + "item_history.xml").contains("@+id/detail_host"));
+        assertTrue("knowledge overview and snapshot export",
+                read(LAYOUT + "activity_knowledge.xml").contains("@style/CardFlat")
+                        && read(LAYOUT + "activity_knowledge.xml").contains("@+id/export_snapshot"));
+        assertTrue("all layout copy is single-sourced", strings.contains("name=\"ui_main_"));
+        assertTrue("night themes are not Light-based",
+                read("app/src/main/res/values-night/styles.xml")
+                        .contains("Theme.Material.NoActionBar"));
     }
 }

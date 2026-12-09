@@ -271,7 +271,7 @@ public final class OverlayPreview {
                                              boolean longText, int buttonTextSp) {
         return createCard(c, alpha,
                 OverlayStyle.CARD_TITLE_PREVIEW,
-                OverlayStyle.dismissLabel(seconds) + " · 按钮为示意，正式答题时可点",
+                OverlayStyle.dismissLabel(seconds),
                 OverlayStyle.sampleAnswer(longText),
                 false, null, null, null, buttonTextSp);
     }
@@ -294,7 +294,7 @@ public final class OverlayPreview {
         View.OnTouchListener drag = dragListener();
         card = createCard(ctx, alpha,
                 OverlayStyle.CARD_TITLE_PREVIEW,
-                OverlayStyle.dismissLabel(seconds) + " · 拖动标题栏可移动",
+                OverlayStyle.dismissLabel(seconds),
                 OverlayStyle.sampleAnswer(longText),
                 true,
                 () -> toggleLength(seconds),
@@ -337,8 +337,7 @@ public final class OverlayPreview {
             body.setText(OverlayStyle.sampleAnswer(longText));
             fitBody(cardParams == null ? dp(520) : cardParams.width);
         }
-        Toast.makeText(ctx, longText ? "已切换成长答案（卡片向上生长 / 内部滚动）"
-                : "已切换成短答案", Toast.LENGTH_SHORT).show();
+        UiToast.show(ctx, longText ? "已切换成长答案" : "已切换成短答案");
         liftTriggerAboveCard();
         scheduleDismiss(seconds);
     }
@@ -495,6 +494,6 @@ public final class OverlayPreview {
     }
 
     private void toast(String s) {
-        Toast.makeText(ctx, s, Toast.LENGTH_LONG).show();
+        UiToast.show(ctx, s);
     }
 }

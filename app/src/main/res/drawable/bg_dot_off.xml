@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="@color/permbar_miss" />
-    <stroke android:width="@dimen/dot_ring" android:color="@color/dot_ring_off" />
-</shape>
+<!-- .dot: 9px solid + 4px OUTER ring (box-shadow), not an inset stroke. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="@dimen/dot_total" android:height="@dimen/dot_total">
+        <shape android:shape="oval"><solid android:color="@color/dot_ring_off" /></shape>
+    </item>
+    <item android:width="@dimen/dot_size" android:height="@dimen/dot_size"
+          android:gravity="center">
+        <shape android:shape="oval"><solid android:color="@color/permbar_miss" /></shape>
+    </item>
+</layer-list>

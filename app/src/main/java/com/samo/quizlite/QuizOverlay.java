@@ -53,6 +53,8 @@ public class QuizOverlay {
     private ScrollView scroller;
     private TextView body;
     private TextView title;
+    private LinearLayout sourcesRow;
+    private String sources = "";
     private TextView permissionButton;
     private Actions actions;
     private Runnable autoDismiss;
@@ -92,12 +94,33 @@ public class QuizOverlay {
         }
     }
 
+    /** Names of the knowledge bases used for this answer (.sources in v5). */
+    public void setSources(String names) {
+        this.sources = names == null ? "" : names;
+        main.post(this::renderSources);
+    }
+
+    private void renderSources() {
+        if (sourcesRow == null) return;
+        sourcesRow.removeAllViews();
+        if (sources.isEmpty()) { sourcesRow.setVisibility(View.GONE); return; }
+        sourcesRow.setVisibility(View.VISIBLE);
+        for (String part : sources.split("[,、;；]")) {
+            String n = part.trim();
+            if (n.isEmpty()) continue;
+            TextView chip = Ui.srcChip(context, n);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            lp.setMargins(0, 0, Ui.dimen(context, R.dimen.space_1), 0);
+            sourcesRow.addView(chip, lp);
+        }
+    }
+
     public String currentText() {
         return body == null ? "" : body.getText().toString();
     }
 
     public void toast(String message) {
-        main.post(() -> Toast.makeText(context, message, Toast.LENGTH_LONG).show());
+        main.post(() -> UiToast.show(context, message));
     }
 
     /**
@@ -211,7 +234,8 @@ public class QuizOverlay {
                 permissionButton.setVisibility(canDraw() ? View.GONE : View.VISIBLE);
             }
             if (body != null) body.setText(text);
-            if (title != null) title.setText(loading ? "轻答 · 答题中…" : "轻答 · 答题模式");
+            if (title != null) title.setText(loading ? "正在作答…" : "答案");
+            renderSources();
             fitBodyHeight();
             if (justBuilt && root != null) Motion.popIn(root, 0);
             if (triggerEnabled) liftTriggerAboveCard();
@@ -223,7 +247,8 @@ public class QuizOverlay {
         main.post(() -> {
             if (root == null) return;
             if (body != null) body.setText(text);
-            if (title != null) title.setText(loading ? "轻答 · 答题中…" : "轻答 · 答题模式");
+            if (title != null) title.setText(loading ? "正在作答…" : "答案");
+            renderSources();
             fitBodyHeight();
             if (triggerEnabled) liftTriggerAboveCard();
             scheduleAutoDismiss(loading);
@@ -243,6 +268,7 @@ public class QuizOverlay {
             body = null;
             title = null;
             permissionButton = null;
+            sourcesRow = null;
         });
     }
 
@@ -266,10 +292,10 @@ public class QuizOverlay {
     private TextView button(String label, Runnable onClick) {
         TextView t = new TextView(context);
         t.setText(label);
-        t.setTextColor(Color.argb(0xEE, 255, 255, 255));
+        t.setTextColor(Ui.color(context, R.color.accent));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, cardButtonTextSp);
         t.setPadding(dp(10), dp(5), dp(10), dp(5));
-        t.setBackground(rounded(Color.argb(0x33, 255, 255, 255), 10));
+        t.setBackgroundResource(R.drawable.bg_chip);
         t.setOnClickListener(v -> onClick.run());
         return t;
     }
@@ -315,31 +341,41 @@ public class QuizOverlay {
         cardWidth = Math.min(screenW - margin * 2, dp(520));
         maxBodyHeight = (int) (screenH * 0.38f);
 
+        // .answer: WHITE surface, dark ink, brand-coloured answer title and
+        // .sources chips. Same tokens as the appearance-page preview stage.
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(Color.argb(alpha, 16, 18, 26), 16));
-        card.setPadding(dp(14), dp(10), dp(14), dp(8));
-        card.setElevation(dp(8));
+        card.setBackgroundResource(R.drawable.bg_answer);
+        int padH = Ui.dimen(context, R.dimen.answer_pad_h);
+        int padV = Ui.dimen(context, R.dimen.answer_pad_v);
+        card.setPadding(padH, padV, padH, padV);
+        card.setElevation(Ui.dimen(context, R.dimen.answer_elevation));
 
         TextView titleView = new TextView(context);
-        titleView.setText("轻答 · 答题模式");
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        titleView.setShadowLayer(2, 0, 1, Color.BLACK);
-        titleView.setPadding(0, 0, 0, dp(8));
+        titleView.setText("答案");
+        titleView.setTextColor(Ui.color(context, R.color.answer_title));
+        titleView.setTextSize(Ui.sp(context, R.dimen.text_label));
+        titleView.setTypeface(titleView.getTypeface(), android.graphics.Typeface.BOLD);
+        titleView.setPadding(0, 0, 0, Ui.dimen(context, R.dimen.space_1));
         titleView.setOnTouchListener(dragListener());
         card.addView(titleView, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         ScrollView scroll = new ScrollView(context);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(MATCH, dp(56)));
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(MATCH, WRAP));
         scroll.setVerticalScrollBarEnabled(true);
         TextView bodyView = new TextView(context);
-        bodyView.setTextColor(Color.argb(0xF5, 255, 255, 255));
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        bodyView.setShadowLayer(1.5f, 0, 1, Color.BLACK);
-        bodyView.setLineSpacing(dp(3), 1f);
+        bodyView.setTextColor(Ui.color(context, R.color.answer_text));
+        bodyView.setTextSize(Ui.sp(context, R.dimen.text_body));
+        bodyView.setLineSpacing(Ui.dimen(context, R.dimen.badge_pad_v), 1f);
         scroll.addView(bodyView, new LinearLayout.LayoutParams(MATCH, WRAP));
         card.addView(scroll);
+
+        sourcesRow = new LinearLayout(context);
+        sourcesRow.setOrientation(LinearLayout.HORIZONTAL);
+        sourcesRow.setPadding(0, Ui.dimen(context, R.dimen.space_1), 0,
+                Ui.dimen(context, R.dimen.space_1));
+        card.addView(sourcesRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+        renderSources();
 
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);

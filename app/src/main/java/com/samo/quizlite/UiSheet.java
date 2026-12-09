@@ -4,9 +4,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.text.InputType;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ScrollView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -47,6 +51,14 @@ public final class UiSheet {
             LinearLayout box = sheetBox(a);
             box.addView(handle(a));
             box.addView(sheetTitle(a, title));
+            LinearLayout list = new LinearLayout(a);
+            list.setOrientation(LinearLayout.VERTICAL);
+            ScrollView scroll = new ScrollView(a);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(list);
+            box.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
             final AlertDialog[] holder = new AlertDialog[1];
             for (int i = 0; i < labels.length; i++) {
                 final int idx = i;
@@ -58,7 +70,7 @@ public final class UiSheet {
                     dismiss(holder[0]);
                     if (cb != null) cb.onPick(idx);
                 });
-                box.addView(row);
+                list.addView(row);
             }
             AlertDialog dlg = new AlertDialog.Builder(a).setView(box).create();
             holder[0] = dlg;
@@ -108,11 +120,12 @@ public final class UiSheet {
             input.setText(initial == null ? "" : initial);
             input.setInputType(InputType.TYPE_CLASS_TEXT);
             input.setBackgroundResource(R.drawable.bg_input);
-            int p = Ui.dimen(a, R.dimen.space_2);
-            input.setPadding(p, p, p, p);
+            int ph = Ui.dimen(a, R.dimen.input_pad_h);
+            int pv = Ui.dimen(a, R.dimen.input_pad_v);
+            input.setPadding(ph, pv, ph, pv);
             input.setMinHeight(Ui.dimen(a, R.dimen.touch_target));
             input.setTextColor(Ui.color(a, R.color.text_primary));
-            input.setHintTextColor(Ui.color(a, R.color.text_tertiary));
+            input.setHintTextColor(Ui.color(a, R.color.text_hint));
             input.setTextSize(Ui.sp(a, R.dimen.text_body));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -197,7 +210,7 @@ public final class UiSheet {
         TextView t = new TextView(a);
         int s = Ui.dimen(a, R.dimen.radio_hit);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-        lp.setMargins(0, 0, Ui.dp(a, 4), 0);
+        lp.setMargins(0, 0, Ui.dimen(a, R.dimen.badge_pad_v), 0);
         t.setLayoutParams(lp);
         t.setGravity(Gravity.CENTER);
         t.setBackgroundResource(on ? R.drawable.bg_radio_on : R.drawable.bg_radio_off);
@@ -209,9 +222,11 @@ public final class UiSheet {
 
     /** .sheet { padding:12px 24px 26px; bg: bg_sheet top-rounded }. */
     private static LinearLayout sheetBox(Activity a) {
-        LinearLayout box = new LinearLayout(a);
+        DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        LinearLayout box = new MaxHeightLinearLayout(a, (int) (dm.heightPixels * 0.72f));
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundResource(R.drawable.bg_sheet);
+        // The WINDOW owns bg_sheet; duplicating it here caused a double
+        // rounded edge. See style().
         box.setPadding(Ui.dimen(a, R.dimen.sheet_pad_h),
                 Ui.dimen(a, R.dimen.sheet_pad_top),
                 Ui.dimen(a, R.dimen.sheet_pad_h),
@@ -223,7 +238,7 @@ public final class UiSheet {
     private static LinearLayout dialogBox(Activity a) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundResource(R.drawable.bg_dialog);
+        // The WINDOW owns bg_dialog; no second rounded layer.
         int p = Ui.dimen(a, R.dimen.dialog_pad);
         box.setPadding(p, p, p, p);
         return box;
@@ -246,7 +261,7 @@ public final class UiSheet {
         t.setTextColor(Ui.color(a, R.color.text_primary));
         t.setTextSize(Ui.sp(a, R.dimen.text_sheet_title));   // prototype h3 = 17sp
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setPadding(0, 0, 0, Ui.dp(a, 4));
+        t.setPadding(0, 0, 0, Ui.dimen(a, R.dimen.badge_pad_v));
         return t;
     }
 
@@ -265,7 +280,7 @@ public final class UiSheet {
         t.setText(s);
         t.setTextColor(Ui.color(a, R.color.text_secondary));
         t.setTextSize(Ui.sp(a, R.dimen.text_body));
-        t.setLineSpacing(Ui.dp(a, 4), 1f);
+        t.setLineSpacing(Ui.dimen(a, R.dimen.badge_pad_v), 1f);
         t.setPadding(0, 0, 0, Ui.dimen(a, R.dimen.space_3));
         return t;
     }
@@ -301,7 +316,7 @@ public final class UiSheet {
         if (desc != null && !desc.isEmpty()) {
             TextView d = new TextView(a);
             d.setText(desc);
-            d.setTextColor(Ui.color(a, R.color.text_tertiary));
+            d.setTextColor(Ui.color(a, R.color.text_hint));
             d.setTextSize(Ui.sp(a, R.dimen.text_caption));
             row.addView(d);
         }
@@ -327,7 +342,7 @@ public final class UiSheet {
         ok.setBackgroundResource(R.drawable.bg_btn_primary_ripple);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dimen(a, R.dimen.dialog_button_height));
-        lp.setMargins(Ui.dp(a, 8), 0, 0, 0);
+        lp.setMargins(Ui.dimen(a, R.dimen.space_1), 0, 0, 0);
         ok.setLayoutParams(lp);
         cancel.setOnClickListener(v -> onCancel.run());
         ok.setOnClickListener(v -> onOk.run());
@@ -343,9 +358,9 @@ public final class UiSheet {
         t.setMinHeight(Ui.dimen(a, R.dimen.dialog_button_height));
         t.setMinimumHeight(Ui.dimen(a, R.dimen.dialog_button_height));
         t.setPadding(Ui.dimen(a, R.dimen.dialog_button_pad_h), 0, Ui.dimen(a, R.dimen.dialog_button_pad_h), 0);
-        t.setTextColor(Ui.color(a, R.color.text_tertiary));
+        t.setTextColor(Ui.color(a, R.color.text_secondary));
         t.setTextSize(Ui.sp(a, R.dimen.text_label));
-        t.setBackgroundResource(R.drawable.bg_row_ripple);
+        t.setBackgroundResource(R.drawable.bg_btn_text_pill);
         return t;
     }
 
@@ -356,9 +371,34 @@ public final class UiSheet {
             // Keep this exact line: UiV5Test asserts the single sheet surface.
             w.setBackgroundDrawableResource(R.drawable.bg_sheet);
             w.setGravity(Gravity.BOTTOM);
+            // .sheet { left:0; right:0; bottom:0; max-height:72% }
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setWindowAnimations(R.style.SheetAnimation);
         } else {
             w.setBackgroundDrawableResource(R.drawable.bg_dialog);
             w.setGravity(Gravity.CENTER);
+            w.setWindowAnimations(R.style.DialogAnimation);
+        }
+        // .scrim { background:rgba(12,16,32,.45) }
+        w.setDimAmount(0.45f);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    }
+
+    /** Caps the sheet at 72% of the screen, matching .sheet { max-height:72% }. */
+    private static final class MaxHeightLinearLayout extends LinearLayout {
+        private final int cap;
+        MaxHeightLinearLayout(android.content.Context c, int cap) {
+            super(c);
+            this.cap = cap;
+            setOrientation(LinearLayout.VERTICAL);
+        }
+        @Override protected void onMeasure(int w, int h) {
+            super.onMeasure(w, h);
+            if (getMeasuredHeight() > cap) {
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(cap,
+                        View.MeasureSpec.EXACTLY));
+            }
         }
     }
 

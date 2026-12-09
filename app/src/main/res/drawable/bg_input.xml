@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--.field .input { 1px -line }; :focus { border-color:-brand }.-->
+<!-- .field .input:focus { border:-brand; box-shadow 0 0 0 3px rgba(brand,.10) } -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <solid android:color="@color/field_bg" />
-            <stroke android:width="1dp" android:color="@color/accent" />
-            <corners android:radius="@dimen/radius_field" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/focus_ring" />
+                    <corners android:radius="@dimen/radius_field" />
+                </shape>
+            </item>
+            <item android:left="@dimen/focus_ring_width" android:top="@dimen/focus_ring_width"
+                  android:right="@dimen/focus_ring_width" android:bottom="@dimen/focus_ring_width">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/field_bg" />
+                    <stroke android:width="1dp" android:color="@color/accent" />
+                    <corners android:radius="@dimen/radius_field_inner" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item>
         <shape android:shape="rectangle">

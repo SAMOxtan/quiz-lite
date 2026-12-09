@@ -71,4 +71,11 @@
     <color name="answer_text">#EDF0FA</color>
     <color name="toast_bg">#232A3C</color>
     <color name="toast_text">#FFFFFF</color>
+    <!-- v0.11.3: dark counterparts, same names -->
+    <color name="focus_ring">#33A8B4FF</color>
+    <color name="ricon_bg">#232A3C</color>
+    <color name="ricon_tint">#A8B4FF</color>
+    <color name="answer_title">#A8B4FF</color>
+    <color name="row_divider">#333B52</color>
+    <color name="answer_shadow">#29000000</color>
 </resources>

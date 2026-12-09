@@ -2,16 +2,16 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="10dp"
-    android:paddingEnd="10dp"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingStart="@dimen/list_item_gutter"
+    android:paddingEnd="@dimen/list_item_gutter"
+    android:paddingTop="@dimen/list_item_pad_v"
+    android:paddingBottom="@dimen/list_item_pad_v">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@drawable/bg_card_ripple"
+        android:background="@drawable/bg_row_ripple"
         android:padding="@dimen/space_2">
 
         <LinearLayout
@@ -19,6 +19,11 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/row_icon"
+                style="@style/RowIcon"
+                android:text="▣" />
 
             <TextView
                 android:id="@+id/name"
@@ -35,20 +40,25 @@
                 android:id="@+id/badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
+                android:layout_marginStart="@dimen/space_1"
+                android:paddingStart="@dimen/badge_pad_wide"
+                android:paddingEnd="@dimen/badge_pad_wide"
+                android:paddingTop="@dimen/badge_pad_v"
+                android:paddingBottom="@dimen/badge_pad_v"
                 android:textSize="@dimen/text_mini"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/chevron"
+                style="@style/Chevron"
+                android:text="›" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/binding"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/space_1"
             android:background="@drawable/bg_tag"
             android:paddingStart="@dimen/badge_pad_h"
             android:paddingEnd="@dimen/badge_pad_h"
@@ -63,20 +73,21 @@
             android:id="@+id/preview"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/space_1"
             android:textColor="@color/text_on_variant"
             android:textSize="@dimen/text_caption"
             android:maxLines="2"
             android:ellipsize="end"
-            android:lineSpacingExtra="2dp" />
+            android:lineSpacingExtra="@dimen/row_line_extra" />
 
         <TextView
             android:id="@+id/meta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/space_1"
             android:textColor="@color/text_hint"
             android:textSize="@dimen/text_mini" />
 
     </LinearLayout>
+    <View style="@style/RowDivider" android:layout_gravity="bottom" />
 </FrameLayout>

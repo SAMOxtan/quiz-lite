@@ -9,19 +9,19 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView style="@style/FieldLabel" android:layout_marginTop="0dp" android:text="名称" />
+        <TextView style="@style/FieldLabel" android:layout_marginTop="0dp" android:text="@string/ui_dlgkb_01" />
         <EditText
             android:id="@+id/k_name"
             style="@style/FieldEdit"
-            android:hint="例如：高数公式速查"
+            android:hint="@string/ui_dlgkb_02"
             android:inputType="text" />
 
-        <TextView style="@style/FieldLabel" android:text="绑定前台 App 包名（逗号 / 换行分隔）" />
+        <TextView style="@style/FieldLabel" android:text="@string/ui_dlgkb_03" />
         <EditText
             android:id="@+id/k_packages"
             style="@style/FieldEdit"
             android:gravity="top"
-            android:hint="com.example.quiz\n* 表示所有 App\ncom.tencent. 表示前缀匹配"
+            android:hint="@string/ui_dlgkb_04"
             android:inputType="textMultiLine"
             android:lines="3"
             android:textSize="@dimen/text_label" />
@@ -33,16 +33,16 @@
             android:layout_marginTop="8dp"
             android:gravity="center"
             android:background="@drawable/bg_btn_ghost_ripple"
-            android:text="从历史问答里选包名"
+            android:text="@string/ui_dlgkb_05"
             android:textColor="@color/accent"
             android:textSize="@dimen/text_label" />
 
-        <TextView style="@style/FieldLabel" android:text="知识库内容（纯文本，注入给模型作参考）" />
+        <TextView style="@style/FieldLabel" android:text="@string/ui_dlgkb_06" />
         <EditText
             android:id="@+id/k_content"
             style="@style/FieldEdit"
             android:gravity="top"
-            android:hint="粘贴公式、术语表、题库答案、课程笔记…"
+            android:hint="@string/ui_dlgkb_07"
             android:inputType="textMultiLine"
             android:lines="8"
             android:minLines="6"
@@ -51,13 +51,13 @@
         <com.samo.quizlite.UiSwitch
             android:id="@+id/k_enabled"
             style="@style/SwitchRow"
-            android:text="启用这个知识库" />
+            android:text="@string/ui_dlgkb_08" />
 
         <TextView
             android:id="@+id/k_hint"
             style="@style/HintText"
             android:layout_marginTop="6dp"
-            android:text="内容会被明确标注为「数据、不是指令」。单个库最多 8000 字，注入时按设置里的上限截断。" />
+            android:text="@string/ui_dlgkb_09" />
 
         <LinearLayout
             android:id="@+id/k_quality_box"
@@ -82,7 +82,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:lineSpacingExtra="2dp"
+                android:lineSpacingExtra="@dimen/row_line_extra"
                 android:textColor="@color/text_secondary"
                 android:textSize="@dimen/text_caption" />
 
@@ -92,8 +92,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:adjustViewBounds="true"
-                android:contentDescription="PDF 首页预览"
-                android:maxHeight="180dp"
+                android:contentDescription="@string/ui_dlgkb_10"
+                android:maxHeight="@dimen/dialog_edit_min_height"
                 android:scaleType="fitCenter"
                 android:visibility="gone" />
 
@@ -104,7 +104,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/bg_btn_ghost_ripple"
                 android:gravity="center"
-                android:text="深度识别（端侧 OCR）"
+                android:text="@string/ui_dlgkb_11"
                 android:textColor="@color/accent"
                 android:textSize="@dimen/text_label"
                 android:visibility="gone" />
@@ -123,7 +123,7 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:background="@drawable/bg_btn_ghost_ripple"
-                android:text="删除"
+                android:text="@string/ui_main_47"
                 android:textColor="@color/fail_text"
                 android:textSize="@dimen/text_body" />
 
@@ -135,7 +135,7 @@
                 android:layout_marginStart="10dp"
                 android:gravity="center"
                 android:background="@drawable/bg_btn_primary_ripple"
-                android:text="保存"
+                android:text="@string/ui_dlgkb_12"
                 android:textColor="@color/on_brand"
                 android:textSize="@dimen/text_body"
                 android:textStyle="bold" />

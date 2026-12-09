@@ -141,7 +141,7 @@ public class FilterActivity extends Activity {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        body.setPadding(Ui.dimen(this, R.dimen.option_pad), 0, 0, 0);
         TextView main = new TextView(this);
         main.setText(r.pattern == null || r.pattern.isEmpty() ? "(空)" : r.pattern);
         main.setTextColor(Ui.color(this, R.color.text_primary));
@@ -163,11 +163,11 @@ public class FilterActivity extends Activity {
     private View scopeChips() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, 0, 0, Ui.dp(this, 12));
+        row.setPadding(0, 0, 0, Ui.dimen(this, R.dimen.row_gap));
         chipAll = chipView("全部");
         chipApp = chipView("按 App");
-        chipAll.setOnClickListener(v -> { scopeFilter = FILTER_ALL; render(); });
-        chipApp.setOnClickListener(v -> { scopeFilter = FILTER_APP; render(); });
+        chipAll.setOnClickListener(v -> { Motion.press(v); scopeFilter = FILTER_ALL; render(); });
+        chipApp.setOnClickListener(v -> { Motion.press(v); scopeFilter = FILTER_APP; render(); });
         row.addView(chipAll);
         row.addView(chipApp);
         return row;
@@ -201,10 +201,10 @@ public class FilterActivity extends Activity {
         back.setTextSize(Ui.sp(this, R.dimen.text_body));
         back.setTypeface(back.getTypeface(), android.graphics.Typeface.BOLD);
         back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setMinWidth(Ui.dp(this, 72));
+        back.setMinWidth(Ui.dimen(this, R.dimen.detail_back_min_width));
         back.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
         back.setBackgroundResource(R.drawable.bg_row_ripple);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> { Motion.press(v); finish(); });
         bar.addView(back);
         TextView title = new TextView(this);
         title.setText(titleText);
@@ -268,27 +268,33 @@ public class FilterActivity extends Activity {
     private void showAddDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        box.setPadding(0, Ui.dimen(this, R.dimen.space_1), 0, Ui.dimen(this, R.dimen.space_1));
 
         final int[] typeIdx = {0};
         TextView typeRow = selectRow("类型：" + FilterRule.TYPE_LABELS[0]);
-        typeRow.setOnClickListener(v -> UiSheet.select(this, "规则类型",
+        typeRow.setOnClickListener(v -> {
+            Motion.press(v);
+            UiSheet.select(this, "规则类型",
                 FilterRule.TYPE_LABELS, typeIdx[0], i -> {
                     typeIdx[0] = i;
                     typeRow.setText("类型：" + FilterRule.TYPE_LABELS[i] + "  ⌄");
-                }));
+                });
+        });
         box.addView(typeRow);
 
         final boolean[] appScoped = {false};
         final EditText scope = edit("App 包名，例如 com.tencent.mm");
         scope.setVisibility(View.GONE);
         TextView groupRow = selectRow("分组：全部 App");
-        groupRow.setOnClickListener(v -> UiSheet.select(this, "分组",
+        groupRow.setOnClickListener(v -> {
+            Motion.press(v);
+            UiSheet.select(this, "分组",
                 new CharSequence[]{"全部 App", "按 App"}, appScoped[0] ? 1 : 0, i -> {
                     appScoped[0] = i == 1;
                     groupRow.setText("分组：" + (i == 1 ? "按 App" : "全部 App") + "  ⌄");
                     scope.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
-                }));
+                });
+        });
         box.addView(groupRow);
         box.addView(scope);
 
@@ -342,12 +348,12 @@ public class FilterActivity extends Activity {
         t.setBackgroundResource(R.drawable.bg_input);
         t.setTextColor(Ui.color(this, R.color.text_primary));
         t.setTextSize(Ui.sp(this, R.dimen.text_body));
-        int p = Ui.dp(this, 12);
+        int p = Ui.dimen(this, R.dimen.row_gap);
         t.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 8);
+        lp.bottomMargin = Ui.dimen(this, R.dimen.space_1);
         t.setLayoutParams(lp);
         return t;
     }
@@ -357,7 +363,7 @@ public class FilterActivity extends Activity {
         t.setText(s);
         t.setTextColor(Ui.color(this, R.color.text_secondary));
         t.setTextSize(Ui.sp(this, R.dimen.text_caption));
-        t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        t.setPadding(0, Ui.dimen(this, R.dimen.space_1), 0, Ui.dimen(this, R.dimen.badge_pad_v));
         return t;
     }
 
@@ -368,12 +374,12 @@ public class FilterActivity extends Activity {
         e.setBackgroundResource(R.drawable.bg_input);
         e.setTextColor(Ui.color(this, R.color.text_primary));
         e.setTextSize(Ui.sp(this, R.dimen.text_body));
-        int p = Ui.dp(this, 12);
+        int p = Ui.dimen(this, R.dimen.row_gap);
         e.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 8);
+        lp.bottomMargin = Ui.dimen(this, R.dimen.space_1);
         e.setLayoutParams(lp);
         return e;
     }

@@ -2,47 +2,67 @@ package com.samo.quizlite;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.widget.CompoundButton;
 
 /**
  * The one pill switch of the app. Replaces every platform CheckBox so the
- * service page matches design/ui-v5.html (.row + .sw).
+ * service page matches design/ui-v5.html (.row + .ricon + .body + .sw).
  *
  * It extends CompoundButton purely for its Checkable contract: isChecked,
  * setChecked, toggle and setOnCheckedChangeListener keep working unchanged for
  * every call site, and TalkBack still announces the checked state. The whole
- * row is drawn here (label on the left, 46x28 track on the right), so no XML
- * layout has to restructure its rows and no third-party widget is needed.
+ * row is drawn here: a 34dp icon tile, a bold title, an optional one-line
+ * summary, and the 46x28 track on the right. No XML layout has to restructure
+ * its rows and no third-party widget is needed.
  *
- * Geometry and colours come only from R.dimen / R.color. tools/ui_contract.py
- * asserts those tokens against the prototype. See UI_RULES.md.
+ * Geometry and colours come only from R.dimen / R.color. See UI_RULES.md.
  */
 public class UiSwitch extends CompoundButton {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF track = new RectF();
+    private final RectF icon = new RectF();
     private float progress = 0f;
     private boolean userInitiated = false;
     private ValueAnimator animator;
+    private String summary = null;
+    private String glyph = null;
 
-    public UiSwitch(Context c) { super(c); init(c); }
-    public UiSwitch(Context c, AttributeSet a) { super(c, a); init(c); }
+    public UiSwitch(Context c) { super(c); init(c, null); }
+    public UiSwitch(Context c, AttributeSet a) { super(c, a); init(c, a); }
 
-    private void init(Context c) {
+    private void init(Context c, AttributeSet attrs) {
+        if (attrs != null) {
+            TypedArray a = c.obtainStyledAttributes(attrs, R.styleable.UiSwitch, 0, 0);
+            try {
+                summary = a.getString(R.styleable.UiSwitch_summary);
+                glyph = a.getString(R.styleable.UiSwitch_iconGlyph);
+            } finally {
+                a.recycle();
+            }
+        }
         setMinHeight(Ui.dimen(c, R.dimen.row_min_height));
         setMinimumHeight(Ui.dimen(c, R.dimen.row_min_height));
         setClickable(true);
         setFocusable(true);
+        if (glyph != null && !glyph.isEmpty()) {
+            setContentDescription(getText() + "，" + summary);
+        }
     }
+
+    public void setSummary(String s) { summary = s; invalidate(); }
 
     @Override
     public boolean performClick() {
+        Motion.press(this);
         userInitiated = true;
         try {
             return super.performClick();
@@ -84,20 +104,57 @@ public class UiSwitch extends CompoundButton {
         int thumb = Ui.dimen(c, R.dimen.switch_thumb);
         int travel = Ui.dimen(c, R.dimen.switch_travel);
         int gap = Ui.dimen(c, R.dimen.switch_gap);
+        int tile = Ui.dimen(c, R.dimen.ricon_size);
+        int rowGap = Ui.dimen(c, R.dimen.row_gap);
+        int shadow = Ui.dimen(c, R.dimen.switch_shadow);
 
         float trackLeft = w - getPaddingEnd() - trackW;
         float trackTop = (h - trackH) / 2f;
         track.set(trackLeft, trackTop, trackLeft + trackW, trackTop + trackH);
 
-        // Label: same paint as the TextView style, ellipsised before the track.
+        // .ricon: 34dp rounded tile, brand ink glyph.
+        float left = getPaddingStart();
+        boolean hasIcon = glyph != null && !glyph.isEmpty();
+        if (hasIcon) {
+            float top = (h - tile) / 2f;
+            icon.set(left, top, left + tile, top + tile);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Ui.color(c, R.color.ricon_bg));
+            canvas.drawRoundRect(icon, Ui.dimen(c, R.dimen.ricon_radius),
+                    Ui.dimen(c, R.dimen.ricon_radius), paint);
+            TextPaint gp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            gp.setColor(Ui.color(c, R.color.ricon_tint));
+            gp.setTextSize(Ui.dimen(c, R.dimen.text_title));
+            gp.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics gm = gp.getFontMetrics();
+            canvas.drawText(glyph, icon.centerX(),
+                    icon.centerY() - (gm.ascent + gm.descent) / 2f, gp);
+            left += tile + rowGap;
+        }
+
+        // .body: title (14sp/600) + one-line summary (12sp, readable hint ink).
+        float avail = trackLeft - gap - left;
         CharSequence label = getText();
-        float avail = trackLeft - gap - getPaddingStart();
         if (label != null && label.length() > 0 && avail > 0) {
-            CharSequence shown = TextUtils.ellipsize(label, getPaint(), avail,
+            TextPaint tp = getPaint();
+            CharSequence shown = TextUtils.ellipsize(label, tp, avail,
                     TextUtils.TruncateAt.END);
-            Paint.FontMetrics fm = getPaint().getFontMetrics();
-            float baseline = h / 2f - (fm.ascent + fm.descent) / 2f;
-            canvas.drawText(shown, 0, shown.length(), getPaddingStart(), baseline, getPaint());
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            boolean twoLines = summary != null && !summary.isEmpty();
+            float baseline = twoLines
+                    ? h / 2f + (fm.ascent + fm.descent) / 2f
+                    : h / 2f - (fm.ascent + fm.descent) / 2f;
+            canvas.drawText(shown, 0, shown.length(), left, baseline, tp);
+            if (twoLines) {
+                TextPaint sp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                sp.setColor(Ui.color(c, R.color.text_hint));
+                sp.setTextSize(Ui.dimen(c, R.dimen.text_caption));
+                CharSequence ss = TextUtils.ellipsize(summary, sp, avail,
+                        TextUtils.TruncateAt.END);
+                Paint.FontMetrics sm = sp.getFontMetrics();
+                canvas.drawText(ss, 0, ss.length(), left,
+                        baseline - (fm.ascent + fm.descent) - sm.descent + sm.ascent, sp);
+            }
         }
 
         // Track: off surface to accent, blended while the thumb travels.
@@ -108,9 +165,12 @@ public class UiSwitch extends CompoundButton {
         float r = trackH / 2f;
         canvas.drawRoundRect(track, r, r, paint);
 
-        // Thumb: neutral, never changes colour, 3dp inset and 18dp travel.
+        // .sw::after: neutral thumb with a 1dp/3dp soft shadow (a translucent
+        // offset disc, because setShadowLayer is text-only under HW accel).
         float cx = track.left + inset + thumb / 2f + travel * progress;
         float cy = track.top + trackH / 2f;
+        paint.setColor(Color.argb(0x33, 0, 0, 0));
+        canvas.drawCircle(cx, cy + shadow / 2f, thumb / 2f, paint);
         paint.setColor(Ui.color(c, R.color.switch_thumb));
         canvas.drawCircle(cx, cy, thumb / 2f, paint);
     }

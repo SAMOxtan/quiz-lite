@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- .opt { min-height:52px; border-radius:14px } with hover/press ripple. -->
-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/ripple">
-    <item>
+<!-- .opt transparent until pressed/hovered. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/ripple">
+    <item android:id="@android:id/mask">
         <shape android:shape="rectangle">
             <solid android:color="@color/surface" />
             <corners android:radius="@dimen/radius_field" />

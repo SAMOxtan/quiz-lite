@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     private EditText baseUrl, apiKey, model, systemPrompt, timeout, maxChars, alpha, autoDismiss;
     private EditText knowledgeMaxChars;
     private UiSwitch fullEndpoint, showKey, enabled, volumeTrigger, volumeUp, floatingTrigger;
-    private UiSwitch knowledgeEnabled, ragFallbackWholeLibrary;
+    private UiSwitch knowledgeEnabled, ragFallbackWholeLibrary, filterEnabled;
     private TextView result, status, accentText;
     private TextView[] navButtons;
     private View[] groupViews;
@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
         floatingTrigger = findViewById(R.id.floating_trigger);
         knowledgeEnabled = findViewById(R.id.knowledge_enabled);
         ragFallbackWholeLibrary = findViewById(R.id.rag_fallback_whole_library);
+        filterEnabled = findViewById(R.id.filter_enabled);
         result = findViewById(R.id.result);
         status = findViewById(R.id.status);
         accentText = findViewById(R.id.accent_text);
@@ -256,6 +257,17 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.model_strip).setOnClickListener(v -> {
             Motion.press(v); openConnection();
+        });
+        // The four legacy toggles stay reachable but no longer crowd the first
+        // screen: the prototype shows exactly three rich rows under 答题方式.
+        View moreBox = findViewById(R.id.more_box);
+        TextView moreToggle = findViewById(R.id.more_toggle);
+        moreToggle.setOnClickListener(v -> {
+            Motion.press(v);
+            boolean expand = moreBox.getVisibility() != View.VISIBLE;
+            moreBox.setVisibility(expand ? View.VISIBLE : View.GONE);
+            moreToggle.setText(expand ? "收起更多设置  ⌃" : "更多设置  ⌄");
+            moreToggle.setContentDescription(expand ? "收起更多设置" : "展开更多设置");
         });
         findViewById(R.id.detail_back).setOnClickListener(v -> closeConnection());
         findViewById(R.id.perm_a11y_row).setOnClickListener(v -> openAccessibilitySettings());
@@ -474,6 +486,7 @@ public class MainActivity extends Activity {
         autoDismiss.setText(String.valueOf(prefs.getAutoDismissSeconds()));
         knowledgeEnabled.setChecked(prefs.isKnowledgeEnabled());
         ragFallbackWholeLibrary.setChecked(prefs.isRagFallbackWholeLibrary());
+        filterEnabled.setChecked(prefs.isFilterEnabled());
         knowledgeMaxChars.setText(String.valueOf(prefs.getKnowledgeMaxChars()));
         preset.setSelection(prefs.presetIndexFor(prefs.getBaseUrl()), false);
         spinnerReady = wasReady;
@@ -810,6 +823,7 @@ public class MainActivity extends Activity {
         prefs.setAutoDismissSeconds(intOf(autoDismiss, 20));
         prefs.setKnowledgeEnabled(knowledgeEnabled.isChecked());
         prefs.setRagFallbackWholeLibrary(ragFallbackWholeLibrary.isChecked());
+        prefs.setFilterEnabled(filterEnabled.isChecked());
         prefs.setKnowledgeMaxChars(intOf(knowledgeMaxChars,
                 KnowledgeMatcher.DEFAULT_BLOCK_CHARS));
         OverlayPreview.Style st = formStyle();
@@ -961,7 +975,16 @@ public class MainActivity extends Activity {
             boolean all = ready == 2;
             permBar.setProgressDrawable(getDrawable(all
                     ? R.drawable.progress_permbar : R.drawable.progress_permbar_miss));
-            permBar.setProgress(ready);
+            // .permbar i { transition:width .25s }
+            if (!Motion.reduced(this) && android.os.Build.VERSION.SDK_INT >= 24) {
+                android.animation.ValueAnimator a =
+                        android.animation.ValueAnimator.ofInt(permBar.getProgress(), ready);
+                a.setDuration(250);
+                a.addUpdateListener(an -> permBar.setProgress((Integer) an.getAnimatedValue()));
+                a.start();
+            } else {
+                permBar.setProgress(ready);
+            }
         }
         if (modelDot != null) {
             modelDot.setBackgroundResource(ready == 2
@@ -1090,7 +1113,8 @@ public class MainActivity extends Activity {
                 .append("（共 ").append(prefs.profileCount()).append(" 套）").append('\n');
         b.append("当前模式：").append(prefs.isEnabled() ? "启用" : "停用")
                 .append("   ·   知识库：").append(prefs.isKnowledgeEnabled() ? "开" : "关")
-                .append("   ·   过滤规则：").append(FilterRuleStore.enabledCount(this))
+                .append("   ·   过滤规则：").append(prefs.isFilterEnabled()
+                        ? String.valueOf(FilterRuleStore.enabledCount(this)) : "关")
                 .append("   ·   外观：").append(labelOf(prefs.getThemeMode()));
         status.setText(b.toString());
         updatePermissions();

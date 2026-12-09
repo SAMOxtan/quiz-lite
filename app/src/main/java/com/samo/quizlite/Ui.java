@@ -65,7 +65,7 @@ public final class Ui {
         t.setText(s);
         t.setTextColor(color(c, R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_label));
-        t.setLineSpacing(dp(c, 4), 1f);
+        t.setLineSpacing(dimen(c, R.dimen.badge_pad_v), 1f);
         t.setPadding(0, dimen(c, R.dimen.space_1), 0, dimen(c, R.dimen.space_2));
         return t;
     }
@@ -75,7 +75,7 @@ public final class Ui {
         t.setText(s);
         t.setTextColor(color(c, R.color.text_hint));
         t.setTextSize(sp(c, R.dimen.text_caption));
-        t.setLineSpacing(dp(c, 4), 1f);
+        t.setLineSpacing(dimen(c, R.dimen.badge_pad_v), 1f);
         t.setPadding(0, dimen(c, R.dimen.space_1), 0, dimen(c, R.dimen.space_1));
         return t;
     }
@@ -129,7 +129,7 @@ public final class Ui {
         t.setTextSize(sp(c, R.dimen.text_mini));
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
         t.setBackgroundResource(warn ? R.drawable.bg_pill_warn : R.drawable.bg_pill_ok);
-        t.setPadding(dp(c, 9), dp(c, 4), dp(c, 9), dp(c, 4));
+        t.setPadding(dimen(c, R.dimen.badge_pad_h), dimen(c, R.dimen.badge_pad_v), dimen(c, R.dimen.badge_pad_h), dimen(c, R.dimen.badge_pad_v));
         return t;
     }
 
@@ -141,7 +141,7 @@ public final class Ui {
         TextView t = new TextView(c);
         int size = dimen(c, R.dimen.touch_target);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-        lp.setMargins(0, 0, dp(c, 10), 0);
+        lp.setMargins(0, 0, dimen(c, R.dimen.dot_gap), 0);
         t.setLayoutParams(lp);
         t.setGravity(Gravity.CENTER);
         t.setTextSize(sp(c, R.dimen.text_title));
@@ -151,7 +151,7 @@ public final class Ui {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(argb);
-        g.setStroke(selected ? dp(c, 3) : 0,
+        g.setStroke(selected ? dimen(c, R.dimen.dot_stroke) : 0,
                 selected ? color(c, R.color.on_brand) : 0);
         t.setBackground(g);
         return t;
@@ -200,7 +200,7 @@ public final class Ui {
     public static View actionRow(Context c, String[] labels, Runnable[] actions) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(c, 4), 0, dimen(c, R.dimen.space_1));
+        row.setPadding(0, dimen(c, R.dimen.badge_pad_v), 0, dimen(c, R.dimen.space_1));
         for (int i = 0; i < labels.length; i++) {
             TextView b = new TextView(c);
             b.setText(labels[i]);
@@ -210,7 +210,7 @@ public final class Ui {
             b.setBackgroundResource(R.drawable.bg_btn_tonal_ripple);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, dimen(c, R.dimen.touch_target), 1f);
-            lp.setMargins(dp(c, 4), 0, dp(c, 4), 0);
+            lp.setMargins(dimen(c, R.dimen.badge_pad_v), 0, dimen(c, R.dimen.badge_pad_v), 0);
             b.setLayoutParams(lp);
             final Runnable a = actions[i];
             b.setOnClickListener(v -> { Motion.press(v); if (a != null) a.run(); });
