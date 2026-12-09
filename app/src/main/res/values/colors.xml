@@ -1,38 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Restrained M3-style roles: one desaturated brand colour + neutral surfaces.
-  All small text meets WCAG 4.5:1 on its background (asserted in DesignTokens tests).
-  Surfaces are separated by TONE, not by shadows/elevation.
--->
-<resources>
-    <color name="bg">#F5F6FA</color>
-    <color name="surface">#FFFFFF</color>
-    <color name="surface_variant">#F0F2F8</color>
-    <color name="surface_container">#E9EDF6</color>
-    <color name="outline">#E1E6F0</color>
-    <color name="card_stroke">#E7EBF3</color>
+<!--SINGLE SOURCE OF TRUTH for light colours.
 
+  Every value below is mirrored from the v5 prototype's :root CSS variables
+  (QuizLite-UI重设计预览-v5.html). tools/ui_contract.py parses that file and
+  asserts the mapping on every CI run, so the HTML and the APK can no longer
+  drift apart silently.
+
+  Known, deliberate exception: -text-3 is #7C86A0 in the prototype, which is
+  only ~3.6:1 on white and fails WCAG AA for small text. We keep #5C6580 for
+  text_hint (readable captions) and expose #7C86A0 as text_tertiary for
+  decorative, non-informational use only.
+
+  Surfaces are separated by TONE, not by colour noise. Legacy names are kept
+  so existing references keep compiling.-->
+<resources>
+    <!--Phone body / page backdrop: -body background #E9EDF6-->
+    <color name="bg">#E9EDF6</color>
+    <!---surface-->
+    <color name="surface">#FFFFFF</color>
+    <!---surface-2-->
+    <color name="surface_variant">#F4F6FB</color>
+    <!---surface-3-->
+    <color name="surface_container">#ECEFF7</color>
+    <!---line, used for every 1px border and divider-->
+    <color name="outline">#E4E8F2</color>
+    <color name="card_stroke">#E4E8F2</color>
+    <color name="field_stroke">#E4E8F2</color>
+    <color name="chip_stroke">#E4E8F2</color>
+    <color name="segment_stroke">#E4E8F2</color>
+    <color name="divider">#E4E8F2</color>
+
+    <!---text / -text-2-->
     <color name="text_primary">#161B2E</color>
     <color name="text_secondary">#525B76</color>
+    <!--WCAG-safe caption (see header note)-->
     <color name="text_hint">#5C6580</color>
+    <!---text-3, decorative only-->
+    <color name="text_tertiary">#7C86A0</color>
     <color name="text_on_variant">#3C4560</color>
 
-    <color name="field_bg">#F7F8FC</color>
-    <color name="field_stroke">#E1E6F0</color>
+    <color name="field_bg">#FFFFFF</color>
 
-    <!-- Low-saturation indigo: calm, readable, and safe on white. -->
+    <!---brand / -brand-soft / -brand-ink-->
     <color name="brand_start">#4659A8</color>
     <color name="brand_center">#3B54C4</color>
     <color name="brand_end">#2F3F92</color>
+    <!-- prototype -brand-ink (deep ink for text on tinted surfaces) -->
+    <color name="brand_ink">#2F3F92</color>
     <color name="accent">#3B54C4</color>
     <color name="accent_soft">#E8ECFF</color>
     <color name="on_brand">#FFFFFF</color>
     <color name="header_sub">#DEE4FF</color>
     <color name="icon_tint">#6B7590</color>
 
-    <color name="chip_bg">#F0F2F8</color>
-    <color name="chip_stroke">#E1E6F0</color>
+    <!--Prototype chip: -surface with -line border; selected: -brand-soft + -brand-->
+    <color name="chip_bg">#FFFFFF</color>
 
+    <!---ok-bg / -ok / -err-bg / -err-->
     <color name="success_bg">#E4F4EE</color>
     <color name="success_stroke">#B7DFCE</color>
     <color name="success_text">#0F6E52</color>
@@ -41,8 +65,9 @@
     <color name="fail_text">#B42F3B</color>
 
     <color name="ripple">#333B54C4</color>
+    <!-- .seg button.on inset ring: rgba(59,84,196,.14) over -surface-2 -->
+    <color name="segment_selected_stroke">#243B54C4</color>
+    <!--.seg track is -surface-2; .seg button.on is -brand-soft-->
     <color name="segment_selected">#E8ECFF</color>
-    <color name="segment_unselected">#FFFFFF</color>
-    <color name="segment_stroke">#DDE3F0</color>
-    <color name="divider">#E9EDF5</color>
+    <color name="segment_unselected">#F4F6FB</color>
 </resources>

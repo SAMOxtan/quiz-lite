@@ -1,34 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dark scheme: near-black grey (not pure black), lifted desaturated accent.
-     Caption colour is bright enough to keep 4.5:1 on dark surfaces. -->
+<!--Dark scheme mirrored from the v5 prototype's html[data-theme="dark"] block.
+  tools/ui_contract.py asserts this mapping on every CI run.-->
 <resources>
-    <color name="bg">#11131B</color>
+    <!--prototype body background-->
+    <color name="bg">#111520</color>
+    <!---surface-->
     <color name="surface">#1A1E2B</color>
-    <color name="surface_variant">#20263A</color>
-    <color name="surface_container">#171B28</color>
-    <color name="outline">#2C3450</color>
-    <color name="card_stroke">#2A3150</color>
+    <!---surface-2-->
+    <color name="surface_variant">#232A3C</color>
+    <!---surface-3-->
+    <color name="surface_container">#2C3448</color>
+    <!---line-->
+    <color name="outline">#333B52</color>
+    <color name="card_stroke">#333B52</color>
+    <color name="field_stroke">#333B52</color>
+    <color name="chip_stroke">#333B52</color>
+    <color name="segment_stroke">#333B52</color>
+    <color name="divider">#333B52</color>
 
+    <!---text / -text-2 / -text-3-->
     <color name="text_primary">#EDF0FA</color>
     <color name="text_secondary">#AEB6CC</color>
-    <color name="text_hint">#99A3BC</color>
+    <color name="text_hint">#8993AE</color>
+    <color name="text_tertiary">#8993AE</color>
     <color name="text_on_variant">#C6CDDF</color>
 
-    <color name="field_bg">#151924</color>
-    <color name="field_stroke">#2C3450</color>
+    <color name="field_bg">#1A1E2B</color>
 
     <color name="brand_start">#3A4780</color>
     <color name="brand_center">#34417A</color>
     <color name="brand_end">#283363</color>
+    <!-- prototype -brand-ink in dark mode -->
+    <color name="brand_ink">#0E1430</color>
+    <!---brand-->
     <color name="accent">#A8B4FF</color>
-    <color name="accent_soft">#2A3258</color>
-    <color name="on_brand">#FFFFFF</color>
+    <!---brand-soft-->
+    <color name="accent_soft">#2A3358</color>
+    <!--prototype: .btn.primary { color:#12162a } on dark-->
+    <color name="on_brand">#12162A</color>
     <color name="header_sub">#F0F3FF</color>
     <color name="icon_tint">#9AA5C0</color>
 
-    <color name="chip_bg">#20263A</color>
-    <color name="chip_stroke">#2C3450</color>
+    <color name="chip_bg">#1A1E2B</color>
 
+    <!---ok-bg / -ok / -err-bg / -err-->
     <color name="success_bg">#17382E</color>
     <color name="success_stroke">#2A5747</color>
     <color name="success_text">#7FD8B4</color>
@@ -37,8 +52,7 @@
     <color name="fail_text">#F29AA4</color>
 
     <color name="ripple">#33FFFFFF</color>
-    <color name="segment_selected">#2A3258</color>
-    <color name="segment_unselected">#1A1E2B</color>
-    <color name="segment_stroke">#2C3450</color>
-    <color name="divider">#262C42</color>
+    <color name="segment_selected_stroke">#243B54C4</color>
+    <color name="segment_selected">#2A3358</color>
+    <color name="segment_unselected">#232A3C</color>
 </resources>

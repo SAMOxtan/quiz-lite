@@ -73,7 +73,11 @@ for p in sources("app/src/main/res/values*/styles.xml"):
         items = re.findall(r'<item name="([\w:.-]+)"', m.group(0))
         allowed = {"android:windowBackground", "android:textColorPrimary",
                    "android:textColorSecondary", "android:textColorHint",
-                   "android:colorAccent"}
+                   "android:colorAccent",
+                   # Not a window/system-bar attribute: it only styles dialogs
+                   # and is the single lever that unifies every platform
+                   # AlertDialog still used by the Activities.
+                   "android:alertDialogTheme"}
         extra = [i for i in items if i not in allowed]
         check(not extra, "%s AppTheme has non-minimal items: %s" % (rel(p), extra))
 

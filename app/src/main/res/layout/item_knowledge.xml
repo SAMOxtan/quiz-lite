@@ -12,7 +12,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/bg_card_ripple"
-        android:padding="14dp">
+        android:padding="@dimen/space_2">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -26,7 +26,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:textSize="@dimen/text_title"
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -40,7 +40,7 @@
                 android:paddingEnd="11dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
-                android:textSize="11sp"
+                android:textSize="@dimen/text_mini"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -49,10 +49,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_chip"
-            android:padding="8dp"
-            android:textColor="@color/text_on_variant"
-            android:textSize="11sp"
+            android:background="@drawable/bg_tag"
+            android:paddingStart="@dimen/badge_pad_h"
+            android:paddingEnd="@dimen/badge_pad_h"
+            android:paddingTop="@dimen/badge_pad_v"
+            android:paddingBottom="@dimen/badge_pad_v"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_mini"
             android:maxLines="2"
             android:ellipsize="end" />
 
@@ -62,7 +65,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:textColor="@color/text_on_variant"
-            android:textSize="12sp"
+            android:textSize="@dimen/text_caption"
             android:maxLines="2"
             android:ellipsize="end"
             android:lineSpacingExtra="2dp" />
@@ -73,7 +76,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:textColor="@color/text_hint"
-            android:textSize="11sp" />
+            android:textSize="@dimen/text_mini" />
 
     </LinearLayout>
 </FrameLayout>

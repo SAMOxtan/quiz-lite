@@ -1,23 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SINGLE COMPONENT LAYER. Screens never hand write a radius, colour, padding or
+  text size: they reference one style from here, which in turn references one
+  dr -->
 <resources>
 
-        <!-- Deliberately minimal.
-         android:windowLightStatusBar / windowLightNavigationBar / statusBarColor /
-         navigationBarColor are API 23/27 attributes. On vendor ROMs and
-         HarmonyOS compatibility layers that report a high SDK_INT but ship a
-         trimmed framework, resolving an unknown attribute happens in
-         Activity.performCreate - BEFORE onCreate(), so no try/catch inside
-         onCreate can ever catch it. All system-bar appearance is instead
-         applied (defensively) by ThemeColors.applySystemBarAppearance(). -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_hint</item>
+        <item name="android:alertDialogTheme">@style/QuizDialogTheme</item>
     </style>
 
-    <!-- Even safer than AppTheme: used by the launcher Activity so that a
-         bad application-level theme cannot prevent the process from opening. -->
+    <!-- Pure platform theme: the launcher Activity must not depend on any
+         application level customisation to start. -->
     <style name="LaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
@@ -25,17 +21,36 @@
         <item name="android:textColorHint">@color/text_hint</item>
     </style>
 
-    <!-- Surfaces separated by tone, not elevation. One radius, one padding, one margin. -->
+    <!-- Every plain AlertDialog in Knowledge/History/Main now inherits this.
+         Rounded 28dp surface, one accent, one type scale, no per call styling. -->
+    <style name="QuizDialogTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorAlertDialogListItem">@color/text_primary</item>
+        <item name="android:windowTitleStyle">@style/DialogTitle</item>
+    </style>
+
+    <style name="DialogTitle">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- card -->
     <style name="Card">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:orientation">vertical</item>
         <item name="android:background">@drawable/bg_card</item>
+        <item name="android:elevation">@dimen/card_elevation</item>
         <item name="android:padding">@dimen/space_2</item>
         <item name="android:layout_marginTop">@dimen/space_2</item>
+        <item name="android:layout_marginStart">1dp</item>
+        <item name="android:layout_marginEnd">1dp</item>
     </style>
 
-    <!-- No decorative bar / icon: hierarchy comes from size, weight and whitespace. -->
     <style name="CardTitle">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -46,7 +61,6 @@
         <item name="android:lineSpacingMultiplier">1.35</item>
     </style>
 
-    <!-- Short one-line explanation under a section title. -->
     <style name="SectionNote">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -83,7 +97,7 @@
     <style name="Check">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minHeight">@dimen/row_min_height</item>
         <item name="android:buttonTint">@color/accent</item>
         <item name="android:paddingStart">@dimen/space_1</item>
         <item name="android:background">@drawable/bg_row_ripple</item>
@@ -92,9 +106,11 @@
         <item name="android:lineSpacingMultiplier">1.4</item>
     </style>
 
+    <!-- .row { min height:52px; gap:12px; } + .row+.row 1px divider -->
     <style name="Row">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/row_min_height</item>
         <item name="android:orientation">horizontal</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:layout_marginTop">@dimen/space_1</item>
@@ -122,10 +138,12 @@
         <item name="android:textSize">@dimen/text_body</item>
     </style>
 
+    <!-- buttons -->
     <style name="PrimaryButton">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/touch_target</item>
         <item name="android:background">@drawable/bg_btn_primary_ripple</item>
+        <item name="android:gravity">center</item>
         <item name="android:textColor">@color/on_brand</item>
         <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textStyle">bold</item>
@@ -136,16 +154,17 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/touch_target</item>
         <item name="android:background">@drawable/bg_btn_ghost_ripple</item>
+        <item name="android:gravity">center</item>
         <item name="android:textColor">@color/accent</item>
         <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textAllCaps">false</item>
     </style>
 
-    <!-- Filled tonal secondary action, visually quieter than the primary. -->
     <style name="TonalButton">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/touch_target</item>
         <item name="android:background">@drawable/bg_btn_tonal_ripple</item>
+        <item name="android:gravity">center</item>
         <item name="android:textColor">@color/accent</item>
         <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textAllCaps">false</item>
@@ -189,42 +208,72 @@
         <item name="android:textSize">@dimen/text_label</item>
     </style>
 
-
-    <!-- v5: group headings, compact inline actions, scope badges, radio rows. -->
+    <!-- v5 components -->
     <style name="GroupLabel">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">@dimen/space_3</item>
         <item name="android:layout_marginBottom">@dimen/space_1</item>
-        <item name="android:textColor">@color/text_hint</item>
+        <item name="android:textColor">@color/text_tertiary</item>
         <item name="android:textSize">@dimen/text_caption</item>
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="MiniButton">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_height">@dimen/mini_height</item>
         <item name="android:minWidth">64dp</item>
+        <item name="android:minHeight">@dimen/mini_height</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/bg_mini</item>
-        <item name="android:paddingStart">@dimen/space_2</item>
-        <item name="android:paddingEnd">@dimen/space_2</item>
-        <item name="android:textColor">@color/accent</item>
-        <item name="android:textSize">@dimen/text_label</item>
+        <item name="android:paddingStart">@dimen/space_1</item>
+        <item name="android:paddingEnd">@dimen/space_1</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">@dimen/text_mini</item>
         <item name="android:textAllCaps">false</item>
     </style>
 
     <style name="MiniButtonPrimary">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_height">@dimen/mini_height</item>
         <item name="android:minWidth">64dp</item>
+        <item name="android:minHeight">@dimen/mini_height</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/bg_mini_primary</item>
+        <item name="android:paddingStart">@dimen/space_1</item>
+        <item name="android:paddingEnd">@dimen/space_1</item>
+        <item name="android:textColor">@color/on_brand</item>
+        <item name="android:textSize">@dimen/text_mini</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- .chip: 40px high, pill, 13px; .chip.on uses bg_chip_on -->
+    <style name="PillChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">@dimen/chip_height</item>
+        <item name="android:minHeight">@dimen/chip_height</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/bg_chip</item>
         <item name="android:paddingStart">@dimen/space_2</item>
         <item name="android:paddingEnd">@dimen/space_2</item>
-        <item name="android:textColor">@color/on_brand</item>
+        <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_label</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- .pill: 11px bold, 4px/9px padding,  ok bg /  err bg -->
+    <style name="PillBadge">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/bg_pill_ok</item>
+        <item name="android:paddingStart">9dp</item>
+        <item name="android:paddingEnd">9dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/success_text</item>
+        <item name="android:textSize">@dimen/text_mini</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="ScopeBadge">
@@ -239,7 +288,7 @@
         <item name="android:paddingTop">4dp</item>
         <item name="android:paddingBottom">4dp</item>
         <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textSize">@dimen/text_badge</item>
         <item name="android:textStyle">bold</item>
     </style>
 
@@ -249,5 +298,29 @@
         <item name="android:layout_marginTop">@dimen/space_2</item>
         <item name="android:layout_marginBottom">@dimen/space_2</item>
         <item name="android:background">@drawable/bg_inner_divider</item>
+    </style>
+
+    <!-- Sheet / dialog typography, shared by UiSheet. -->
+    <style name="SheetTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="DialogTitleText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="SheetCaption">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:textSize">@dimen/text_caption</item>
     </style>
 </resources>

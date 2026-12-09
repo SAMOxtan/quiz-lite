@@ -57,7 +57,7 @@
                 <TextView
                     android:id="@+id/detail_back"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="@dimen/touch_target"
                     android:minWidth="72dp"
                     android:gravity="center_vertical"
                     android:background="@drawable/bg_row_ripple"
@@ -94,11 +94,11 @@
                 <LinearLayout
                     android:id="@+id/nav_group"
                     android:layout_width="match_parent"
-                    android:layout_height="@dimen/touch_target"
+                    android:layout_height="56dp"
                     android:layout_marginTop="@dimen/space_3"
                     android:orientation="horizontal"
                     android:background="@drawable/bg_segment"
-                    android:padding="4dp">
+                    android:padding="@dimen/segment_inset">
 
                     <TextView android:id="@+id/nav_connect" style="@style/NavButton"
                         android:visibility="gone" />

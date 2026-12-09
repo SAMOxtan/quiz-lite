@@ -7,7 +7,6 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -196,8 +195,8 @@ public class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         for (String[] p : QuizPrefs.PRESETS) names.add(p[0]);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, names);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.spinner_item, names);
+        adapter.setDropDownViewResource(R.layout.spinner_item);
         preset.setAdapter(adapter);
         preset.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
@@ -350,14 +349,13 @@ public class MainActivity extends Activity {
         for (int i = 0; i < groupViews.length; i++) {
             groupViews[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
         }
-        ThemeColors.Brand b = ThemeColors.resolve(this);
         for (int i = 0; i < navButtons.length; i++) {
             if (i == index) {
-                GradientDrawable g = new GradientDrawable();
-                g.setColor(b.accentSoft);
-                g.setCornerRadius(dp(12));
-                navButtons[i].setBackground(g);
-                navButtons[i].setTextColor(b.accent);
+                // One pill indicator from the shared component layer; no
+                // hand-written radius, and the 4dp track inset prevents the
+                // flat-bottom corner artefact from the old design.
+                navButtons[i].setBackgroundResource(R.drawable.bg_segment_selected);
+                navButtons[i].setTextColor(getColorCompat(R.color.accent));
                 navButtons[i].setTypeface(null, android.graphics.Typeface.BOLD);
             } else {
                 navButtons[i].setBackground(null);
@@ -383,21 +381,9 @@ public class MainActivity extends Activity {
         String current = prefs.getThemeMode();
         for (int i = 0; i < ThemeColors.MODES.length; i++) {
             final int index = i;
-            TextView dot = new TextView(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            lp.setMargins(0, 0, dp(10), 0);
-            dot.setLayoutParams(lp);
-            dot.setGravity(android.view.Gravity.CENTER);
-            dot.setTextSize(17f);
-            dot.setTextColor(Color.WHITE);
-            dot.setContentDescription(ThemeColors.LABELS[i]);
             boolean on = ThemeColors.MODES[i].equals(current);
-            dot.setText(on ? "✓" : "");
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(ThemeColors.DOT_COLORS[i]);
-            g.setStroke(dp(on ? 3 : 0), on ? Color.WHITE : Color.TRANSPARENT);
-            dot.setBackground(g);
+            TextView dot = (TextView) Ui.dot(this, ThemeColors.DOT_COLORS[i], on,
+                    ThemeColors.LABELS[i]);
             dot.setOnClickListener(v -> {
                 Motion.press(v);
                 if (ThemeColors.MODES[index].equals(prefs.getThemeMode())) return;
@@ -548,8 +534,8 @@ public class MainActivity extends Activity {
         profileSpinnerReady = false;
         List<LlmProfile> list = prefs.listProfiles();
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, ProfileCodec.names(list));
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.spinner_item, ProfileCodec.names(list));
+        adapter.setDropDownViewResource(R.layout.spinner_item);
         profileSpinner.setAdapter(adapter);
         int idx = ProfileCodec.indexOfId(list, editingProfileId);
         if (idx < 0) { idx = 0; editingProfileId = list.get(0).id; }
@@ -610,24 +596,11 @@ public class MainActivity extends Activity {
         triggerColors.removeAllViews();
         for (int i = 0; i < TriggerStyle.COLOR_MODES.length; i++) {
             final int index = i;
-            TextView dot = new TextView(this);
-            int dotPx = getResources().getDimensionPixelSize(R.dimen.touch_target);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dotPx, dotPx);
-            lp.setMargins(0, 0, dp(10), 0);
-            dot.setLayoutParams(lp);
-            dot.setGravity(android.view.Gravity.CENTER);
-            dot.setTextSize(16f);
-            dot.setTextColor(Color.WHITE);
-            dot.setContentDescription(TriggerStyle.COLOR_LABELS[i]);
             boolean on = TriggerStyle.COLOR_MODES[i].equals(triggerColorMode);
-            dot.setText(on ? "✓" : "");
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
             int rgb = TriggerStyle.COLOR_MODES[i].equals(TriggerStyle.COLOR_BRAND)
                     ? brandRgb() : TriggerStyle.COLOR_RGB[i];
-            g.setColor(0xFF000000 | (rgb & 0xFFFFFF));
-            g.setStroke(dp(on ? 3 : 0), on ? Color.WHITE : Color.TRANSPARENT);
-            dot.setBackground(g);
+            TextView dot = (TextView) Ui.dot(this, 0xFF000000 | (rgb & 0xFFFFFF), on,
+                    TriggerStyle.COLOR_LABELS[i]);
             dot.setOnClickListener(v -> {
                 Motion.press(v);
                 triggerColorMode = TriggerStyle.COLOR_MODES[index];
@@ -888,15 +861,15 @@ public class MainActivity extends Activity {
         if (connResult == null) return;
         connResult.setVisibility(View.VISIBLE);
         connResult.setText(s);
-        connResult.setBackgroundResource(ok ? R.drawable.bg_chip : R.drawable.bg_badge_fail);
-        connResult.setTextColor(getColorCompat(ok ? R.color.text_on_variant : R.color.fail_text));
+        connResult.setBackgroundResource(ok ? R.drawable.bg_pill_ok : R.drawable.bg_pill_warn);
+        connResult.setTextColor(getColorCompat(ok ? R.color.success_text : R.color.fail_text));
         result.setText(s);
     }
 
     private void setResultText(String s, boolean ok) {
         result.setText(s);
-        result.setBackgroundResource(ok ? R.drawable.bg_chip : R.drawable.bg_badge_fail);
-        result.setTextColor(getColorCompat(ok ? R.color.text_on_variant : R.color.fail_text));
+        result.setBackgroundResource(ok ? R.drawable.bg_pill_ok : R.drawable.bg_pill_warn);
+        result.setTextColor(getColorCompat(ok ? R.color.success_text : R.color.fail_text));
     }
 
     private String safeEndpoint(QuizPrefs.Snapshot s) {
@@ -1041,12 +1014,12 @@ public class MainActivity extends Activity {
             TextView name = new TextView(this);
             name.setText(p.displayName());
             name.setTextColor(getColorCompat(R.color.text_primary));
-            name.setTextSize(14f);
+            name.setTextSize(Ui.sp(this, R.dimen.text_body));
             name.setTypeface(name.getTypeface(), android.graphics.Typeface.BOLD);
             TextView meta = new TextView(this);
             meta.setText(hostOf(p.baseUrl) + " · " + (p.model == null ? "" : p.model));
             meta.setTextColor(getColorCompat(R.color.text_hint));
-            meta.setTextSize(12f);
+            meta.setTextSize(Ui.sp(this, R.dimen.text_caption));
             text.addView(name);
             text.addView(meta);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,

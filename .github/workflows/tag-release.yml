@@ -22,12 +22,17 @@ jobs:
     name: Publish tag from existing build artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # This workflow has NO checkout step, so `gh` cannot infer the repository
-    # from .git. Without GH_REPO every `gh release ...` aborts with
-    # "failed to run git: fatal: not a git repository".
+    # GH_REPO is kept as a belt-and-braces measure: a shallow checkout on some
+    # runner images still leaves `gh` unable to infer the repository, which
+    # aborts every `gh release ...` with "not a git repository".
     env:
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Checkout (version metadata only, NO compilation)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Wait for the successful main build of this exact SHA
         id: find
         shell: bash
@@ -88,17 +93,23 @@ jobs:
             echo "MAIN_APK $APK -> $OUT ($(stat -c%s "$OUT") bytes)"
             PLUGIN=$(find dist -type f -name 'QuizLite-enhanced-parser.apk' -print -quit)
             HASH=$(find dist -type f -name 'QuizLite-enhanced-parser.apk.sha256' -print -quit)
+            # Read the version from the checked-out source so release notes can
+            # never claim a stale versionCode again.
+            VC=$(grep -oP 'versionCode\s+\K\d+' app/build.gradle | head -1)
+            VN=$(grep -oP "versionName\s+'\K[^']+" app/build.gradle | head -1)
+            echo "VERSION $VN (code $VC)"
             NOTES_FILE=$(mktemp)
             {
               printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
-              printf -- '- 版本：`%s` · versionCode 22 · 私有 keystore 签名 release\n' "$TAG"
+              printf -- '- 版本：`%s` · versionCode %s · 私有 keystore 签名 release\n' "$TAG" "$VC"
               printf -- '- 源码：%s\n' "$REPO_URL"
-              printf '\n### 本版变更（v0.11.0 UI/UX 重做）\n\n'
-              printf -- '- 3 个同级 tab（服务 / 资料 / 外观），去掉顶部 logo 与标题\n'
-              printf -- '- 服务页新增「必需权限」2 项（无障碍 + 悬浮窗），删掉服务状态块\n'
-              printf -- '- 连接设置改为详情页：单选圆圈切换生效、三卡合一、测试连接内移、保存并启用\n'
-              printf -- '- 知识库插件压成 2 行内联按钮；知识库与过滤规则同构分组，按 App 规则显示包名\n'
-              printf -- '- 新增 UiSheet 统一弹层，清理常驻说明文案；新增 UiV5Test 契约回归\n'
+              printf '\n### 本版变更（UI 样式统一）\n\n'
+              printf -- '- 以设计稿 design/ui-v5.html 为唯一基准，颜色 / 圆角 / 间距 / 字号全部收拢到一份 token\n'
+              printf -- '- 按钮、chip、徽标、分段导航统一为胶囊；卡片补回 2dp 阴影；修复「上圆下直」\n'
+              printf -- '- 底部选择弹层与居中确认弹窗分离（上圆角 vs 四角圆角），把手 / 选项 / 主按钮统一\n'
+              printf -- '- 三个子页面去掉渐变品牌栏，改为白底返回栏；分组 chips 统一选中态\n'
+              printf -- '- 所有遗留平台 AlertDialog 由 alertDialogTheme 统一收编，不再逐个改样式\n'
+              printf -- '- 同步 DesignTokens.java 镜像，新增 tools/ui_contract.py 设计契约闸门（119 项）\n'
               printf '\n说明见仓库 README.md。\n'
             } > "$NOTES_FILE"
             if gh release view "$TAG" >/dev/null 2>&1; then

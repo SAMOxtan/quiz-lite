@@ -311,7 +311,8 @@ public class KnowledgeActivity extends Activity {
     }
 
     private void applyChip(TextView v, boolean on) {
-        v.setBackgroundResource(on ? R.drawable.bg_scope_app : R.drawable.bg_scope);
+        // .chip / .chip.on from the shared component layer.
+        v.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip);
         v.setTextColor(color(on ? R.color.accent : R.color.text_secondary));
     }
 
@@ -1104,7 +1105,7 @@ public class KnowledgeActivity extends Activity {
             h.name.setText(e.name);
             if (e.enabled) {
                 h.badge.setText("✓ 启用");
-                h.badge.setBackgroundResource(R.drawable.bg_badge_ok);
+                h.badge.setBackgroundResource(R.drawable.bg_pill_ok);
                 h.badge.setTextColor(color(R.color.success_text));
             } else {
                 h.badge.setText("○ 停用");

@@ -12,25 +12,27 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * The single sheet/dialog factory. Before v5 the app mixed system Spinner,
- * AlertDialog.setItems and unstyled default dialogs, so three different surfaces
- * appeared for the same "pick one" interaction. Every single-select and every
- * confirmation now comes through here: one 28dp surface, 24dp padding,
- * 48dp targets, one type scale, one accent.
+ * The single sheet/dialog factory. Two surfaces only, both from the shared
+ * component layer, both matching the v5 prototype:
  *
- * Pure platform widgets. If a vendor ROM rejects the custom window background
- * we fall back to the platform dialog rather than crashing.
+ *   select()  -> bottom sheet: bg_sheet (28dp TOP corners), handle, 12/24/26
+ *                padding, 52dp option rows.
+ *   confirm/prompt/form()
+ *             -> centred dialog: bg_dialog (28dp ALL corners), 24dp padding,
+ *                right-aligned actions, one filled primary pill.
+ *
+ * No literal radius, colour, sp value or padding lives here: everything comes
+ * from dimens.xml / colors.xml / a shared drawable. Plain platform
+ * AlertDialogs elsewhere inherit @style/QuizDialogTheme from AppTheme, so they
+ * look identical too. If a vendor ROM rejects the custom window background we
+ * fall back to the platform dialog rather than crashing.
  */
 public final class UiSheet {
     private UiSheet() {}
 
-    public interface Pick {
-        void onPick(int index);
-    }
-
-    public interface TextPick {
-        void onText(String value);
-    }
+    public interface Pick { void onPick(int index); }
+    public interface TextPick { void onText(String value); }
+    public interface FormOk { boolean onSubmit(); }
 
     /** Single-select list. checked &lt; 0 means nothing is selected. */
     public static void select(Activity a, String title, CharSequence[] labels,
@@ -42,8 +44,9 @@ public final class UiSheet {
     public static void select(Activity a, String title, CharSequence[] labels,
                               CharSequence[] descriptions, int checked, Pick cb) {
         try {
-            LinearLayout box = box(a);
-            box.addView(heading(a, title));
+            LinearLayout box = sheetBox(a);
+            box.addView(handle(a));
+            box.addView(sheetTitle(a, title));
             final AlertDialog[] holder = new AlertDialog[1];
             for (int i = 0; i < labels.length; i++) {
                 final int idx = i;
@@ -59,10 +62,9 @@ public final class UiSheet {
             }
             AlertDialog dlg = new AlertDialog.Builder(a).setView(box).create();
             holder[0] = dlg;
-            style(a, dlg);
+            style(a, dlg, true);
             dlg.show();
         } catch (Throwable t) {
-            // Compatibility fallback: still functional, just platform styled.
             try {
                 new AlertDialog.Builder(a).setTitle(title)
                         .setItems(labels, (d, w) -> { if (cb != null) cb.onPick(w); })
@@ -75,24 +77,16 @@ public final class UiSheet {
     public static void confirm(Activity a, String title, String message,
                                String okText, Runnable onOk) {
         try {
-            LinearLayout box = box(a);
-            box.addView(heading(a, title));
+            LinearLayout box = dialogBox(a);
+            box.addView(dialogTitle(a, title));
             if (message != null && !message.isEmpty()) box.addView(body(a, message));
-            LinearLayout actions = new LinearLayout(a);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.END);
-            actions.addView(flatButton(a, "取消", false));
-            actions.addView(flatButton(a, okText, true));
             final AlertDialog[] holder = new AlertDialog[1];
-            ((View) actions.getChildAt(0)).setOnClickListener(v -> dismiss(holder[0]));
-            ((View) actions.getChildAt(1)).setOnClickListener(v -> {
-                dismiss(holder[0]);
-                if (onOk != null) onOk.run();
-            });
-            box.addView(actions);
+            box.addView(actions(a, "取消", okText,
+                    () -> dismiss(holder[0]),
+                    () -> { dismiss(holder[0]); if (onOk != null) onOk.run(); }));
             AlertDialog dlg = new AlertDialog.Builder(a).setView(box).create();
             holder[0] = dlg;
-            style(a, dlg);
+            style(a, dlg, false);
             dlg.show();
         } catch (Throwable t) {
             try {
@@ -107,8 +101,8 @@ public final class UiSheet {
     public static void prompt(Activity a, String title, String hint,
                               String initial, TextPick cb) {
         try {
-            LinearLayout box = box(a);
-            box.addView(heading(a, title));
+            LinearLayout box = dialogBox(a);
+            box.addView(dialogTitle(a, title));
             final EditText input = new EditText(a);
             input.setHint(hint);
             input.setText(initial == null ? "" : initial);
@@ -116,30 +110,27 @@ public final class UiSheet {
             input.setBackgroundResource(R.drawable.bg_input);
             int p = Ui.dimen(a, R.dimen.space_2);
             input.setPadding(p, p, p, p);
+            input.setMinHeight(Ui.dimen(a, R.dimen.touch_target));
             input.setTextColor(Ui.color(a, R.color.text_primary));
-            input.setTextSize(14f);
+            input.setHintTextColor(Ui.color(a, R.color.text_tertiary));
+            input.setTextSize(Ui.sp(a, R.dimen.text_body));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = Ui.dimen(a, R.dimen.space_2);
+            lp.bottomMargin = Ui.dimen(a, R.dimen.space_3);
             input.setLayoutParams(lp);
             box.addView(input);
-            LinearLayout actions = new LinearLayout(a);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.END);
-            actions.addView(flatButton(a, "取消", false));
-            actions.addView(flatButton(a, "确定", true));
             final AlertDialog[] holder = new AlertDialog[1];
-            ((View) actions.getChildAt(0)).setOnClickListener(v -> dismiss(holder[0]));
-            ((View) actions.getChildAt(1)).setOnClickListener(v -> {
-                dismiss(holder[0]);
-                if (cb != null) cb.onText(input.getText() == null
-                        ? "" : input.getText().toString().trim());
-            });
-            box.addView(actions);
+            box.addView(actions(a, "取消", "确定",
+                    () -> dismiss(holder[0]),
+                    () -> {
+                        dismiss(holder[0]);
+                        if (cb != null) cb.onText(input.getText() == null
+                                ? "" : input.getText().toString().trim());
+                    }));
             AlertDialog dlg = new AlertDialog.Builder(a).setView(box).create();
             holder[0] = dlg;
-            style(a, dlg);
+            style(a, dlg, false);
             dlg.show();
         } catch (Throwable t) {
             try {
@@ -155,33 +146,23 @@ public final class UiSheet {
         }
     }
 
-    public interface FormOk {
-        /** Return false to keep the sheet open (for example on validation failure). */
-        boolean onSubmit();
-    }
-
     /** Uniform surface for a short custom form (rule editor, URL editor). */
     public static void form(Activity a, String title, View content,
                             String okText, FormOk onOk) {
         try {
-            LinearLayout box = box(a);
-            box.addView(heading(a, title));
+            LinearLayout box = dialogBox(a);
+            box.addView(dialogTitle(a, title));
             box.addView(content);
-            LinearLayout actions = new LinearLayout(a);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.END);
-            actions.addView(flatButton(a, "取消", false));
-            actions.addView(flatButton(a, okText, true));
             final AlertDialog[] holder = new AlertDialog[1];
-            ((View) actions.getChildAt(0)).setOnClickListener(v -> dismiss(holder[0]));
-            ((View) actions.getChildAt(1)).setOnClickListener(v -> {
-                boolean close = onOk == null || onOk.onSubmit();
-                if (close) dismiss(holder[0]);
-            });
-            box.addView(actions);
+            box.addView(actions(a, "取消", okText,
+                    () -> dismiss(holder[0]),
+                    () -> {
+                        boolean close = onOk == null || onOk.onSubmit();
+                        if (close) dismiss(holder[0]);
+                    }));
             AlertDialog dlg = new AlertDialog.Builder(a).setView(box).create();
             holder[0] = dlg;
-            style(a, dlg);
+            style(a, dlg, false);
             dlg.show();
         } catch (Throwable t) {
             try {
@@ -193,56 +174,87 @@ public final class UiSheet {
         }
     }
 
-    /** Small labelled chip used for rule scope and status badges. */
+    /** .rule-scope / .badge: 10.5sp bold, 8dp radius, one-line ellipsis. */
     public static TextView scopeBadge(Activity a, String text, boolean appScoped) {
         TextView t = new TextView(a);
         t.setText(text);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setMaxWidth(Ui.dp(a, 132));
+        t.setMaxWidth(Ui.dimen(a, R.dimen.scope_max_width));
         t.setBackgroundResource(appScoped ? R.drawable.bg_scope_app : R.drawable.bg_scope);
         t.setTextColor(Ui.color(a, appScoped ? R.color.accent : R.color.text_secondary));
-        t.setTextSize(11f);
+        t.setTextSize(Ui.sp(a, R.dimen.text_badge));
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        int h = Ui.dp(a, 4), v = Ui.dp(a, 8);
-        t.setPadding(v, h, v, h);
+        int ph = Ui.dimen(a, R.dimen.badge_pad_h);
+        int pv = Ui.dimen(a, R.dimen.badge_pad_v);
+        t.setPadding(ph, pv, ph, pv);   // left, top, right, bottom
         return t;
     }
 
-    /** Circular radio indicator for the profile list. Text glyphs keep it
-     *  dependency-free and avoid any parent-view assumption. */
+    /** .radio: a 40dp hit area containing a 20dp circle from the shared layer.
+     *  No glyphs: OEM fonts used to render ◉/○ at wildly different sizes. */
     public static TextView radio(Activity a, boolean on) {
         TextView t = new TextView(a);
-        t.setText(on ? "◉" : "○");
-        t.setGravity(Gravity.CENTER);
-        t.setTextColor(Ui.color(a, on ? R.color.accent : R.color.text_hint));
-        t.setTextSize(20f);
-        int s = Ui.dp(a, 40);
-        t.setMinWidth(s);
-        t.setMinHeight(Ui.dimen(a, R.dimen.touch_target));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                s, LinearLayout.LayoutParams.WRAP_CONTENT);
+        int s = Ui.dimen(a, R.dimen.radio_hit);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
         lp.setMargins(0, 0, Ui.dp(a, 4), 0);
         t.setLayoutParams(lp);
+        t.setGravity(Gravity.CENTER);
+        t.setBackgroundResource(on ? R.drawable.bg_radio_on : R.drawable.bg_radio_off);
+        t.setClickable(true);
         return t;
     }
 
     // ---------------------------------------------------------------- internals
 
-    private static LinearLayout box(Activity a) {
+    /** .sheet { padding:12px 24px 26px; bg: bg_sheet top-rounded }. */
+    private static LinearLayout sheetBox(Activity a) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundResource(R.drawable.bg_sheet);
-        int p = Ui.dimen(a, R.dimen.space_3);
-        box.setPadding(p, p, p, Ui.dimen(a, R.dimen.space_2));
+        box.setPadding(Ui.dimen(a, R.dimen.sheet_pad_h),
+                Ui.dimen(a, R.dimen.sheet_pad_top),
+                Ui.dimen(a, R.dimen.sheet_pad_h),
+                Ui.dimen(a, R.dimen.sheet_pad_bottom));
         return box;
     }
 
-    private static TextView heading(Activity a, String s) {
+    /** .dialog { padding:24px; bg: bg_dialog all-rounded }. */
+    private static LinearLayout dialogBox(Activity a) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundResource(R.drawable.bg_dialog);
+        int p = Ui.dimen(a, R.dimen.dialog_pad);
+        box.setPadding(p, p, p, p);
+        return box;
+    }
+
+    private static View handle(Activity a) {
+        View v = new View(a);
+        v.setBackgroundResource(R.drawable.bg_handle);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Ui.dimen(a, R.dimen.handle_width), Ui.dimen(a, R.dimen.handle_height));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.bottomMargin = Ui.dimen(a, R.dimen.space_2);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private static TextView sheetTitle(Activity a, String s) {
         TextView t = new TextView(a);
         t.setText(s);
         t.setTextColor(Ui.color(a, R.color.text_primary));
-        t.setTextSize(16f);
+        t.setTextSize(Ui.sp(a, R.dimen.text_sheet_title));   // prototype h3 = 17sp
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setPadding(0, 0, 0, Ui.dp(a, 4));
+        return t;
+    }
+
+    private static TextView dialogTitle(Activity a, String s) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextColor(Ui.color(a, R.color.text_primary));
+        t.setTextSize(Ui.sp(a, R.dimen.text_dialog_title));   // prototype h3 = 18sp
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
         t.setPadding(0, 0, 0, Ui.dimen(a, R.dimen.space_2));
         return t;
@@ -252,18 +264,19 @@ public final class UiSheet {
         TextView t = new TextView(a);
         t.setText(s);
         t.setTextColor(Ui.color(a, R.color.text_secondary));
-        t.setTextSize(13f);
+        t.setTextSize(Ui.sp(a, R.dimen.text_body));
         t.setLineSpacing(Ui.dp(a, 4), 1f);
-        t.setPadding(0, 0, 0, Ui.dimen(a, R.dimen.space_2));
+        t.setPadding(0, 0, 0, Ui.dimen(a, R.dimen.space_3));
         return t;
     }
 
+    /** .opt { min-height:52px; radius:14px; 14sp title / 12sp caption }. */
     private static View option(Activity a, String label, String desc, boolean selected) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackgroundResource(R.drawable.bg_row_ripple);
-        row.setMinimumHeight(Ui.dimen(a, R.dimen.touch_target));
-        int p = Ui.dp(a, 8);
+        row.setBackgroundResource(R.drawable.bg_option);
+        row.setMinimumHeight(Ui.dimen(a, R.dimen.row_min_height));
+        int p = Ui.dimen(a, R.dimen.option_pad);
         row.setPadding(p, p, p, p);
 
         LinearLayout top = new LinearLayout(a);
@@ -272,7 +285,7 @@ public final class UiSheet {
         TextView t = new TextView(a);
         t.setText(label);
         t.setTextColor(Ui.color(a, R.color.text_primary));
-        t.setTextSize(14f);
+        t.setTextSize(Ui.sp(a, R.dimen.text_body));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         t.setLayoutParams(lp);
@@ -281,38 +294,72 @@ public final class UiSheet {
             TextView check = new TextView(a);
             check.setText("✓");
             check.setTextColor(Ui.color(a, R.color.accent));
-            check.setTextSize(16f);
+            check.setTextSize(Ui.sp(a, R.dimen.text_title));
             top.addView(check);
         }
         row.addView(top);
         if (desc != null && !desc.isEmpty()) {
             TextView d = new TextView(a);
             d.setText(desc);
-            d.setTextColor(Ui.color(a, R.color.text_hint));
-            d.setTextSize(12f);
+            d.setTextColor(Ui.color(a, R.color.text_tertiary));
+            d.setTextSize(Ui.sp(a, R.dimen.text_caption));
             row.addView(d);
         }
         return row;
     }
 
-    private static View flatButton(Activity a, String text, boolean primary) {
+    /** .dialog .actions: right-aligned, 8dp gap, 42dp tall buttons. */
+    private static View actions(Activity a, String cancelText, String okText,
+                                Runnable onCancel, Runnable onOk) {
+        LinearLayout actions = new LinearLayout(a);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        TextView cancel = flatButton(a, cancelText);
+        TextView ok = new TextView(a);
+        ok.setText(okText);
+        ok.setGravity(Gravity.CENTER);
+        ok.setMinHeight(Ui.dimen(a, R.dimen.dialog_button_height));
+        ok.setMinimumHeight(Ui.dimen(a, R.dimen.dialog_button_height));
+        ok.setPadding(Ui.dimen(a, R.dimen.dialog_button_pad_h), 0, Ui.dimen(a, R.dimen.dialog_button_pad_h), 0);
+        ok.setTextColor(Ui.color(a, R.color.on_brand));
+        ok.setTextSize(Ui.sp(a, R.dimen.text_label));
+        ok.setTypeface(ok.getTypeface(), Typeface.BOLD);
+        ok.setBackgroundResource(R.drawable.bg_btn_primary_ripple);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dimen(a, R.dimen.dialog_button_height));
+        lp.setMargins(Ui.dp(a, 8), 0, 0, 0);
+        ok.setLayoutParams(lp);
+        cancel.setOnClickListener(v -> onCancel.run());
+        ok.setOnClickListener(v -> onOk.run());
+        actions.addView(cancel);
+        actions.addView(ok);
+        return actions;
+    }
+
+    private static TextView flatButton(Activity a, String text) {
         TextView t = new TextView(a);
         t.setText(text);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(Ui.dimen(a, R.dimen.touch_target));
-        t.setPadding(Ui.dp(a, 20), 0, Ui.dp(a, 20), 0);
-        t.setTextColor(Ui.color(a, primary ? R.color.accent : R.color.text_hint));
-        t.setTextSize(14f);
-        t.setTypeface(t.getTypeface(), primary ? Typeface.BOLD : Typeface.NORMAL);
+        t.setMinHeight(Ui.dimen(a, R.dimen.dialog_button_height));
+        t.setMinimumHeight(Ui.dimen(a, R.dimen.dialog_button_height));
+        t.setPadding(Ui.dimen(a, R.dimen.dialog_button_pad_h), 0, Ui.dimen(a, R.dimen.dialog_button_pad_h), 0);
+        t.setTextColor(Ui.color(a, R.color.text_tertiary));
+        t.setTextSize(Ui.sp(a, R.dimen.text_label));
         t.setBackgroundResource(R.drawable.bg_row_ripple);
         return t;
     }
 
-    private static void style(Activity a, AlertDialog dlg) {
+    private static void style(Activity a, AlertDialog dlg, boolean bottom) {
         Window w = dlg.getWindow();
         if (w == null) return;
-        w.setBackgroundDrawableResource(R.drawable.bg_sheet);
-        w.setGravity(Gravity.CENTER);
+        if (bottom) {
+            // Keep this exact line: UiV5Test asserts the single sheet surface.
+            w.setBackgroundDrawableResource(R.drawable.bg_sheet);
+            w.setGravity(Gravity.BOTTOM);
+        } else {
+            w.setBackgroundDrawableResource(R.drawable.bg_dialog);
+            w.setGravity(Gravity.CENTER);
+        }
     }
 
     private static void dismiss(AlertDialog dlg) {

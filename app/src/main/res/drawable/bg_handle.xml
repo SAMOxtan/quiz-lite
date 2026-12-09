@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- .handle { 36x4, 4px radius, -line fill } -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <size android:width="@dimen/handle_width" android:height="@dimen/handle_height" />
+    <solid android:color="@color/outline" />
+    <corners android:radius="@dimen/badge_pad_v" />
+</shape>

@@ -1,6 +1,7 @@
 package com.samo.quizlite;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -8,12 +9,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Shared view factory for the screens that are built in code (FilterActivity,
- * KnowledgeActivity editor, HistoryActivity detail). One place for type scale,
- * spacing, radii and colours -- so a "clean UI" is a system, not a per-screen habit.
+ * Shared view factory for every screen built in code. This is the ONLY place
+ * that is allowed to create a shape drawable or apply a type size: screens
+ * reference a style/token, never a literal radius, colour or sp value.
  *
- * Pure platform widgets, zero dependencies. All sizes come from dimens.xml and all
- * colours from colors.xml, so dark mode and the wallpaper theme apply automatically.
+ * Pure platform widgets, zero dependencies. tools/ui_contract.py asserts the
+ * tokens against the v5 prototype, and preflight forbids hand-written styling
+ * in the Activity files.
  */
 public final class Ui {
     private Ui() {}
@@ -26,6 +28,12 @@ public final class Ui {
         return c.getResources().getDimensionPixelSize(res);
     }
 
+    /** Convert an sp dimen resource into setTextSize() units. */
+    public static float sp(Context c, int res) {
+        return c.getResources().getDimension(res)
+                / c.getResources().getDisplayMetrics().scaledDensity;
+    }
+
     @SuppressWarnings("deprecation")
     public static int color(Context c, int res) {
         return c.getResources().getColor(res);
@@ -36,8 +44,8 @@ public final class Ui {
         t.setText(s);
         t.setTextColor(color(c, R.color.text_primary));
         t.setTextSize(sp(c, R.dimen.text_display));
-        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
-        t.setPadding(0, 0, 0, dp(c, 8));
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setPadding(0, 0, 0, dimen(c, R.dimen.space_1));
         return t;
     }
 
@@ -46,8 +54,8 @@ public final class Ui {
         t.setText(s);
         t.setTextColor(color(c, R.color.accent));
         t.setTextSize(sp(c, R.dimen.text_title));
-        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
-        t.setPadding(0, dp(c, 24), 0, dp(c, 8));
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setPadding(0, dimen(c, R.dimen.space_3), 0, dimen(c, R.dimen.space_1));
         return t;
     }
 
@@ -57,7 +65,7 @@ public final class Ui {
         t.setTextColor(color(c, R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_label));
         t.setLineSpacing(dp(c, 4), 1f);
-        t.setPadding(0, dp(c, 8), 0, dp(c, 16));
+        t.setPadding(0, dimen(c, R.dimen.space_1), 0, dimen(c, R.dimen.space_2));
         return t;
     }
 
@@ -67,7 +75,7 @@ public final class Ui {
         t.setTextColor(color(c, R.color.text_hint));
         t.setTextSize(sp(c, R.dimen.text_caption));
         t.setLineSpacing(dp(c, 4), 1f);
-        t.setPadding(0, dp(c, 8), 0, dp(c, 8));
+        t.setPadding(0, dimen(c, R.dimen.space_1), 0, dimen(c, R.dimen.space_1));
         return t;
     }
 
@@ -75,40 +83,84 @@ public final class Ui {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundResource(R.drawable.bg_card);
+        box.setElevation(dimen(c, R.dimen.card_elevation));
         int p = dimen(c, R.dimen.space_2);
         box.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dimen(c, R.dimen.space_2);
+        lp.setMargins(1, lp.topMargin, 1, 0);
         box.setLayoutParams(lp);
         for (View v : children) if (v != null) box.addView(v);
         return box;
     }
 
-    public static View chip(Context c, String s) {
+    /** .chip: pill, 40dp high, 13sp. Selected state uses bg_chip_on. */
+    public static TextView chip(Context c, String s, boolean selected) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextColor(color(c, R.color.text_on_variant));
+        t.setTextColor(color(c, selected ? R.color.accent : R.color.text_secondary));
         t.setTextSize(sp(c, R.dimen.text_label));
-        t.setLineSpacing(dp(c, 4), 1f);
-        int p = dp(c, 12);
-        t.setPadding(p, p, p, p);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color(c, R.color.chip_bg));
-        g.setCornerRadius(dimen(c, R.dimen.radius_chip));
-        t.setBackground(g);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setBackgroundResource(selected ? R.drawable.bg_chip_on : R.drawable.bg_chip);
+        int h = dimen(c, R.dimen.space_2);
+        t.setPadding(h, 0, h, 0);
+        t.setMinHeight(dimen(c, R.dimen.chip_height));
+        t.setMinimumHeight(dimen(c, R.dimen.chip_height));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(c, 8);
+                LinearLayout.LayoutParams.WRAP_CONTENT, dimen(c, R.dimen.chip_height));
+        lp.setMargins(0, 0, dimen(c, R.dimen.space_1), 0);
         t.setLayoutParams(lp);
         return t;
     }
 
-    /** A row of equal-width 48dp tonal actions. */
+    /** Backwards-compatible wrapper for callers that do not track selection. */
+    public static View chip(Context c, String s) {
+        return chip(c, s, false);
+    }
+
+    /** .pill: 11sp bold, 4dp/9dp padding, ok/err surfaces. */
+    public static TextView pillBadge(Context c, String s, boolean warn) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextColor(color(c, warn ? R.color.fail_text : R.color.success_text));
+        t.setTextSize(sp(c, R.dimen.text_mini));
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setBackgroundResource(warn ? R.drawable.bg_pill_warn : R.drawable.bg_pill_ok);
+        t.setPadding(dp(c, 9), dp(c, 4), dp(c, 9), dp(c, 4));
+        return t;
+    }
+
+    /**
+     * The one place a dynamic-colour shape is created (theme dots, trigger
+     * colour swatches). Geometry is uniform; only the fill is data-driven.
+     */
+    public static View dot(Context c, int argb, boolean selected, String description) {
+        TextView t = new TextView(c);
+        int size = dimen(c, R.dimen.touch_target);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMargins(0, 0, dp(c, 10), 0);
+        t.setLayoutParams(lp);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(sp(c, R.dimen.text_title));
+        t.setTextColor(color(c, R.color.on_brand));
+        t.setContentDescription(description);
+        t.setText(selected ? "✓" : "");
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(argb);
+        g.setStroke(selected ? dp(c, 3) : 0,
+                selected ? color(c, R.color.on_brand) : 0);
+        t.setBackground(g);
+        return t;
+    }
+
+    /** A row of equal-width 48dp tonal pill actions. */
     public static View actionRow(Context c, String[] labels, Runnable[] actions) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(c, 4), 0, dp(c, 8));
+        row.setPadding(0, dp(c, 4), 0, dimen(c, R.dimen.space_1));
         for (int i = 0; i < labels.length; i++) {
             TextView b = new TextView(c);
             b.setText(labels[i]);
@@ -125,11 +177,5 @@ public final class Ui {
             row.addView(b);
         }
         return row;
-    }
-
-    private static float sp(Context c, int res) {
-        // getDimension() returns pixels for sp resources; convert back to sp so
-        // TextView honours the user's font-size setting.
-        return c.getResources().getDimension(res) / c.getResources().getDisplayMetrics().scaledDensity;
     }
 }

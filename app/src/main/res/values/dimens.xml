@@ -1,29 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  One invisible grid. Every spacing / radius / type size in the app comes from here.
-  Only four spacing steps (8pt multiples) and one radius per component family are
-  allowed: consistency is what makes a UI read as "clean", not decoration.
--->
+<!--SINGLE SOURCE OF TRUTH for geometry and type. Mirrors the v5 prototype's
+  -r-* / -sp* / font-size declarations; tools/ui_contract.py asserts it.
+
+  One pill radius for EVERY pill-shaped component (button, chip, badge,
+  segment, mini action, status pill), one card radius, one field radius,
+  one sheet radius. No per-screen hand-written radii in Java anymore.-->
 <resources>
     <dimen name="space_1">8dp</dimen>
     <dimen name="space_2">16dp</dimen>
     <dimen name="space_3">24dp</dimen>
     <dimen name="space_4">32dp</dimen>
 
+    <!--Prototype -r-card:20px / -r-pill:999px / -r-sheet:28px-->
     <dimen name="radius_card">20dp</dimen>
+    <dimen name="radius_pill">999dp</dimen>
+    <dimen name="radius_sheet">28dp</dimen>
+    <dimen name="radius_scope">8dp</dimen>
+    <!--.field .input / .select radius:14px-->
     <dimen name="radius_field">14dp</dimen>
-    <dimen name="radius_button">14dp</dimen>
-    <dimen name="radius_chip">12dp</dimen>
-    <dimen name="radius_segment">14dp</dimen>
+    <!--Legacy aliases: now ALL point at the one pill radius.-->
+    <dimen name="radius_button">@dimen/radius_pill</dimen>
+    <dimen name="radius_chip">@dimen/radius_pill</dimen>
+    <dimen name="radius_segment">@dimen/radius_pill</dimen>
 
-    <!-- WCAG / Android core quality: every interactive target is at least 48dp. -->
+    <!--WCAG / Android core quality: every interactive target is at least 48dp.-->
     <dimen name="touch_target">48dp</dimen>
+    <!--.row min-height 52px-->
+    <dimen name="row_min_height">52dp</dimen>
+    <!--.chip / .mini / .btn heights-->
+    <dimen name="chip_height">40dp</dimen>
+    <dimen name="mini_height">36dp</dimen>
+    <!--.sheet padding: 12px 24px 26px-->
+    <dimen name="sheet_pad_top">12dp</dimen>
+    <dimen name="sheet_pad_h">24dp</dimen>
+    <dimen name="sheet_pad_bottom">26dp</dimen>
+    <!--.dialog padding: 24px-->
+    <dimen name="dialog_pad">24dp</dimen>
+    <!---shadow: 0 2px 14px rgba(22,27,46,.06)-->
+    <dimen name="card_elevation">2dp</dimen>
     <dimen name="save_bar_height">76dp</dimen>
 
-    <!-- Three-level type scale: display / title / body, plus label and caption. -->
+    <!--Three-level type scale + prototype's small steps.-->
     <dimen name="text_display">24sp</dimen>
     <dimen name="text_title">16sp</dimen>
     <dimen name="text_body">14sp</dimen>
     <dimen name="text_label">13sp</dimen>
     <dimen name="text_caption">12sp</dimen>
+    <dimen name="text_mini">11sp</dimen>
+    <dimen name="text_badge">10.5sp</dimen>
+    <dimen name="text_sheet_title">17sp</dimen>
+    <dimen name="text_dialog_title">18sp</dimen>
+
+    <!-- Geometry that is not an 8pt multiple in the prototype. -->
+    <dimen name="dialog_button_height">42dp</dimen>
+    <dimen name="dialog_button_pad_h">18dp</dimen>
+    <dimen name="handle_width">36dp</dimen>
+    <dimen name="handle_height">4dp</dimen>
+    <dimen name="badge_pad_v">4dp</dimen>
+    <dimen name="badge_pad_h">9dp</dimen>
+    <dimen name="radio_size">20dp</dimen>
+    <dimen name="radio_hit">40dp</dimen>
+    <dimen name="scope_max_width">132dp</dimen>
+    <dimen name="dot_gap">10dp</dimen>
+    <dimen name="option_pad">10dp</dimen>
+    <dimen name="card_edge_inset">1dp</dimen>
+    <!-- .seg { padding:4px } : the inset that keeps the pill indicator
+         from being clipped into a flat bottom edge. -->
+    <dimen name="segment_inset">4dp</dimen>
 </resources>

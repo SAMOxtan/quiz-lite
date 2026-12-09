@@ -24,7 +24,9 @@ public final class DesignTokens {
     public static final int[] SPACING_DP = {8, 16, 24, 32};
     public static final int TOUCH_TARGET_DP = 48;
     public static final int[] TYPE_SP = {24, 16, 14, 13, 12};
-    public static final int[] RADIUS_DP = {20, 14, 14, 12, 14};
+    // card / field / pill / scope-badge / sheet. Mirrors dimens.xml;
+    // tools/ui_contract.py asserts it against the v5 prototype.
+    public static final int[] RADIUS_DP = {20, 14, 999, 8, 28};
 
     // Motion.java mirrors these: micro 50-100ms, enter 200-300ms, exit faster,
     // stagger 20-40ms. No spring easing on common transitions.
@@ -36,17 +38,23 @@ public final class DesignTokens {
     // Light scheme (mirror of values/colors.xml)
     public static final class Light {
         public static final int SURFACE = 0xFFFFFFFF;
-        public static final int SURFACE_VARIANT = 0xFFF0F2F8;
-        public static final int CHIP_BG = 0xFFF0F2F8;
+        public static final int SURFACE_VARIANT = 0xFFF4F6FB;
+        public static final int SURFACE_CONTAINER = 0xFFECEFF7;
+        public static final int LINE = 0xFFE4E8F2;
+        public static final int CHIP_BG = 0xFFFFFFFF;
         public static final int TEXT_PRIMARY = 0xFF161B2E;
         public static final int TEXT_SECONDARY = 0xFF525B76;
+        // WCAG-safe caption. The prototype's --text-3 (#7C86A0) is decorative
+        // only; it is mirrored separately as TEXT_TERTIARY.
         public static final int TEXT_HINT = 0xFF5C6580;
+        public static final int TEXT_TERTIARY = 0xFF7C86A0;
         public static final int TEXT_ON_VARIANT = 0xFF3C4560;
         public static final int ACCENT = 0xFF3B54C4;
         public static final int ACCENT_SOFT = 0xFFE8ECFF;
         public static final int ON_BRAND = 0xFFFFFFFF;
         public static final int BRAND_START = 0xFF4659A8;
         public static final int BRAND_END = 0xFF2F3F92;
+        public static final int BRAND_INK = 0xFF2F3F92;
         public static final int HEADER_SUB = 0xFFDEE4FF;
         public static final int SUCCESS_BG = 0xFFE4F4EE;
         public static final int SUCCESS_TEXT = 0xFF0F6E52;
@@ -57,15 +65,21 @@ public final class DesignTokens {
     // Dark scheme (mirror of values-night/colors.xml)
     public static final class Dark {
         public static final int SURFACE = 0xFF1A1E2B;
-        public static final int CHIP_BG = 0xFF20263A;
+        public static final int SURFACE_VARIANT = 0xFF232A3C;
+        public static final int SURFACE_CONTAINER = 0xFF2C3448;
+        public static final int LINE = 0xFF333B52;
+        public static final int CHIP_BG = 0xFF1A1E2B;
         public static final int TEXT_PRIMARY = 0xFFEDF0FA;
         public static final int TEXT_SECONDARY = 0xFFAEB6CC;
-        public static final int TEXT_HINT = 0xFF99A3BC;
+        public static final int TEXT_HINT = 0xFF8993AE;
+        public static final int TEXT_TERTIARY = 0xFF8993AE;
         public static final int TEXT_ON_VARIANT = 0xFFC6CDDF;
         public static final int ACCENT = 0xFFA8B4FF;
-        public static final int ON_BRAND = 0xFFFFFFFF;
+        // Prototype: .btn.primary { color:#12162a } on --brand in dark mode.
+        public static final int ON_BRAND = 0xFF12162A;
         public static final int BRAND_START = 0xFF3A4780;
         public static final int BRAND_END = 0xFF283363;
+        public static final int BRAND_INK = 0xFF0E1430;
         public static final int HEADER_SUB = 0xFFF0F3FF;
         public static final int SUCCESS_BG = 0xFF17382E;
         public static final int SUCCESS_TEXT = 0xFF7FD8B4;
@@ -114,7 +128,7 @@ public final class DesignTokens {
                 pair("dark caption/chip", Dark.TEXT_HINT, Dark.CHIP_BG),
                 pair("dark chip text", Dark.TEXT_ON_VARIANT, Dark.CHIP_BG),
                 pair("dark accent/surface", Dark.ACCENT, Dark.SURFACE),
-                pair("dark on-brand", Dark.ON_BRAND, Dark.BRAND_START),
+                pair("dark on-brand", Dark.ON_BRAND, Dark.ACCENT),
                 pair("dark header sub/start", Dark.HEADER_SUB, Dark.BRAND_START),
                 pair("dark header sub/end", Dark.HEADER_SUB, Dark.BRAND_END),
                 pair("dark success text", Dark.SUCCESS_TEXT, Dark.SUCCESS_BG),

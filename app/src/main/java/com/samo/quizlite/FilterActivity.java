@@ -48,7 +48,7 @@ public class FilterActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
-        root.addView(title("读屏过滤规则"));
+        root.addView(backBar("读屏过滤规则"));
         summary = hint("");
         root.addView(summary);
 
@@ -146,14 +146,14 @@ public class FilterActivity extends Activity {
         TextView main = new TextView(this);
         main.setText(r.pattern == null || r.pattern.isEmpty() ? "(空)" : r.pattern);
         main.setTextColor(Ui.color(this, R.color.text_primary));
-        main.setTextSize(14f);
+        main.setTextSize(Ui.sp(this, R.dimen.text_body));
         main.setSingleLine(true);
         main.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView sub = new TextView(this);
         sub.setText((r.enabled ? "已启用" : "已停用") + " · " + FilterRule.typeLabel(r.type)
                 + (r.label == null || r.label.isEmpty() ? "" : " · " + r.label));
         sub.setTextColor(Ui.color(this, R.color.text_hint));
-        sub.setTextSize(12f);
+        sub.setTextSize(Ui.sp(this, R.dimen.text_caption));
         body.addView(main);
         body.addView(sub);
         row.addView(body, new LinearLayout.LayoutParams(0,
@@ -176,31 +176,48 @@ public class FilterActivity extends Activity {
 
     private void updateChips() {
         if (chipAll == null || chipApp == null) return;
-        chipAll.setBackgroundResource(scopeFilter == FILTER_ALL
-                ? R.drawable.bg_scope_app : R.drawable.bg_scope);
-        chipAll.setTextColor(Ui.color(this, scopeFilter == FILTER_ALL
-                ? R.color.accent : R.color.text_secondary));
-        chipApp.setBackgroundResource(scopeFilter == FILTER_APP
-                ? R.drawable.bg_scope_app : R.drawable.bg_scope);
-        chipApp.setTextColor(Ui.color(this, scopeFilter == FILTER_APP
-                ? R.color.accent : R.color.text_secondary));
+        applyChip(chipAll, scopeFilter == FILTER_ALL);
+        applyChip(chipApp, scopeFilter == FILTER_APP);
+    }
+
+    /** .chip / .chip.on, identical to the knowledge base grouping chips. */
+    private void applyChip(TextView v, boolean on) {
+        v.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip);
+        v.setTextColor(Ui.color(this, on ? R.color.accent : R.color.text_secondary));
     }
 
     private TextView chipView(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setGravity(Gravity.CENTER);
-        t.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
-        t.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
-        t.setTextColor(Ui.color(this, R.color.text_secondary));
-        t.setTextSize(13f);
-        t.setBackgroundResource(R.drawable.bg_scope);
+        return Ui.chip(this, text, false);
+    }
+
+    /** .backbar: same 48dp row as the XML sub-pages, no branding bar. */
+    private View backBar(String titleText) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setMinimumHeight(Ui.dimen(this, R.dimen.touch_target));
+        TextView back = new TextView(this);
+        back.setText("‹ 返回");
+        back.setTextColor(Ui.color(this, R.color.accent));
+        back.setTextSize(Ui.sp(this, R.dimen.text_body));
+        back.setTypeface(back.getTypeface(), android.graphics.Typeface.BOLD);
+        back.setGravity(Gravity.CENTER_VERTICAL);
+        back.setMinWidth(Ui.dp(this, 72));
+        back.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
+        back.setBackgroundResource(R.drawable.bg_row_ripple);
+        back.setOnClickListener(v -> finish());
+        bar.addView(back);
+        TextView title = new TextView(this);
+        title.setText(titleText);
+        title.setTextColor(Ui.color(this, R.color.text_primary));
+        title.setTextSize(Ui.sp(this, R.dimen.text_title));
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, Ui.dp(this, 8), 0);
-        t.setLayoutParams(lp);
-        return t;
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(Ui.dimen(this, R.dimen.space_1), 0, 0, 0);
+        title.setLayoutParams(lp);
+        bar.addView(title);
+        return bar;
     }
 
     private void acceptAdvice(ScreenFilter.Advice a) {
@@ -325,7 +342,7 @@ public class FilterActivity extends Activity {
         t.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
         t.setBackgroundResource(R.drawable.bg_input);
         t.setTextColor(Ui.color(this, R.color.text_primary));
-        t.setTextSize(14f);
+        t.setTextSize(Ui.sp(this, R.dimen.text_body));
         int p = Ui.dp(this, 12);
         t.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -340,7 +357,7 @@ public class FilterActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(Ui.color(this, R.color.text_secondary));
-        t.setTextSize(12f);
+        t.setTextSize(Ui.sp(this, R.dimen.text_caption));
         t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         return t;
     }
@@ -351,7 +368,7 @@ public class FilterActivity extends Activity {
         e.setInputType(InputType.TYPE_CLASS_TEXT);
         e.setBackgroundResource(R.drawable.bg_input);
         e.setTextColor(Ui.color(this, R.color.text_primary));
-        e.setTextSize(14f);
+        e.setTextSize(Ui.sp(this, R.dimen.text_body));
         int p = Ui.dp(this, 12);
         e.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

@@ -146,7 +146,7 @@ public class HistoryActivity extends Activity {
         TextView body = new TextView(this);
         body.setText(buildDetail(e));
         body.setTextIsSelectable(true);
-        body.setTextSize(14f);
+        body.setTextSize(Ui.sp(this, R.dimen.text_body));
         body.setTextColor(color(R.color.text_primary));
         body.setLineSpacing(6f, 1f);
         int pad = (int) (18 * getResources().getDisplayMetrics().density);
@@ -224,11 +224,11 @@ public class HistoryActivity extends Activity {
             HistoryStore.Entry e = data.get(position);
             if (e.ok) {
                 h.badge.setText("✓ 已回答");
-                h.badge.setBackgroundResource(R.drawable.bg_badge_ok);
+                h.badge.setBackgroundResource(R.drawable.bg_pill_ok);
                 h.badge.setTextColor(color(R.color.success_text));
             } else {
                 h.badge.setText("! 未成功");
-                h.badge.setBackgroundResource(R.drawable.bg_badge_fail);
+                h.badge.setBackgroundResource(R.drawable.bg_pill_warn);
                 h.badge.setTextColor(color(R.color.fail_text));
             }
             h.time.setText(TimeText.relative(e.ts, System.currentTimeMillis()));

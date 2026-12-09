@@ -60,7 +60,7 @@ jobs:
   # a theme attr that a vendor ROM trimmed away ALWAYS compiles and ALWAYS
   # passes lint (NewApi only compares minSdk). See tools/preflight.py.
   quality:
-    name: Static launch contracts + XML + actionlint
+    name: Launch contracts + UI contract + XML + actionlint
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -71,6 +71,9 @@ jobs:
 
       - name: Preflight (launch contracts, cast safety, engine lock, CI contracts)
         run: python3 tools/preflight.py
+
+      - name: UI contract (prototype HTML == XML tokens == Java mirror == component layer)
+        run: python3 tools/ui_contract.py
 
       - name: Supply-chain gate (credentials, runtime deps, pins)
         run: python3 tools/security_gate.py

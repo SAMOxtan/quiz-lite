@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="@color/surface" />
-    <stroke android:width="2dp" android:color="@color/outline" />
-    <size android:width="22dp" android:height="22dp" />
-</shape>
+<!-- .radio i { 20px circle, 2px -line border }, centred in a 40dp hit area. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="center"
+        android:width="@dimen/radio_size" android:height="@dimen/radio_size">
+        <shape android:shape="oval">
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="2dp" android:color="@color/outline" />
+        </shape>
+    </item>
+</layer-list>

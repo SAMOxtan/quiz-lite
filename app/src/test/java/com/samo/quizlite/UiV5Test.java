@@ -157,6 +157,40 @@ public class UiV5Test {
         assertTrue("scope is encoded", r.contains("case \"s\": r.scopePkg = v;"));
     }
 
+    /** Locks the "one component layer" fix: the APK must not drift from the
+     *  approved v5 prototype again. tools/ui_contract.py is the exhaustive
+     *  gate; these JVM assertions make the same invariants visible in the test
+     *  report and guard the two most visual regressions. */
+    @Test
+    public void unifiedComponentLayerReplacesHandWrittenStyling() throws Exception {
+        String styles = read("app/src/main/res/values/styles.xml");
+        assertTrue("one shared dialog theme", styles.contains("name=\"QuizDialogTheme\""));
+        assertTrue("AppTheme wires it so legacy AlertDialogs also match",
+                styles.contains("android:alertDialogTheme\">@style/QuizDialogTheme"));
+        assertTrue("one pill radius alias", read("app/src/main/res/values/dimens.xml")
+                .contains("<dimen name=\"radius_button\">@dimen/radius_pill</dimen>"));
+
+        String sheet = read("app/src/main/res/drawable/bg_sheet.xml");
+        assertTrue("bottom sheet is top-rounded only",
+                sheet.contains("topLeftRadius") && sheet.contains("bottomLeftRadius=\"0dp\""));
+        assertTrue("centred dialog is rounded on all corners",
+                read("app/src/main/res/drawable/bg_dialog.xml")
+                        .contains("android:radius=\"@dimen/radius_sheet\""));
+        assertTrue("UiSheet owns both surfaces",
+                read(SRC + "UiSheet.java").contains("R.drawable.bg_dialog"));
+
+        for (String f : new String[]{"activity_main.xml", "activity_knowledge.xml",
+                "activity_history.xml", "dialog_knowledge.xml", "item_knowledge.xml"}) {
+            String x = read(LAYOUT + f);
+            assertFalse(f + " still has a literal textSize",
+                    x.matches("(?s).*android:textSize=\"\\d+(?:\\.\\d+)?sp\".*"));
+            assertFalse(f + " still uses the old gradient app bar",
+                    x.contains("bg_header_flat"));
+        }
+        assertFalse("no hand-written tab radius left in MainActivity",
+                read(SRC + "MainActivity.java").contains("setCornerRadius(dp(12))"));
+    }
+
     @Test
     public void noLegacyWaffleLeftInPrimaryScreens() throws Exception {
         String m = read(SRC + "MainActivity.java");

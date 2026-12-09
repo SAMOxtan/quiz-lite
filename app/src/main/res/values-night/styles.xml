@@ -1,26 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dark variant: same component layer, platform dialog theme with dark surface. -->
 <resources>
-        <!-- Deliberately minimal.
-         android:windowLightStatusBar / windowLightNavigationBar / statusBarColor /
-         navigationBarColor are API 23/27 attributes. On vendor ROMs and
-         HarmonyOS compatibility layers that report a high SDK_INT but ship a
-         trimmed framework, resolving an unknown attribute happens in
-         Activity.performCreate - BEFORE onCreate(), so no try/catch inside
-         onCreate can ever catch it. All system-bar appearance is instead
-         applied (defensively) by ThemeColors.applySystemBarAppearance(). -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
+        <item name="android:alertDialogTheme">@style/QuizDialogTheme</item>
+    </style>
+
+    <style name="LaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_hint</item>
     </style>
 
-    <!-- Even safer than AppTheme: used by the launcher Activity so that a
-         bad application-level theme cannot prevent the process from opening. -->
-    <style name="LaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/bg</item>
+    <style name="QuizDialogTheme" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:colorAccent">@color/accent</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:textColorHint">@color/text_hint</item>
+        <item name="android:textColorAlertDialogListItem">@color/text_primary</item>
+        <item name="android:windowTitleStyle">@style/DialogTitle</item>
+    </style>
+
+    <style name="DialogTitle">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textStyle">bold</item>
     </style>
 </resources>

@@ -17,8 +17,8 @@ android {
         applicationId 'com.samo.quizlite'
         minSdk 26
         targetSdk 35
-        versionCode 22
-        versionName '0.11.0'
+        versionCode 23
+        versionName '0.11.1'
     }
 
     buildTypes {
