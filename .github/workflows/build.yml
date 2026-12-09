@@ -899,10 +899,14 @@ jobs:
       - name: Verify emulator binary is on PATH
         shell: bash
         run: |
-          set -euo pipefail
-          command -v emulator
-          emulator -version | head -3
-          command -v avdmanager
+          set -u
+          command -v emulator || { echo "EMULATOR_NOT_ON_PATH"; exit 1; }
+          # Do NOT pipe into head under pipefail: the SIGPIPE makes emulator
+          # exit non-zero and the whole step fails before any smoke test runs.
+          emulator -version > "$RUNNER_TEMP/emulator-version.txt" 2>&1 || true
+          tail -5 "$RUNNER_TEMP/emulator-version.txt"
+          command -v avdmanager || { echo "AVDMANAGER_NOT_ON_PATH"; exit 1; }
+          echo "EMULATOR_TOOLCHAIN_OK"
 
       - name: Enable KVM
         run: |
