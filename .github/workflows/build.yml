@@ -770,10 +770,11 @@ jobs:
           cp "$APK" "$OUT"
           echo "发布目标: tag=$TAG prerelease=$PRERELEASE file=$OUT size=$(stat -c%s "$OUT") bytes"
 
-          if [ "$TAG" = "lite-nightly" ] && gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          fi
-
+          # Rolling nightly must NEVER be deleted/recreated. Two runs of the
+          # same SHA (push + workflow_dispatch smoke) hit a tag-delete/create
+          # race: the second `gh release create` failed after 23s even though
+          # compile, unit tests, signing and artifact upload all succeeded.
+          # An existing release is updated in place instead.
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$OUT" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
