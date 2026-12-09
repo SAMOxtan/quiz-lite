@@ -34,7 +34,7 @@
 
 异步动作（`actAsync`）：`test_connection`（真实 GET `/models`）、`rebuild`（走 `MoonseekIndex.rebuild` + `KnowledgeStore.openReader` 流式）、`plugin_install` / `plugin_update` / `plugin_toggle` / `plugin_uninstall` / `plugin_probe`。
 
-`open_native` 是**逃生舱**：需要系统文件选择器（导入资料、快照导入/导出、新建分组）的动作转发到已有的原生 Activity，功能不丢，但这一步不在 WebView 内完成。
+`open_native` 转发到已有的原生 Activity，并通过 `ql_action` extra **真正执行**对应动作（`import_file` / `export_snapshot` / `import_snapshot` / `new_group` 由 `KnowledgeActivity.runWebUiAction()` 在视图 attach 后 `performClick()`），不是「跳过去还要再点一次」。
 
 ## 安全
 
@@ -62,6 +62,19 @@ LAUNCHER: SafeModeActivity (纯平台 View)
 4. `MainActivity` 及 v0.11.x 的整套原生 XML/Java UI **保留**，作为 WebView 不可用时的兜底，未删除。
 5. 现在进程里有两个 WebView 上下文（headless 检索引擎 + 设置 UI），内存开销比纯原生高；`onDestroy` 会 `removeJavascriptInterface` + `destroy()`。
 6. `design/ui-v5.html` 的演示外壳按钮（`themeBtn` / `specBtn` / `permDemo` 等）由 `host.css` 隐藏而非删除，DOM 与 CSS 级联保持完整。
+
+## 设置改动的副作用（v0.12.0 补全）
+
+`@JavascriptInterface` 跑在 WebView 的 `JavaBridge` 线程，**不是 UI 线程**。`act()` 现在整体 `runOnUiThread` + `CountDownLatch` 同步等待（6s 超时），保证 `startActivity`、窗口外观、`QuizController` 都在主线程。每次成功动作后 `applySideEffects()`：
+
+- `appearance` → `QuizController.rebuildOverlay(app)`（跨应用卡片/触发按钮按新 Context 重建）+ `ThemeColors.applySystemBarAppearance`
+- 配置保存/切换、开关、不透明度、尺寸/超时、知识库启停、规则增删改 → `QuizController.onSettingsChanged(app)`（刷新通知与触发按钮）
+
+原型里点第二套配置名称现在编辑**被点的那套**（`openDetail(ds.profile)`），不是永远编辑生效配置。知识库列表行可点（启用/停用、跳转原生编辑），`alpha` 滑块实时改 `.stage` 里答案卡与触发按钮的透明度。
+
+## CI 运行时桥探针
+
+`am start -e ql_selftest 1` 时，`WebUiActivity` 在 `__qlReady` 之后跑一段只读脚本：`QL.state()`、4 个同步 `QL.act`（含一个必然返回 false 的未知开关、一个会触发 `rebuildOverlay` 的 `appearance(system)`）、1 个异步 `QL.actAsync('plugin_probe')`，成功打 `WEBUI_SELFTEST_OK`。冒烟对这行做硬断言——它证明同步桥经主线程跳转**真的返回、不死锁**，副作用不崩，异步回调能回来。不删数据、不跳系统设置。
 
 ## 验证
 

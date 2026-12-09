@@ -41,7 +41,9 @@ public class SafeModeActivity extends Activity {
             // leaving the WebUI as the only entry in the back stack.
             // WebUiActivity itself falls back to MainActivity.class if the
             // the system web kernel cannot be created (see its fallbackToNative).
-            startActivity(new Intent(this, WebUiActivity.class));
+            Intent ui = new Intent(this, WebUiActivity.class);
+            if (getIntent().getExtras() != null) ui.putExtras(getIntent().getExtras());
+            startActivity(ui);
             finish();
         } catch (Throwable t) {
             // Second-level fallback: if the WebUI host cannot be started at all,

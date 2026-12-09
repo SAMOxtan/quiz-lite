@@ -123,6 +123,15 @@ public class KnowledgeActivity extends Activity {
 
         updateRagStatus();
         updateEnhancedStatus();
+
+        // Hybrid WebUI: ql_action makes the forwarded button actually RUN its
+        // native counterpart (file picker / snapshot export / new entry),
+        // instead of merely opening this page and requiring a second tap.
+        String webAction = getIntent().getStringExtra("ql_action");
+        if (webAction != null && !webAction.isEmpty()) {
+            findViewById(android.R.id.content).post(() -> runWebUiAction(webAction));
+        }
+
     }
 
     /** Two-row plugin control: description carries no status tag, the two
@@ -1193,4 +1202,23 @@ public class KnowledgeActivity extends Activity {
     private static class Holder {
         TextView name, badge, binding, preview, meta;
     }
+
+    /** Executed only when the WebUI forwarded a concrete action. */
+    private void runWebUiAction(String action) {
+        try {
+            int id;
+            switch (action) {
+                case "import_file":      id = R.id.import_file; break;
+                case "export_snapshot":  id = R.id.export_snapshot; break;
+                case "import_snapshot":  id = R.id.import_snapshot; break;
+                case "new_group":        id = R.id.add; break;
+                default: return;
+            }
+            android.view.View v = findViewById(id);
+            if (v != null) v.performClick();
+        } catch (Throwable ignored) {
+            // Cosmetic integration: a missing view must never break the page.
+        }
+    }
+
 }

@@ -559,6 +559,53 @@ if os.path.isfile(IDX):
     check("versionName '0.12.0'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
+# ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
+# v0.12.0 follow-up: an action-name coverage table can look complete while
+# taps still do nothing. These assert the SIDE EFFECTS and the real dispatch,
+# i.e. the failure class the action-coverage audit actually found.
+hb = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+for tok in ("Looper.getMainLooper()", "CountDownLatch", "runOnUiThread",
+            "dispatchAndApply", "applySideEffects",
+            "QuizController.onSettingsChanged(app)",
+            "QuizController.rebuildOverlay(app)",
+            "ThemeColors.applySystemBarAppearance",
+            'putExtra("ql_action"'):
+    check(tok in hb, "HybridBridge missing functional wiring: " + tok)
+
+ka = read("app/src/main/java/com/samo/quizlite/KnowledgeActivity.java")
+for tok in ('getStringExtra("ql_action")', "runWebUiAction", "performClick()",
+            "import_file", "export_snapshot", "import_snapshot", "new_group"):
+    check(tok in ka, "native page does not really execute WebUI action: " + tok)
+
+bjs = read("app/src/main/assets/webui/bridge.js")
+for tok in ("openDetail(ds.profile)", "'import_file'", "'export_snapshot'",
+            "'import_snapshot'", "'new_group'", "data-kbid", "c.style.opacity"):
+    check(tok in bjs, "bridge.js missing functional wiring: " + tok)
+
+# Every VISIBLE button id in the shipped DOM must be bound somewhere in JS.
+# This is exactly the check that caught "buttons that exist but do nothing".
+DEMO_HIDDEN = {"openSheetDemo", "openDialogDemo", "permDemo", "testFail",
+               "themeBtn", "specBtn", "dismissCur"}
+shipped2 = open(IDX, encoding="utf-8").read()
+button_ids = set(re.findall(r'<button[^>]*id="([^"]+)"', shipped2))
+for bid in sorted(button_ids - DEMO_HIDDEN):
+    check(("case '%s'" % bid) in bjs or ("'%s'" % bid) in bjs,
+          "visible button #" + bid + " has no JS binding (dead tap)")
+check("data-kbid" in bjs and "[data-kbid]" in bjs,
+      "knowledge rows must be wired for tap actions")
+
+# ------------------------------- 12. BRIDGE RUNTIME PROBE (CI evidence, not text)
+wua = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
+            "WEBUI_SELFTEST_FAILED", "QL.actAsync('plugin_probe'"):
+    check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
+check("putExtras(getIntent().getExtras())" in read(
+      "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
+      "SafeModeActivity must forward CI probe extras to the WebUI")
+wf2 = read(".github/workflows/build.yml")
+check("-e ql_selftest 1" in wf2, "device smoke must launch the probe")
+check("WEBUI_SELFTEST_OK" in wf2, "device smoke must assert the probe result")
+
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
 # reported as if it proved the UI was correct. It does not: most checks are

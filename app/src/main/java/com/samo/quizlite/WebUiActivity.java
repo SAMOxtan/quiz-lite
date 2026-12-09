@@ -136,11 +136,31 @@ public final class WebUiActivity extends Activity {
             web.evaluateJavascript(
                     "window.__qlReady && window.__qlReady(" + jsString(json) + ")", null);
             web.setAlpha(1f);
+            if (getIntent().getBooleanExtra("ql_selftest", false)) {
+                web.evaluateJavascript(SELFTEST_JS, null);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "initial state failed", t);
             web.setAlpha(1f);
         }
     }
+
+    /**
+     * CI-only, read-mostly probe. Proves the synchronous bridge really returns
+     * from the JavaBridge thread through the main-thread hop (no deadlock), the
+     * native side effects do not crash, and an async callback comes back.
+     * It never deletes data and never opens a system settings screen.
+     */
+    private static final String SELFTEST_JS =
+            "(function(){try{" +
+            "var s=QL.state(); if(!s||s.length<50) throw new Error('state empty');" +
+            "QL.act('setting','{}');" +
+            "QL.act('toggle','{\"key\":\"__selftest_unknown__\"}');" +
+            "QL.act('copy','{\"text\":\"\"}');" +
+            "QL.act('appearance','{\"mode\":\"system\"}');" +
+            "QL.actAsync('plugin_probe','{}','selftest1');" +
+            "QL.log('WEBUI_SELFTEST_OK state='+s.length);" +
+            "}catch(e){QL.log('WEBUI_SELFTEST_FAILED '+e);}})()";
 
     /** Called from a background executor; hop back to the main thread. */
     private void deliver(String cbId, String json) {

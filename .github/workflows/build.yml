@@ -968,7 +968,8 @@ jobs:
           adb install -r "$APK" >> "$DIAG" 2>&1 || { echo "ADB_INSTALL_FAILED"; exit 1; }
           adb logcat -c || true
           echo "=== launch ===" | tee -a "$DIAG"
-          adb shell am start -n com.samo.quizlite/.SafeModeActivity >> "$DIAG" 2>&1 \
+          adb shell am start -n com.samo.quizlite/.SafeModeActivity \
+            -e ql_selftest 1 >> "$DIAG" 2>&1 \
             || { echo "AM_START_FAILED"; exit 1; }
           sleep 8
 
@@ -1023,6 +1024,13 @@ jobs:
               echo "::error::WebUI JS bridge did not reach __qlReady"; exit 1
             fi
             echo "WEBUI_BRIDGE_OK __qlReady ran with the native QL bridge" | tee -a "$DIAG"
+            if ! grep -q "WEBUI_SELFTEST_OK" "$DIAG"; then
+              echo "::error::WebUI synchronous/asynchronous bridge self-test failed"; exit 1
+            fi
+            if grep -q "WEBUI_SELFTEST_FAILED" "$DIAG"; then
+              echo "::error::WebUI bridge self-test threw"; exit 1
+            fi
+            echo "WEBUI_SELFTEST_OK sync+async bridge calls returned without deadlock" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

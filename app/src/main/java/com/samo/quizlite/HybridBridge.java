@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
@@ -21,8 +22,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The ONLY bridge object exposed to the WebUI. Four exposed bridge
@@ -229,11 +233,62 @@ public final class HybridBridge {
     @JavascriptInterface
     public String act(String name, String payloadJson) {
         try {
-            JSONObject p = payloadJson == null ? new JSONObject() : new JSONObject(payloadJson);
-            return dispatch(name, p).toString();
+            final JSONObject p = payloadJson == null ? new JSONObject()
+                    : new JSONObject(payloadJson);
+            // addJavascriptInterface methods run on the WebView "JavaBridge"
+            // thread, NOT the UI thread. startActivity, window appearance and
+            // QuizController all require main. Hop over and wait synchronously
+            // (bridge.js expects a return value); the main thread never waits
+            // on JavaBridge, so this cannot deadlock. Timeout is a safety net.
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return dispatchAndApply(name, p).toString();
+            }
+            final AtomicReference<String> out = new AtomicReference<>();
+            final CountDownLatch latch = new CountDownLatch(1);
+            activity.runOnUiThread(() -> {
+                try { out.set(dispatchAndApply(name, p).toString()); }
+                catch (Throwable t) { out.set(err(t)); }
+                finally { latch.countDown(); }
+            });
+            if (!latch.await(6, TimeUnit.SECONDS)) {
+                return result(false, "主线程响应超时").toString();
+            }
+            String v = out.get();
+            return v == null ? result(false, "无响应").toString() : v;
         } catch (Throwable t) {
             Log.e(TAG, "act " + name + " failed", t);
             return err(t);
+        }
+    }
+
+    /** Settings written by the WebUI must reach the NATIVE floating windows too. */
+    private JSONObject dispatchAndApply(String name, JSONObject p) {
+        JSONObject r = dispatch(name, p);
+        if (r.optBoolean("ok", false)) applySideEffects(name);
+        return r;
+    }
+
+    private void applySideEffects(String name) {
+        try {
+            switch (name) {
+                case "appearance":
+                    // Rebuild the cross-app card/trigger with the new wrapped
+                    // Context, and keep the status-bar icons readable.
+                    QuizController.rebuildOverlay(app);
+                    ThemeColors.applySystemBarAppearance(activity.getWindow(),
+                            ThemeAppearance.isDark(app));
+                    break;
+                case "toggle": case "alpha": case "setting": case "accent":
+                case "config_save": case "config_active": case "config_delete":
+                case "config_new": case "kb_toggle": case "rule_add":
+                case "rule_delete": case "rule_toggle":
+                    QuizController.onSettingsChanged(app);
+                    break;
+                default:
+                    break;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "side effect " + name + " failed", t);
         }
     }
 
@@ -264,8 +319,12 @@ public final class HybridBridge {
                             : "history".equals(target) ? HistoryActivity.class
                             : "main".equals(target) ? MainActivity.class
                             : KnowledgeActivity.class;
-                    activity.startActivity(new Intent(app, cls));
-                    return result(true, "已打开原生页面");
+                    Intent i = new Intent(app, cls);
+                    String action = str(p, "action", "");
+                    if (!action.isEmpty()) i.putExtra("ql_action", action);
+                    activity.startActivity(i);
+                    return result(true, action.isEmpty()
+                            ? "已打开原生页面" : "已执行：" + action);
                 } catch (Throwable t) {
                     return result(false, "无法打开：" + t.getMessage());
                 }

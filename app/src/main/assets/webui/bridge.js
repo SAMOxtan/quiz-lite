@@ -94,8 +94,12 @@
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
   }
   function openSub(name) { sub = name; showView('sub'); render(); }
-  function openDetail() {
-    editingId = S.active.id; fillForm(S.active); showView('detail'); renderProfiles();
+  function openDetail(id) {
+    editingId = id || S.active.id;
+    var c = null;
+    (S.configs || []).forEach(function (x) { if (x.id === editingId) c = x; });
+    fillForm(c || S.active);
+    showView('detail'); renderProfiles();
   }
   function goBack() { showView(lastHome); }
 
@@ -172,6 +176,11 @@
       if (document.activeElement !== ai) { ai.value = String(pct); }
       var al = byId('alphaLabel'); if (al) { al.textContent = pct + '%'; }
     }
+    var stage = document.querySelector('.stage');
+    if (stage) {
+      var op = String(Math.max(0.4, Math.min(1, S.alpha / 255)));
+      $$('.stage .answer, .stage .trigger').forEach(function (c) { c.style.opacity = op; });
+    }
     var dc = byId('dismissCur'); if (dc) { dc.textContent = S.autoDismiss + ' 秒'; }
     var sc = byId('sizeCur'); if (sc) { sc.textContent = S.triggerSize + ' dp'; }
     var tc = byId('timeoutCur'); if (tc) { tc.textContent = S.timeout + ' 秒'; }
@@ -216,8 +225,11 @@
         return kbFilter === 'all' ? true : kbFilter === 'general' ? !e.packages : !!e.packages;
       });
       kb.innerHTML = list.length ? list.map(function (e) {
-        return row(e.name, (e.packages || '通用组') + ' · ' + e.chars + ' 字',
-          '<button class="sw' + (e.enabled ? ' on' : '') + '" data-sw="kb:' + esc(e.id) + '"></button>');
+        return '<div class="row" data-kbid="' + esc(e.id) + '" style="cursor:pointer">' +
+          '<div class="body"><div class="t">' + esc(e.name) + '</div>' +
+          '<div class="d">' + esc(e.packages || '通用组') + ' · ' + e.chars + ' 字</div></div>' +
+          '<button class="sw' + (e.enabled ? ' on' : '') + '" data-sw="kb:' + esc(e.id) + '"></button>' +
+          '<span class="chev">›</span></div>';
       }).join('') : row('暂无资料', '点「导入资料」添加 PDF / Office / Markdown');
     }
     var rl = byId('ruleList');
@@ -322,9 +334,9 @@
       if (r.ok) { refresh(); toast('已清空'); } else { toast(r.msg || '清空失败'); }
     });
   }
-  function nativeOnly(label, activity) {
-    var r = act('open_native', { activity: activity });
-    toast(r.ok ? ('已打开原生' + label + '页') : (r.msg || '无法打开'));
+  function nativeOnly(label, activity, action) {
+    var r = act('open_native', { activity: activity, action: action || '' });
+    toast(r.ok ? (r.msg || ('已打开' + label)) : (r.msg || '无法打开'));
   }
   function markChips(sel, val) {
     $$(sel).forEach(function (b) {
@@ -359,7 +371,7 @@
   var TARGET = 'button, [data-view], [data-sub], [data-activate], [data-copy], ' +
     '[data-plugin], [data-kbgroup], [data-profile], [data-perm], [data-swp], ' +
     '[data-sheet], [data-chip], [data-kbfilter], [data-rulefilter], [data-hfilter], ' +
-    '[data-rule-del], [data-rule-add], [data-theme], [data-val]';
+    '[data-rule-del], [data-rule-add], [data-theme], [data-val], [data-kbid]';
 
   function bind() {
     document.addEventListener('click', function (e) {
@@ -384,6 +396,20 @@
       if (ds.sub) { openSub(ds.sub); return; }
       if (ds.sheet) {
         openSheet('选择', sheetFor(ds.sheet), function (v) { sheetValue(ds.sheet, v); }); return;
+      }
+      if (ds.kbid) {
+        var kbId = ds.kbid;
+        openSheet('资料操作', opts([
+          { value: 'toggle', label: '启用 / 停用', note: '切换是否参与检索' },
+          { value: 'edit', label: '在原生页编辑', note: '可改名称、绑定 App 与全文' }
+        ]), function (v) {
+          if (v === 'toggle') {
+            var t = act('kb_toggle', { id: kbId }); if (t.ok) { refresh(); }
+          } else if (v === 'edit') {
+            nativeOnly('资料编辑', 'knowledge', '');
+          }
+        });
+        return;
       }
       if (ds.activate) { e.stopPropagation(); setActive(ds.activate); return; }
       if (ds.perm) { act('open_permission', { which: ds.perm }); return; }
@@ -432,15 +458,15 @@
         return;
       }
       if (ds.plugin !== undefined) { openPluginPanel(); return; }
-      if (ds.kbgroup) { nativeOnly('知识库分组', 'knowledge'); return; }
-      if (ds.profile) { openDetail(); return; }
+      if (ds.kbgroup) { nativeOnly('知识库', 'knowledge', ''); return; }
+      if (ds.profile) { openDetail(ds.profile); return; }
       if (ds.ruletype || ds.rulegroup || ds.rulegroupNew || ds.ruleon !== undefined) {
         el.classList.toggle('on'); return;
       }
 
       switch (el.id) {
         case 'backBtn': goBack(); break;
-        case 'modelStrip': case 'openConn': openDetail(); break;
+        case 'modelStrip': case 'openConn': openDetail(S.active.id); break;
         case 'saveEdit': saveForm(); break;
         case 'cancelEdit': showView(lastHome); break;
         case 'newProfile':
@@ -460,10 +486,10 @@
         case 'goKnowledge': openSub('knowledge'); break;
         case 'goFilter': openSub('filter'); break;
         case 'goHistory': openSub('history'); break;
-        case 'kbImport': nativeOnly('导入资料', 'knowledge'); break;
-        case 'kbExport': nativeOnly('导出快照', 'knowledge'); break;
-        case 'kbImportSnap': nativeOnly('导入快照', 'knowledge'); break;
-        case 'kbNewGroup': nativeOnly('新建分组', 'knowledge'); break;
+        case 'kbImport': nativeOnly('导入资料', 'knowledge', 'import_file'); break;
+        case 'kbExport': nativeOnly('导出快照', 'knowledge', 'export_snapshot'); break;
+        case 'kbImportSnap': nativeOnly('导入快照', 'knowledge', 'import_snapshot'); break;
+        case 'kbNewGroup': nativeOnly('新建分组', 'knowledge', 'new_group'); break;
         case 'kbRebuild':
           toast('正在增量重建…');
           actAsync('rebuild', {}, function (r) { refresh(); toast(r.msg || (r.ok ? '重建完成' : '重建失败')); });
