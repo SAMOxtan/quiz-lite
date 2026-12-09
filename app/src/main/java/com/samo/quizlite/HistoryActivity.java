@@ -36,6 +36,7 @@ public class HistoryActivity extends Activity {
     private final List<HistoryStore.Entry> allData = new ArrayList<>();
     private final Set<Long> expanded = new HashSet<>();
     private int histFilter = 0;   // 0 all / 1 hit / 2 miss
+    private int totalCount = 0;
     private TextView[] histChips;
     private final SimpleDateFormat fmt =
             new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
@@ -133,10 +134,8 @@ public class HistoryActivity extends Activity {
                 if (seq != requestSeq) return;
                 allData.clear();
                 allData.addAll(result);
-                applyFilter();
-                stats.setText(kw.trim().isEmpty()
-                        ? "共 " + count + " 条 · 仅存本机 · 最多保留 " + HistoryStore.MAX_ROWS + " 条"
-                        : "匹配 " + result.size() + " 条 / 共 " + count + " 条");
+                totalCount = count;
+                applyFilter();   // owns the subheading for BOTH search and hit filter
             });
         });
     }
@@ -186,6 +185,22 @@ public class HistoryActivity extends Activity {
             data.add(e);
         }
         adapter.notifyDataSetChanged();
+        updateStats();
+    }
+
+    /** One subheading for search + hit filter, so switching chips gives feedback. */
+    private void updateStats() {
+        String kw = keyword == null ? "" : keyword.trim();
+        if (!kw.isEmpty()) {
+            stats.setText("匹配 " + data.size() + " 条 / 共 " + totalCount + " 条");
+        } else if (histFilter == 1) {
+            stats.setText("有资料命中 " + data.size() + " 条 / 共 " + totalCount + " 条");
+        } else if (histFilter == 2) {
+            stats.setText("未命中 " + data.size() + " 条 / 共 " + totalCount + " 条");
+        } else {
+            stats.setText("共 " + totalCount + " 条 · 仅存本机 · 最多保留 "
+                    + HistoryStore.MAX_ROWS + " 条");
+        }
     }
 
     /** .histdetail: answer + provenance chips + one copy action. */

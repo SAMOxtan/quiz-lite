@@ -490,6 +490,26 @@ check("@style/RowIcon" in main_xml and "@style/Chevron" in main_xml,
       "permission rows must carry the full .row anatomy")
 
 # ------------------------------------------------------------------ verdict
+# Methodological guard (v0.11.6). A single "N checks agree" number used to be
+# reported as if it proved the UI was correct. It does not: most checks are
+# plain string containment against source files. Report the PROOF LEVEL of the
+# checks instead of letting the total masquerade as quality.
+def proof_breakdown():
+    # Reuse the same expression capture as the audit above; it covers every
+    # check(...) including ones whose condition spans several source lines.
+    src = open(os.path.abspath(__file__), encoding="utf-8").read()
+    exprs = re.findall(r"\bcheck\((.*?),\s*[\"\']", src, re.S)
+    text = sum(1 for e in exprs
+               if re.search(r"\bin\b|\bnot in\b|\.contains\(", e))
+    return text, len(exprs) - text, len(exprs)
+
+TEXT_N, STRUCT_N, N_SRC = proof_breakdown()
+print("PROOF_LEVEL: TEXT-CONSISTENCY %d/%d source checks (%d%%) | STRUCTURE/NUMERIC %d/%d"
+      % (TEXT_N, N_SRC, round(100 * TEXT_N / max(1, N_SRC)), STRUCT_N, N_SRC))
+print("PROOF_LIMIT: static text checks do NOT prove runtime rendering, touch, "
+      "cross-window behaviour, or OEM-specific resources.")
+print("ACCEPTANCE: contract + emulator smoke must BOTH pass; neither alone means 'done'.")
+
 if FAILURES:
     print("UI_CONTRACT_FAILED %d violation(s) / %d checks" % (len(FAILURES), CHECKS))
     for f in FAILURES[:40]:
@@ -497,4 +517,4 @@ if FAILURES:
     if len(FAILURES) > 40:
         print("  ... and %d more" % (len(FAILURES) - 40))
     sys.exit(1)
-print("UI_CONTRACT_OK %d checks: prototype, XML tokens, Java mirror and component layer agree" % CHECKS)
+print("UI_CONTRACT_OK %d static checks passed (see PROOF_LEVEL above)" % CHECKS)
