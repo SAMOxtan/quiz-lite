@@ -69,42 +69,82 @@ jobs:
           SHA: ${{ github.sha }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          set -euo pipefail
-          APK=$(find dist -path '*apk/release/*.apk' -name '*.apk' -print -quit)
-          if [ -z "$APK" ]; then
-            APK=$(find dist -path '*apk/debug/*.apk' -name '*.apk' -print -quit)
-          fi
-          if [ -z "$APK" ]; then echo "::error::复用产物里没有 APK"; exit 1; fi
-          OUT="QuizLite-$TAG.apk"
-          cp "$APK" "$OUT"
-          NOTES_FILE=$(mktemp)
           {
-            printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
-            printf -- '- 版本：`%s` · versionCode 22 · 私有 keystore 签名 release\n' "$TAG"
-            printf -- '- 源码：%s\n' "$REPO_URL"
-            printf '\n### 本版变更（v0.11.0 UI/UX 重做）\n\n'
-            printf -- '- 3 个同级 tab（服务 / 资料 / 外观），去掉顶部 logo 与标题\n'
-            printf -- '- 服务页新增「必需权限」2 项（无障碍 + 悬浮窗），删掉服务状态块\n'
-            printf -- '- 连接设置改为详情页：单选圆圈切换生效、三卡合一、测试连接内移、保存并启用\n'
-            printf -- '- 知识库插件压成 2 行内联按钮；知识库与过滤规则同构分组，按 App 规则显示包名\n'
-            printf -- '- 新增 UiSheet 统一弹层，清理常驻说明文案；新增 UiV5Test 契约回归\n'
-            printf '\n说明见仓库 README.md。\n'
-          } > "$NOTES_FILE"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$OUT" --clobber
-            gh release edit "$TAG" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
-          else
-            gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
-          fi
-          if [ -s dist/QuizLite-enhanced-parser.apk ] && [ -s dist/QuizLite-enhanced-parser.apk.sha256 ]; then
-            gh release upload "$TAG" \
-              dist/QuizLite-enhanced-parser.apk dist/QuizLite-enhanced-parser.apk.sha256 --clobber
-          fi
-          echo "TAG_RELEASE_OK $TAG  $(stat -c%s "$OUT") bytes"
+            set -euo pipefail
+            echo "ARTIFACT TREE:"
+            find dist -type f | sort | head -40 || true
+            # download-artifact@v7 may flatten or keep the upload tree depending
+            # on the LCA of the paths, so match by filename, not by directory.
+            APK=$(find dist -type f -name '*.apk' \
+              ! -name 'QuizLite-enhanced-parser.apk' -print -quit)
+            if [ -z "$APK" ]; then echo "::error::复用产物里没有主 APK"; exit 1; fi
+            OUT="QuizLite-$TAG.apk"
+            cp "$APK" "$OUT"
+            echo "MAIN_APK $APK -> $OUT ($(stat -c%s "$OUT") bytes)"
+            PLUGIN=$(find dist -type f -name 'QuizLite-enhanced-parser.apk' -print -quit)
+            HASH=$(find dist -type f -name 'QuizLite-enhanced-parser.apk.sha256' -print -quit)
+            NOTES_FILE=$(mktemp)
+            {
+              printf '自动编译自 `%s`（复用 main 构建的已验证产物，**本次零编译**）。\n\n' "$SHA"
+              printf -- '- 版本：`%s` · versionCode 22 · 私有 keystore 签名 release\n' "$TAG"
+              printf -- '- 源码：%s\n' "$REPO_URL"
+              printf '\n### 本版变更（v0.11.0 UI/UX 重做）\n\n'
+              printf -- '- 3 个同级 tab（服务 / 资料 / 外观），去掉顶部 logo 与标题\n'
+              printf -- '- 服务页新增「必需权限」2 项（无障碍 + 悬浮窗），删掉服务状态块\n'
+              printf -- '- 连接设置改为详情页：单选圆圈切换生效、三卡合一、测试连接内移、保存并启用\n'
+              printf -- '- 知识库插件压成 2 行内联按钮；知识库与过滤规则同构分组，按 App 规则显示包名\n'
+              printf -- '- 新增 UiSheet 统一弹层，清理常驻说明文案；新增 UiV5Test 契约回归\n'
+              printf '\n说明见仓库 README.md。\n'
+            } > "$NOTES_FILE"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$OUT" --clobber
+              gh release edit "$TAG" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
+            fi
+            if [ -n "$PLUGIN" ] && [ -n "$HASH" ] && [ -s "$PLUGIN" ] && [ -s "$HASH" ]; then
+              gh release upload "$TAG" "$PLUGIN" "$HASH" --clobber
+            else
+              echo "WARN: 插件资产未找到，跳过上传"
+            fi
+            echo "TAG_RELEASE_OK $TAG $(stat -c%s "$OUT") bytes"
+          } 2>&1 | tee /tmp/publish.log
+
+      - name: Publish failure diagnostics
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "### tag-release 失败诊断"
+            echo ""
+            echo "#### publish.log"
+            echo '```'
+            cat /tmp/publish.log 2>/dev/null || echo "(no log)"
+            echo '```'
+            echo "#### dist tree"
+            echo '```'
+            find dist -type f 2>/dev/null | sort | head -60 || true
+            echo '```'
+          } > /tmp/diag.md
+          gh api "repos/${{ github.repository }}/commits/$SHA/comments" \
+            -F body=@/tmp/diag.md >/dev/null 2>&1 \
+            || gh api "repos/${{ github.repository }}/commits/$SHA/comments" \
+            -f body="$(cat /tmp/diag.md)" >/dev/null \
+            || echo "诊断回传失败"
+
+      - name: Summarise the release
+        if: success()
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
           {
             echo "### 已发布正式版（零编译复用）"
             echo ""
             echo "- Tag: \`$TAG\`"
-            echo "- APK: \`$OUT\`"
+            echo "- APK: \`QuizLite-$TAG.apk\`"
             echo "- 复用 run: \`${{ steps.find.outputs.run_id }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
