@@ -94,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.8");
+            put(o, "version", "0.12.9");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));

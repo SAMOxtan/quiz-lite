@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 
@@ -609,6 +611,69 @@ public class QuizLogicTest {
         assertEquals("题库.xlsx",
                 DocumentParser.sanitize("\uFEFF\u0001题库\uFFFD.xlsx"));
         assertEquals("", DocumentParser.sanitize("\u0000\u0007\uFFFD"));
+    }
+
+    // ---------------------------------------------------------- v0.12.9
+    // Pure-JDK reproduction of the "先是引擎启动超时25秒，然后才是提示
+    // WasmGC实例化失败" root cause. CountDownLatch.await() does NOT release
+    // a synchronized monitor (unlike Object.wait()). The old
+    // `public synchronized Status ensureReady()` held `this` for 25s while
+    // MSHost.wasmBase64() on the WebView JavaBridge thread needed that same
+    // monitor -- so onFatal / onReady queued behind it for the whole timeout.
+    @Test
+    public void awaitingInsideAnInstanceMonitorStarvesTheJsBridgeThread()
+            throws Exception {
+        final Object monitor = new Object();      // stands for `this`
+        final CountDownLatch engineDone = new CountDownLatch(1);
+        final CountDownLatch jsReturned = new CountDownLatch(1);
+        Thread boot = new Thread(() -> {
+            synchronized (monitor) {
+                try { engineDone.await(2, TimeUnit.SECONDS); }
+                catch (InterruptedException ignored) {}
+            }
+        }, "old-ensureReady");
+        boot.start();
+        Thread.sleep(80);
+        Thread js = new Thread(() -> {
+            synchronized (monitor) { jsReturned.countDown(); }  // wasmBase64()
+        }, "old-JavaBridge");
+        js.start();
+
+        // The old pattern starves the bridge for the FULL timeout.
+        assertFalse("OLD: bridge must be blocked by the awaited monitor",
+                jsReturned.await(400, TimeUnit.MILLISECONDS));
+        engineDone.countDown();                  // monitor finally released
+        assertTrue("OLD: bridge only runs after the fake timeout ends",
+                jsReturned.await(2, TimeUnit.SECONDS));
+        boot.join(2000);
+        js.join(2000);
+    }
+
+    @Test
+    public void awaitingOutsideAPrivateBootLockDoesNotStarveTheJsBridgeThread()
+            throws Exception {
+        final Object bootLock = new Object();   // PRIVATE, unreachable from JS
+        final Object instanceMonitor = new Object();
+        final CountDownLatch engineDone = new CountDownLatch(1);
+        final CountDownLatch jsReturned = new CountDownLatch(1);
+        Thread boot = new Thread(() -> {
+            synchronized (bootLock) { /* create latch only */ }
+            try { engineDone.await(2, TimeUnit.SECONDS); }
+            catch (InterruptedException ignored) {}
+        }, "new-ensureReady");
+        boot.start();
+        Thread.sleep(80);
+        Thread js = new Thread(() -> {
+            synchronized (instanceMonitor) { jsReturned.countDown(); }
+        }, "new-JavaBridge");
+        js.start();
+
+        assertTrue("NEW: JavaBridge returns immediately, so onFatal/onReady "
+                        + "arrive in milliseconds instead of after 25s",
+                jsReturned.await(400, TimeUnit.MILLISECONDS));
+        engineDone.countDown();
+        boot.join(2000);
+        js.join(2000);
     }
 
     @Test

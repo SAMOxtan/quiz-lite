@@ -147,11 +147,35 @@ public final class WebUiActivity extends Activity {
             web.setAlpha(1f);
             if (selftestRequested()) {
                 web.evaluateJavascript(SELFTEST_JS, null);
+                probeEngineBoot();
             }
         } catch (Throwable t) {
             Log.e(TAG, "initial state failed", t);
             web.setAlpha(1f);
         }
+    }
+
+    /** CI-only. Measure the REAL engine boot time on the device.
+        Before v0.12.9 this always took the full 25s on EVERY device, because
+        ensureReady() held the instance monitor across the latch await and
+        starved MSHost.wasmBase64(). The old CI never called ensureReady() --
+        it only read status() (lazy) and ran the wasm ABI in Node -- which is
+        exactly why the deadlock survived every green build. */
+    private void probeEngineBoot() {
+        new Thread(() -> {
+            long t0 = android.os.SystemClock.elapsedRealtime();
+            try {
+                MoonseekIndex.Status st = MoonseekIndex
+                        .get(getApplicationContext()).ensureReady();
+                long ms = android.os.SystemClock.elapsedRealtime() - t0;
+                String msg = (st.message == null ? "" : st.message)
+                        .replace('\n', ' ').replace('\r', ' ');
+                Log.i(TAG, "MS_ENGINE_BOOT ready=" + st.ready + " ms=" + ms
+                        + " msg=" + msg);
+            } catch (Throwable t) {
+                Log.e(TAG, "MS_ENGINE_BOOT_FAILED " + t);
+            }
+        }, "ql-engine-boot-probe").start();
     }
 
     /** `am start --ez` gives a boolean, `am start -e ... 1` gives a String. */

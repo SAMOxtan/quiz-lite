@@ -61,14 +61,26 @@ public final class MoonseekIndex {
     private final AtomicLong seq = new AtomicLong();
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
+    /* PRIVATE locks. The old code awaited initLatch while holding the
+       INSTANCE monitor (`public synchronized ensureReady`), and
+       Host.wasmBase64() took that same monitor on the WebView JavaBridge
+       thread. That starved the engine for the full 25s timeout and produced
+       a FAKE "启动超时" before the real WasmGC error could be reported.
+       No JavascriptInterface method may ever synchronise on `this`. */
+    private final Object bootLock = new Object();
+    private final Object wasmLock = new Object();
+
     private volatile WebView web;
     private volatile CountDownLatch initLatch;
     private volatile boolean ready;
+    /** Deterministic hard failure: onFatal / WebView creation failure. */
     private volatile String fatal = "";
+    /** Soft "not ready yet" state: a timeout is NOT a diagnosis. */
+    private volatile String note = "";
     private volatile int docCount;
     private volatile int termCount;
     private volatile boolean restored;
-    private String wasmB64;
+    private volatile String wasmB64;
 
     public static MoonseekIndex get(Context context) {
         if (sInstance == null) {
@@ -99,41 +111,62 @@ public final class MoonseekIndex {
         s.docs = docCount;
         s.terms = termCount;
         s.restored = restored;
-        s.message = ready ? "" : (fatal.isEmpty() ? "检索引擎尚未就绪" : fatal);
+        // A real failure always wins over a speculative timeout note.
+        s.message = ready ? ""
+                : (!fatal.isEmpty() ? fatal
+                : (note.isEmpty() ? "检索引擎尚未就绪" : note));
         return s;
     }
 
     // ------------------------------------------------------------------ boot
 
-    /** Idempotent. Safe to call from a background thread. */
-    public synchronized Status ensureReady() {
-        if (ready || !fatal.isEmpty()) return status();
-        if (initLatch == null) {
-            initLatch = new CountDownLatch(1);
-            main.post(() -> {
-                try {
-                    WebView w = new WebView(app);
-                    w.setBackgroundColor(Color.TRANSPARENT);
-                    WebSettings st = w.getSettings();
-                    st.setJavaScriptEnabled(true);
-                    st.setAllowFileAccess(true);
-                    st.setAllowContentAccess(false);
-                    st.setDomStorageEnabled(false);
-                    st.setDatabaseEnabled(false);
-                    st.setCacheMode(WebSettings.LOAD_NO_CACHE);
-                    st.setMediaPlaybackRequiresUserGesture(true);
-                    w.addJavascriptInterface(new Host(), "MSHost");
-                    w.setWebViewClient(new WebViewClient());
-                    web = w;
-                    w.loadUrl(PAGE);
-                } catch (Throwable t) {
-                    fail("WebView 创建失败：" + t);
-                }
-            });
+    /** Idempotent. Safe to call from a background thread.
+        MUST NOT be `synchronized`: awaiting while holding the instance
+        monitor starves every JavascriptInterface callback (see bootLock). */
+    public Status ensureReady() {
+        // Order matters: a late onReady must be honoured even if a stale
+        // failure string is present. The old `ready || !fatal.isEmpty()`
+        // short-circuit kept a recovered engine marked as broken forever.
+        if (ready) return status();
+        if (!fatal.isEmpty()) return status();
+
+        final CountDownLatch latch;
+        synchronized (bootLock) {
+            if (initLatch == null) {
+                initLatch = new CountDownLatch(1);
+                main.post(() -> {
+                    try {
+                        WebView w = new WebView(app);
+                        w.setBackgroundColor(Color.TRANSPARENT);
+                        WebSettings st = w.getSettings();
+                        st.setJavaScriptEnabled(true);
+                        st.setAllowFileAccess(true);
+                        st.setAllowContentAccess(false);
+                        st.setDomStorageEnabled(false);
+                        st.setDatabaseEnabled(false);
+                        st.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                        st.setMediaPlaybackRequiresUserGesture(true);
+                        w.addJavascriptInterface(new Host(), "MSHost");
+                        w.setWebViewClient(new WebViewClient());
+                        web = w;
+                        w.loadUrl(PAGE);
+                    } catch (Throwable t) {
+                        failFatal("WebView 创建失败：" + t);
+                    }
+                });
+            }
+            latch = initLatch;
         }
+        // CRITICAL: await OUTSIDE every monitor a JavascriptInterface could
+        // need. bootLock is private and only guards latch creation above.
         try {
-            if (!initLatch.await(INIT_TIMEOUT_S, TimeUnit.SECONDS)) {
-                fail("检索引擎启动超时（" + INIT_TIMEOUT_S + "s），系统 WebView 可能不支持 WasmGC");
+            if (!latch.await(INIT_TIMEOUT_S, TimeUnit.SECONDS)) {
+                // Timeout is a SOFT state, not a diagnosis. Never guess the
+                // cause ("可能不支持 WasmGC") and never overwrite a real
+                // onFatal message. After the lock fix, onFatal/onReady arrive
+                // in well under a second on every device.
+                setNote("检索引擎启动超时（" + INIT_TIMEOUT_S
+                        + "s），引擎尚未回报状态；可重建索引或检查系统 WebView");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -141,20 +174,38 @@ public final class MoonseekIndex {
         return status();
     }
 
-    private void fail(String msg) {
-        fatal = msg;
-        Log.e(TAG, msg);
+    /** Deterministic hard failure. First real cause wins; a late timeout
+        note can never replace it, and duplicate onFatal calls log once. */
+    private void failFatal(String msg) {
+        synchronized (bootLock) {
+            if (fatal.isEmpty()) {
+                fatal = msg;
+                Log.e(TAG, msg);
+            }
+        }
         CountDownLatch l = initLatch;
         if (l != null) l.countDown();
+    }
+
+    private void setNote(String msg) {
+        synchronized (bootLock) {
+            if (fatal.isEmpty() && note.isEmpty()) note = msg;
+        }
     }
 
     private final class Host {
         @JavascriptInterface
         public String wasmBase64() {
-            synchronized (MoonseekIndex.this) {
+            // NEVER `synchronized (MoonseekIndex.this)`: this runs on the
+            // WebView JavaBridge thread and used to be starved by
+            // ensureReady() awaiting on that same monitor for 25 seconds.
+            String v = wasmB64;
+            if (v != null) return v;
+            synchronized (wasmLock) {          // PRIVATE lock, not `this`
                 if (wasmB64 == null) {
                     try {
-                        wasmB64 = Base64.encodeToString(readAsset(WASM_ASSET), Base64.NO_WRAP);
+                        wasmB64 = Base64.encodeToString(
+                                readAsset(WASM_ASSET), Base64.NO_WRAP);
                     } catch (Throwable t) {
                         Log.e(TAG, "wasm asset read failed", t);
                         wasmB64 = "";
@@ -176,12 +227,13 @@ public final class MoonseekIndex {
                 restored = o.optBoolean("restored");
             } catch (Throwable ignored) {}
             ready = true;
+            note = "";                       // clear any soft "not ready" note
             CountDownLatch l = initLatch;
             if (l != null) l.countDown();
         }
 
         @JavascriptInterface
-        public void onFatal(String msg) { fail(msg); }
+        public void onFatal(String msg) { failFatal(msg); }
 
         @JavascriptInterface
         public void onWarn(String msg) { Log.w(TAG, msg); }

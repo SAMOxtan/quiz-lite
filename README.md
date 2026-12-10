@@ -1,3 +1,20 @@
+> **v0.12.9（2026-12-10）· 修复「先超时 25 秒、再报 WasmGC 失败」**
+>
+> **那 25 秒不是 WebView 慢，是我们自己的锁制造的假超时。** `ensureReady()` 是
+> `public synchronized` 实例方法，却在方法内 `CountDownLatch.await(25s)`；
+> 而引擎启动第一行 `MSHost.wasmBase64()` 是 `synchronized (MoonseekIndex.this)`，
+> 在 WebView JavaBridge 线程上要**同一把锁**。`await()` 不释放监视器，于是所有
+> 引擎回调排队 25 秒：超时先写一条推测性「可能不支持 WasmGC」，等锁释放后
+> `WebAssembly.instantiate` 才真正跑起来并报出真因 —— 这就是用户看到的两条消息顺序。
+>
+> - 修根因：`ensureReady` 不持实例锁等待（改私有 `bootLock`），`wasmBase64` 改私有 `wasmLock`；
+> - 修误报：`fatal`（确定性真因）与 `note`（软超时）分离，超时不再写成 fatal、不再猜测原因、真因优先且只报一次；`ready` 优先于 stale fatal；
+> - **修 CI 盲区**：旧 CI 只读 lazy `status()`、用 Node 跑 wasm ABI，**从没在设备上调过 `ensureReady()`**，所以这个与 ROM 无关的并发错误每轮全绿都漏掉。新增 `MS_ENGINE_BOOT` 真机计时硬闸门（<8s、不许出现「启动超时」、必须 ready 或明确 WasmGC 真因）；
+> - 举一反三新增 **M5 持锁等待饿死跨线程回调** 10 条不变量，审计 **43/43 零 RISK**；静态断言改为只检查剥离注释后的活代码（又一次修掉「复盘注释被当成活代码」的误报）。
+> - 详见 [事故复盘](docs/engine-boot-lock-postmortem.md)。`versionCode 41 / versionName 0.12.9`，main 仍 v0.11.9 未动。
+>
+> ⚠️ **边界**：WasmGC / js-string-builtins 在这台兼容层 WebView 上不受支持这件事**没有被修好**，也不该假装修好。本轮让失败在几百毫秒内**准确**报出并立即走 whole-library 降级，不再空等 25 秒。
+>
 > **v0.12.8（2026-12-10）· 同类问题举一反三排查**
 >
 > 把前面四条真机反馈抽象成 **4 个可复用的根因模式**，写了 `tools/audit_analogues.py` 全库扫描 33 条不变量：修复前 **15 条 RISK**，修复后 **0 条**。详见 [排查报告](docs/analogue-sweep-v0.12.8.md)。

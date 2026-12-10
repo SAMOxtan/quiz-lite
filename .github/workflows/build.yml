@@ -1024,6 +1024,12 @@ jobs:
           sleep 3
           echo "NATIVE_INFLATE_ATTEMPTED" | tee -a "$DIAG"
 
+          # v0.12.9: the engine boot probe runs on a background thread after
+          # onPageFinished. Wait for its log line before dumping the buffer.
+          for i in $(seq 1 12); do
+            if adb logcat -d -b main -v threadtime 2>/dev/null | grep -q "MS_ENGINE_BOOT"; then break; fi
+            sleep 1
+          done
           echo "=== collect logcat ===" | tee -a "$DIAG"
           adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
           cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true
@@ -1107,6 +1113,12 @@ jobs:
             fi
             echo "WEBUI_V8_OK back-consumed+global-surface+progress-gated" | tee -a "$DIAG"
           fi
+          # v0.12.9 HARD GATE: ensureReady() must boot (or report the REAL
+          # WasmGC error) in well under the old 25s fake timeout.
+          set -o pipefail
+          python3 tools/check_engine_boot.py "$DIAG" | tee -a "$DIAG" || {
+            echo "::error::engine boot gate failed (fake 25s timeout / no real cause / probe missing)"; exit 1
+          }
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"
           if [ -z "$PID" ]; then echo "::error::进程未存活"; exit 1; fi

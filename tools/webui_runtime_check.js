@@ -19,7 +19,7 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.8', appearance: 'system', effectiveDark: false,
+    version: '0.12.9', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
@@ -432,7 +432,7 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.8', appearance: 'system', effectiveDark: false,
+      version: '0.12.9', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,

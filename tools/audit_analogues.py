@@ -31,6 +31,8 @@ DP = read("app/src/main/java/com/samo/quizlite/DocumentParser.java")
 OX = read("app/src/main/java/com/samo/quizlite/OoxmlReader.java")
 HB = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
 EP = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+MI = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+WU = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 
 CSS = re.search(r"<style>(.*?)</style>", D, re.S).group(1)
 BODY = re.search(r"<body[^>]*>(.*?)</body>", D, re.S).group(1)
@@ -167,6 +169,56 @@ chk("M3", "导入 MIME 同时覆盖 .doc / .tsv / octet-stream 兜底",
                          "text/tab-separated-values",
                          "application/octet-stream"]))
 
+
+def java_code(src):
+    """Strip Java block comments and whole-line // comments. Static guards
+    must inspect LIVE CODE, not the post-mortem prose that documents the bug
+    (this exact false positive happened in v0.12.2)."""
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"(?m)^\s*//[^\n]*", "", src)
+
+MIC = java_code(MI)
+HBC = java_code(read("app/src/main/java/com/samo/quizlite/HybridBridge.java"))
+
+# ============================================================ M5 持锁等待
+# NEW pattern learned from the v0.12.9 report: "先是引擎启动超时25秒，
+# 然后才是提示WasmGC实例化失败". The 25s was MANUFACTURED by our own lock:
+# a synchronized instance method awaited a latch (await does NOT release a
+# monitor), while the WebView JavaBridge thread needed that same monitor for
+# wasmBase64(). Every engine callback queued behind it for the full timeout.
+chk("M5", "ensureReady 不是 synchronized 实例方法",
+    "public Status ensureReady()" in MIC
+    and "public synchronized Status ensureReady()" not in MIC)
+chk("M5", "await 在私有 bootLock 之外、不持实例监视器",
+    "synchronized (bootLock) {" in MIC and "latch.await(INIT_TIMEOUT_S" in MIC
+    and MIC.index("synchronized (bootLock) {") < MIC.index("latch.await(INIT_TIMEOUT_S"))
+chk("M5", "@JavascriptInterface 不取实例监视器",
+    "synchronized (MoonseekIndex.this)" not in MIC
+    and "synchronized (wasmLock) {" in MIC,
+    "wasmBase64 必须用私有锁，否则 JavaBridge 线程会被饿死")
+chk("M5", "bootLock / wasmLock 是 private final Object",
+    "private final Object bootLock = new Object();" in MIC
+    and "private final Object wasmLock = new Object();" in MIC)
+chk("M5", "超时是软状态 note，绝不写成 fatal / 绝不猜测 WasmGC",
+    "setNote(\"检索引擎启动超时" in MIC
+    and "failFatal(\"检索引擎启动超时" not in MIC
+    and "可能不支持 WasmGC" not in MIC)
+chk("M5", "确定性真因优先于推测性超时，且只写一次",
+    "private void failFatal(String msg)" in MIC
+    and "if (fatal.isEmpty()) {" in MIC
+    and "!fatal.isEmpty() ? fatal" in MIC)
+chk("M5", "ready 优先于 stale fatal（迟到的 onReady 必须被承认）",
+    MIC.index("if (ready) return status();") < MIC.index("if (!fatal.isEmpty()) return status();"))
+chk("M5", "onFatal 走 failFatal，不是旧的 fail",
+    "public void onFatal(String msg) { failFatal(msg); }" in MIC
+    and "public void onFatal(String msg) { fail(msg); }" not in MIC)
+chk("M5", "CI 真的调用 ensureReady 并计时（旧 CI 只读 lazy status）",
+    "probeEngineBoot()" in WU and "MS_ENGINE_BOOT ready=" in WU
+    and os.path.isfile(os.path.join(ROOT, "tools/check_engine_boot.py")))
+chk("M5", "全仓没有别的 @JavascriptInterface 取实例锁",
+    "synchronized (this)" not in MIC and "synchronized (this)" not in
+    read("app/src/main/java/com/samo/quizlite/HybridBridge.java"))
+
 # ============================================================ report
 def render(markdown=False):
     by = {}
@@ -177,13 +229,14 @@ def render(markdown=False):
         "M2": "M2 变换作用在祖先容器（← tab 跟着页面移动）",
         "M3": "M3 信任不可信外部输入（← xlsx 乱码 / 选文件不友善）",
         "M4": "M4 反馈不可见 / 不一致 / 不诚实（← 进度挤成竖列）",
+    "M5": "M5 持锁等待饿死跨线程回调（← 先假超时25s、再报真因）",
     }
     total = len(ROWS)
     bad = sum(1 for _, _, ok, _ in ROWS if not ok)
     if markdown:
         out = ["# 举一反三根因审计", "",
                "四类根因模式，共 %d 条不变量；**RISK %d**。" % (total, bad), ""]
-        for m in ("M1", "M2", "M3", "M4"):
+        for m in ("M1", "M2", "M3", "M4", "M5"):
             out += ["## " + labels[m], "", "| 状态 | 不变量 | 证据 / 说明 |",
                     "|---|---|---|"]
             for n, ok, ev in by[m]:
@@ -193,7 +246,7 @@ def render(markdown=False):
             out.append("")
         return "\n".join(out)
     out = ["ANALOGUE_AUDIT %d checks | RISK %d" % (total, bad), ""]
-    for m in ("M1", "M2", "M3", "M4"):
+    for m in ("M1", "M2", "M3", "M4", "M5"):
         out.append(labels[m])
         for n, ok, ev in by[m]:
             out.append("  %-4s %s%s" % ("PASS" if ok else "RISK", n,

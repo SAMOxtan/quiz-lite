@@ -551,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.8'" in read("app/build.gradle"),
+    check("versionName '0.12.9'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -598,7 +598,9 @@ for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
             "WEBUI_STATE_FAILED", "WEBUI_HARDEN_OK", "WEBUI_HARDEN_FAILED",
             "WEBUI_V5_OK", "WEBUI_V5_FAILED",
             "WEBUI_V6_OK", "WEBUI_V6_FAILED",
-            "WEBUI_V7_OK", "WEBUI_V7_FAILED", "new Touch(",
+            "WEBUI_V7_OK", "WEBUI_V7_FAILED",
+            "WEBUI_V8_OK", "WEBUI_V8_FAILED",
+            "MS_ENGINE_BOOT", "new Touch(",
             "vis('view-data')", "permFill", "getComputedStyle",
             "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
@@ -1068,6 +1070,53 @@ check(j28.count("persistNotice(false, m)") >= 4,
       "high-risk synchronous failures need persistent feedback, not only a toast")
 check(".task-progress[hidden]{display:none!important}" in d28,
       "[hidden] must beat .task-progress{display:block}")
+
+# ------------------------------- 23. v0.12.9 ENGINE BOOT LOCK POST-MORTEM
+# The user saw "先是引擎启动超时25秒，然后才是提示WasmGC实例化失败".
+# Root cause: a synchronized INSTANCE method awaited a CountDownLatch while
+# MSHost.wasmBase64() (WebView JavaBridge thread) needed the SAME monitor.
+# await() does not release a synchronized monitor, so the engine was starved
+# for 25s, a SPECULATIVE timeout was written to fatal, then the real onFatal
+# overwrote it. CI never caught this because it only read lazy status() and
+# ran the wasm ABI in Node -- it never called ensureReady() on a device.
+m29 = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+w29 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+
+def _java_code29(src):
+    # Guards must read LIVE code: the post-mortem comments deliberately quote
+    # the buggy pattern, and a raw text match would flag them forever.
+    import re as _r29
+    src = _r29.sub(r"/\*.*?\*/", "", src, flags=_r29.S)
+    return _r29.sub(r"(?m)^\s*//[^\n]*", "", src)
+
+m29c = _java_code29(m29)
+
+check("public Status ensureReady()" in m29c
+      and "public synchronized Status ensureReady()" not in m29c,
+      "ensureReady must NOT hold the instance monitor")
+check("private final Object bootLock = new Object();" in m29c
+      and "private final Object wasmLock = new Object();" in m29c,
+      "boot/wasm locks must be PRIVATE, unreachable from JavascriptInterface")
+check("synchronized (MoonseekIndex.this)" not in m29c
+      and "synchronized (wasmLock) {" in m29c,
+      "wasmBase64 must not synchronise on the instance")
+check(m29c.index("synchronized (bootLock) {") < m29c.index("latch.await(INIT_TIMEOUT_S"),
+      "the latch await must be OUTSIDE every monitor the JavaBridge needs")
+check('setNote("检索引擎启动超时' in m29c
+      and 'failFatal("检索引擎启动超时' not in m29c
+      and "可能不支持 WasmGC" not in m29c,
+      "a timeout is a soft note, never a fatal diagnosis and never a guess")
+check("private void failFatal(String msg)" in m29c
+      and "if (fatal.isEmpty()) {" in m29c
+      and "!fatal.isEmpty() ? fatal" in m29c,
+      "the deterministic real cause wins over a speculative note, logged once")
+check(m29c.index("if (ready) return status();") < m29c.index("if (!fatal.isEmpty()) return status();"),
+      "a late onReady must be honoured before any stale fatal short-circuit")
+check("probeEngineBoot()" in w29 and "MS_ENGINE_BOOT ready=" in w29
+      and os.path.isfile(os.path.join(ROOT, "tools/check_engine_boot.py")),
+      "CI must measure REAL ensureReady() elapsed time on the device")
+check("BOOT_BUDGET_MS = 8000" in read("tools/check_engine_boot.py"),
+      "the boot gate must reject the old 25s fake timeout")
 
 # ------------------------------- 21. v0.12.7 DOM INTEGRITY + MIRRORS
 # POST-MORTEM: v0.12.6 inserted one `</div>` and swallowed another while

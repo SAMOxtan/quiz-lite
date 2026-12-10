@@ -350,3 +350,24 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 | **M4** 反馈不可见 / 不诚实 | 进度挤成竖列 | 跨页面状态写在看不见的 DOM；失败报 `aria-valuenow=100`；迟到进度覆盖结果；同步失败只有 toast | 全局状态面 + 镜像、诚实 ARIA、状态机 guard、持久通知 |
 
 **方法论**：先写审计脚本把「症状」翻译成「可检查的不变量」，再修代码，最后让脚本 `--strict` 归零。这样下一次换了个页面、换了个控件、换了个下载源，同一根因仍会被挡住，而不是等用户再报一次。
+
+
+## v0.12.9 · 引擎启动假超时（锁饥饿）
+
+用户现象：「先是引擎启动超时 25 秒，然后才提示 WasmGC 实例化失败」。
+
+根因是 Java 并发，不是 ROM：`public synchronized Status ensureReady()` 在实例
+监视器内 `initLatch.await(25s)`（`await` 不释放监视器），而
+`Host.wasmBase64()` 是 `synchronized (MoonseekIndex.this)`，运行在 WebView
+JavaBridge 线程 —— 被同一把锁饿死 25 秒。`onReady` / `onFatal` 也在该线程排队，
+于是引擎一个回调都发不出来，直到假超时释放锁后 wasm 才真正实例化并报出真因。
+
+修法：`bootLock` / `wasmLock` 两个**私有**锁；`await` 移到所有监视器之外；
+`fatal`（真因）与 `note`（软超时）分离；`status()` 与 `ensureReady()` 都让
+`ready` 与真因优先。超时文案不再猜测 WasmGC。
+
+验证体系本身的教训更值钱：CI 之前**从没在设备上调用过 `ensureReady()`** ——
+`state()` 只读 lazy `status()`，WasmGC 验证跑在 Node 里。所以新增
+`MS_ENGINE_BOOT` 探针 + `tools/check_engine_boot.py` 硬闸门，把「真实启动耗时」
+变成每次构建都必须回答的问题；再加 2 个纯 JDK 单测复现锁饥饿，让这类错误
+不依赖真机就能被挡住。抽象为 M5 模式进 `audit_analogues.py`。
