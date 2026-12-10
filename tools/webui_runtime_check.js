@@ -1,0 +1,231 @@
+#!/usr/bin/env node
+/**
+ * Headless rendering check for the shipped WebUI asset.
+ *
+ * Static contracts cannot prove a tab is actually VISIBLE or that a progress
+ * bar is not display:none. This loads app/src/main/assets/webui/index.html in
+ * a real Chromium, injects a fake native QL bridge, and asserts geometry and
+ * computed styles -- the same four regressions reported from a real device.
+ *
+ *   node tools/webui_runtime_check.js
+ *   (CI uses the in-WebView SELFTEST_JS probe instead; see WebUiActivity.)
+ */
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+
+const ROOT = path.resolve(__dirname, '..');
+const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
+
+function state(overrides) {
+  const base = {
+    version: '0.12.1', appearance: 'system', effectiveDark: false,
+    accent: 'wallpaper', accentLabel: '跟随壁纸', shapeLabel: '圆形',
+    alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
+    enabled: true, knowledgeEnabled: true, filterEnabled: true,
+    floatingTrigger: true, volumeTrigger: true,
+    a11y: true, overlay: false,
+    engine: { ready: true, docs: 23, terms: 400, restored: true, message: '' },
+    kb: { count: 4, enabled: 4, chunks: 23 },
+    knowledgeList: [
+      { id: 1, name: '员工手册.docx', packages: '', chars: 1200, enabled: true },
+      { id: 2, name: '报销细则.xlsx', packages: 'com.tencent.mm', chars: 800, enabled: true }
+    ],
+    rules: { count: 2, enabled: 2 },
+    rulesList: [
+      { id: 'r1', type: 'text_regex', typeLabel: '文本正则', scopePkg: '', pattern: '^广告.*$', label: '^广告.*$', enabled: true },
+      { id: 'r2', type: 'exact_text', typeLabel: '精确文本', scopePkg: 'com.tencent.mm', pattern: '升级', label: '升级', enabled: true }
+    ],
+    history: { count: 2 },
+    historyList: [
+      { id: 1, question: '单笔上限？', answer: 'B · 42 元', ok: true, knowledge: '通用组 · 员工手册' },
+      { id: 2, question: '无资料题', answer: '未找到', ok: false, knowledge: '' }
+    ],
+    plugin: { installed: true, version: '1.5.5', enabled: true },
+    active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: '', model: 'deepseek-chat', systemPrompt: '', active: true },
+    configs: [
+      { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', active: true },
+      { id: 'p2', name: '本地 Ollama', baseUrl: 'http://192.168.1.8:11434', model: 'qwen2.5', active: false }
+    ]
+  };
+  return Object.assign(base, overrides || {});
+}
+
+const results = [];
+function ok(name, cond, detail) {
+  results.push({ name, pass: !!cond, detail: detail || '' });
+}
+
+(async () => {
+  if (!fs.existsSync(HTML)) { console.error('MISSING_ASSET', HTML); process.exit(1); }
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || '/usr/local/bin/chromium',
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+  const page = await browser.newPage({ viewport: { width: 412, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+
+  await page.goto('file://' + HTML, { waitUntil: 'load' });
+
+  // Inject a fake native bridge. __qlReady binds events and renders.
+  await page.evaluate((s) => {
+    window.__STATE = s;
+    window.QL = {
+      state: () => JSON.stringify(window.__STATE),
+      act: () => JSON.stringify({ ok: true, msg: 'ok' }),
+      actAsync: (n, p, id) => window.__ql_cb(id, JSON.stringify({ ok: true, msg: 'ok' })),
+      log: (m) => { (window.__logs = window.__logs || []).push(m); }
+    };
+    window.__qlReady(JSON.stringify(window.__STATE));
+  }, state());
+
+  const vis = async (id) => page.evaluate((x) => {
+    const e = document.getElementById(x);
+    if (!e) return { visible: false, why: 'missing' };
+    return {
+      visible: !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0,
+      hiddenAttr: e.hidden,
+      display: getComputedStyle(e).display,
+      width: Math.round(e.getBoundingClientRect().width)
+    };
+  }, id);
+
+  // ---- 1. tab switching actually shows other pages ------------------------
+  let a = await vis('view-answer');
+  ok('service page initially visible', a.visible, JSON.stringify(a));
+  let d0 = await vis('view-data');
+  ok('data page initially hidden', !d0.visible, JSON.stringify(d0));
+
+  await page.click('[data-view="data"]');
+  const d = await vis('view-data');
+  ok('data page VISIBLE after tab click', d.visible, JSON.stringify(d));
+
+  await page.click('[data-view="appearance"]');
+  const ap = await vis('view-appearance');
+  ok('appearance page VISIBLE after tab click', ap.visible, JSON.stringify(ap));
+
+  await page.click('[data-view="answer"]');
+  a = await vis('view-answer');
+  ok('service page restored', a.visible, JSON.stringify(a));
+
+  await page.click('[data-view="data"]');   // the sub-page entries live here
+  await page.click('#goKnowledge');
+  const sub = await vis('subView');
+  const subK = await vis('sub-knowledge');
+  const back = await vis('backbar');
+  ok('sub page visible', sub.visible, JSON.stringify(sub));
+  ok('knowledge subpage visible', subK.visible, JSON.stringify(subK));
+  ok('back bar visible (display flex)', back.visible && back.display === 'flex', JSON.stringify(back));
+  await page.click('#backBtn');
+  await page.click('[data-view="answer"]');
+
+  // ---- 2. permission progress bar -----------------------------------------
+  const bar = await page.evaluate(() => {
+    const p = document.getElementById('permFill');
+    const b = document.getElementById('permBar');
+    return { display: getComputedStyle(p).display, width: p.style.width,
+             pct: p.getAttribute('data-pct'), miss: b.classList.contains('miss') };
+  });
+  ok('permission fill NOT hidden', bar.display !== 'none', JSON.stringify(bar));
+  ok('permission width = 50% with 1/2 granted', bar.width === '50%', JSON.stringify(bar));
+  ok('permission bar in warning state', bar.miss === true, JSON.stringify(bar));
+
+  const labels = await page.evaluate(() =>
+    Array.prototype.map.call(document.querySelectorAll('[data-permstate]'),
+      e => ({ text: e.textContent, display: getComputedStyle(e).display })));
+  ok('permission row labels visible', labels.length === 2 && labels.every(x => x.display !== 'none'),
+     JSON.stringify(labels));
+
+  // ---- 3. overlay permission gate on the floating answer button ------------
+  const gateLocked = await page.evaluate(() => {
+    const sw = document.querySelector('#view-answer [data-sw="floatingTrigger"]');
+    const row = sw && sw.closest('.row');
+    return {
+      disabled: sw ? sw.classList.contains('disabled') : null,
+      aria: sw ? sw.getAttribute('aria-disabled') : null,
+      on: sw ? sw.classList.contains('on') : null,
+      icon: row ? (row.querySelector('.ricon use') || {}).getAttribute('href') : null,
+      desc: row ? row.querySelector('.d').textContent : null,
+      opacity: sw ? getComputedStyle(sw).opacity : null
+    };
+  });
+  ok('switch greyed without overlay permission', gateLocked.disabled === true &&
+     gateLocked.aria === 'true' && parseFloat(gateLocked.opacity) < 1, JSON.stringify(gateLocked));
+  ok('switch is OFF while locked', gateLocked.on === false, JSON.stringify(gateLocked));
+  ok('lock icon shown while locked', gateLocked.icon === '#i-lock', JSON.stringify(gateLocked));
+  ok('locked hint text shown', /悬浮窗权限/.test(gateLocked.desc || ''), JSON.stringify(gateLocked));
+
+  // Grant permission -> bridge should un-gate and (via host state) auto-enable.
+  await page.evaluate((s) => {
+    window.__STATE = s;
+    window.__qlRefresh(JSON.stringify(s));
+  }, state({ overlay: true, floatingTrigger: true }));
+
+  const gateFree = await page.evaluate(() => {
+    const sw = document.querySelector('#view-answer [data-sw="floatingTrigger"]');
+    const row = sw && sw.closest('.row');
+    const p = document.getElementById('permFill');
+    return {
+      disabled: sw ? sw.classList.contains('disabled') : null,
+      on: sw ? sw.classList.contains('on') : null,
+      icon: row ? (row.querySelector('.ricon use') || {}).getAttribute('href') : null,
+      desc: row ? row.querySelector('.d').textContent : null,
+      permWidth: p.style.width,
+      permMiss: document.getElementById('permBar').classList.contains('miss')
+    };
+  });
+  ok('switch un-gated after permission', gateFree.disabled === false, JSON.stringify(gateFree));
+  ok('switch auto-ON after permission', gateFree.on === true, JSON.stringify(gateFree));
+  ok('trigger icon restored', gateFree.icon === '#i-trigger', JSON.stringify(gateFree));
+  ok('original hint text restored', !/需先开启/.test(gateFree.desc || ''), JSON.stringify(gateFree));
+  ok('permission bar reaches 100%', gateFree.permWidth === '100%' && gateFree.permMiss === false,
+     JSON.stringify(gateFree));
+
+  // ---- 4. semantic SVG icons ----------------------------------------------
+  const icons = await page.evaluate(() => {
+    const svgs = document.querySelectorAll('.ricon svg.i');
+    const first = svgs[0];
+    const use = first && first.querySelector('use');
+    let bbox = null;
+    try { bbox = use ? use.getBBox() : null; } catch (e) {}
+    return {
+      count: svgs.length,
+      riconCount: document.querySelectorAll('.ricon').length,
+      riconNoSvg: Array.prototype.filter.call(
+        document.querySelectorAll('.ricon'), e => !e.querySelector('svg.i')).length,
+      width: first ? getComputedStyle(first).width : null,
+      stroke: first ? getComputedStyle(first).stroke : null,
+      sprite: !!document.getElementById('i-a11y'),
+      symbols: document.querySelectorAll('.icon-sprite symbol').length,
+      bbox: bbox ? { w: Math.round(bbox.width), h: Math.round(bbox.height) } : null,
+      glyphs: Array.prototype.map.call(
+        document.querySelectorAll('.ricon'), e => e.textContent.trim())
+        .filter(t => t.length === 1)
+    };
+  });
+  // Lists are re-rendered from real data, so the absolute count varies;
+  // what matters is that EVERY icon slot is an SVG, with no unicode leftovers.
+  ok('every .ricon is an SVG (no glyph slots)', icons.riconNoSvg === 0 &&
+     icons.riconCount >= 10 && icons.count >= 10, JSON.stringify(icons));
+  ok('icon sized 18px + stroked', icons.width === '18px' && icons.stroke !== 'none', JSON.stringify(icons));
+  ok('SVG sprite resolves (<use> has bbox)', icons.sprite && icons.bbox && icons.bbox.w > 0,
+     JSON.stringify(icons));
+  ok('no abstract unicode glyphs left', icons.glyphs.length === 0, JSON.stringify(icons.glyphs));
+
+  // ---- 5. no runtime errors ------------------------------------------------
+  ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
+
+  await browser.close();
+
+  let failed = 0;
+  for (const r of results) {
+    console.log((r.pass ? 'PASS ' : 'FAIL ') + r.name + (r.pass ? '' : '  << ' + r.detail));
+    if (!r.pass) failed++;
+  }
+  console.log('WEBUI_RUNTIME_%s %d/%d' , failed ? 'FAILED' : 'OK',
+              results.length - failed, results.length);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error('WEBUI_RUNTIME_CRASH', e); process.exit(1); });

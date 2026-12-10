@@ -181,6 +181,16 @@ public class QuizPrefs {
         sp.edit().putBoolean("floating_trigger", v).commit();
     }
 
+    /** Set when the floating button was forced off ONLY because overlay permission
+     *  was missing. Once granted, state() auto-enables it exactly once. A manual
+     *  user toggle clears the flag, so we never override an explicit choice. */
+    public boolean isTriggerPendingAutoEnable() {
+        return safeBoolean("trigger_pending_auto_enable", false);
+    }
+    public void setTriggerPendingAutoEnable(boolean v) {
+        sp.edit().putBoolean("trigger_pending_auto_enable", v).commit();
+    }
+
     /** wallpaper / indigo / teal / coral / violet : the colour SEED, not light/dark. */
     public String getThemeMode() { return safeString("theme_mode", ThemeColors.WALLPAPER); }
     public void setThemeMode(String v) { sp.edit().putString("theme_mode", v).commit(); }

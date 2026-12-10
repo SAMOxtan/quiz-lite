@@ -105,10 +105,30 @@ public final class HybridBridge {
             put(o, "enabled", p.isEnabled());
             put(o, "knowledgeEnabled", p.isKnowledgeEnabled());
             put(o, "filterEnabled", p.isFilterEnabled());
-            put(o, "floatingTrigger", p.isFloatingTriggerEnabled());
+            // SYSTEM_ALERT_WINDOW is a HARD prerequisite for the floating
+            // "answer" button. Without it the button cannot be drawn at all:
+            // force it off, remember the reason, and auto-enable exactly once
+            // when the user returns from the system permission screen.
+            boolean overlayGranted = Settings.canDrawOverlays(app);
+            boolean floating = p.isFloatingTriggerEnabled();
+            if (!overlayGranted && floating) {
+                p.setFloatingTriggerEnabled(false);
+                p.setTriggerPendingAutoEnable(true);
+                floating = false;
+                Log.i(TAG, "overlay permission missing -> floating trigger forced off");
+            } else if (overlayGranted && p.isTriggerPendingAutoEnable()) {
+                p.setFloatingTriggerEnabled(true);
+                p.setTriggerPendingAutoEnable(false);
+                floating = true;
+                QuizController.onSettingsChanged(app);
+                Log.i(TAG, "overlay permission granted -> floating trigger auto-enabled");
+            } else if (!overlayGranted) {
+                floating = false;   // stale pref must not claim otherwise
+            }
+            put(o, "floatingTrigger", floating);
             put(o, "volumeTrigger", p.isVolumeTriggerEnabled());
             put(o, "a11y", accessibilityEnabled());
-            put(o, "overlay", Settings.canDrawOverlays(app));
+            put(o, "overlay", overlayGranted);
 
             JSONObject engine = new JSONObject();
             try {
@@ -385,7 +405,15 @@ public final class HybridBridge {
                     case "enabled": prefs.setEnabled(!prefs.isEnabled()); break;
                     case "knowledge": prefs.setKnowledgeEnabled(!prefs.isKnowledgeEnabled()); break;
                     case "filter": prefs.setFilterEnabled(!prefs.isFilterEnabled()); break;
-                    case "floatingTrigger": prefs.setFloatingTriggerEnabled(!prefs.isFloatingTriggerEnabled()); break;
+                    case "floatingTrigger":
+                        if (!Settings.canDrawOverlays(app)) {
+                            return result(false, "请先开启「悬浮窗权限」");
+                        }
+                        prefs.setFloatingTriggerEnabled(!prefs.isFloatingTriggerEnabled());
+                        // A manual toggle is an explicit choice: cancel any
+                        // pending auto-enable so we never switch it back on.
+                        prefs.setTriggerPendingAutoEnable(false);
+                        break;
                     case "volumeTrigger": prefs.setVolumeTriggerEnabled(!prefs.isVolumeTriggerEnabled()); break;
                     default: return result(false, "未知开关：" + key);
                 }

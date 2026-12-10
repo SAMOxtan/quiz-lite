@@ -163,15 +163,48 @@ public final class WebUiActivity extends Activity {
      * It never deletes data and never opens a system settings screen.
      */
     private static final String SELFTEST_JS =
-            "(function(){try{" +
+            "(function(){" +
+            "var probe={};" +
+            "try{" +
             "var s=QL.state(); if(!s||s.length<50) throw new Error('state empty');" +
+            "probe.s=s;" +
             "QL.act('setting','{}');" +
             "QL.act('toggle','{\"key\":\"__selftest_unknown__\"}');" +
             "QL.act('copy','{\"text\":\"\"}');" +
             "QL.act('appearance','{\"mode\":\"system\"}');" +
             "QL.actAsync('plugin_probe','{}','selftest1');" +
             "QL.log('WEBUI_SELFTEST_OK state='+s.length);" +
-            "}catch(e){QL.log('WEBUI_SELFTEST_FAILED '+e);}})()";
+            "}catch(e){QL.log('WEBUI_SELFTEST_FAILED '+e);}" +
+            // ---- REAL RENDER ASSERTIONS (v0.12.1 regressions) ----
+            // Text contracts cannot prove a page is visible. These run INSIDE
+            // the shipped WebView and check computed style + geometry.
+            "try{" +
+            "var st=JSON.parse(probe.s||QL.state());" +
+            "var vis=function(id){var e=document.getElementById(id);" +
+            "if(!e) return false;" +
+            "return !e.hidden && getComputedStyle(e).display!=='none' && e.getBoundingClientRect().width>0;};" +
+            "if(!vis('view-answer')) throw new Error('service page not visible');" +
+            "document.querySelector('[data-view=\"data\"]').click();" +
+            "if(!vis('view-data')) throw new Error('data page blank after tab click');" +
+            "document.querySelector('[data-view=\"appearance\"]').click();" +
+            "if(!vis('view-appearance')) throw new Error('appearance page blank after tab click');" +
+            "document.querySelector('[data-view=\"answer\"]').click();" +
+            "if(!vis('view-answer')) throw new Error('service page not restored');" +
+            "var pf=document.getElementById('permFill');" +
+            "if(!pf||getComputedStyle(pf).display==='none') throw new Error('permission fill hidden');" +
+            "if(!/^[0-9]+%$/.test(pf.style.width)) throw new Error('permission width not set: '+pf.style.width);" +
+            "var ics=document.querySelectorAll('.ricon svg.i');" +
+            "var rics=document.querySelectorAll('.ricon');" +
+            "var noSvg=0;for(var i=0;i<rics.length;i++){if(!rics[i].querySelector('svg.i'))noSvg++;}" +
+            // Lists are re-rendered from real data, so assert COVERAGE, not a
+            // fixed count (the same trap the headless check hit).
+            "if(ics.length<8||rics.length<8||noSvg>0) throw new Error('SVG icon set incomplete: '+ics.length+'/'+rics.length+' noSvg='+noSvg);" +
+            "if(!document.getElementById('i-a11y')) throw new Error('icon sprite missing');" +
+            "var sw=document.querySelector('#view-answer [data-sw=\"floatingTrigger\"]');" +
+            "if(sw && sw.classList.contains('disabled')!==(!st.overlay)) throw new Error('overlay gate mismatch');" +
+            "QL.log('WEBUI_RENDER_OK tabs+permbar+icons+gate');" +
+            "}catch(e){QL.log('WEBUI_RENDER_FAILED '+e);}" +
+            "})()";
 
     /** Called from a background executor; hop back to the main thread. */
     private void deliver(String cbId, String json) {

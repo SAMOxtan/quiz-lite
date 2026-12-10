@@ -81,3 +81,24 @@ LAUNCHER: SafeModeActivity (纯平台 View)
 - 本地：`tools/preflight.py`（251）、`tools/ui_contract.py`（347，含 §10 字节一致性）、`security_gate.py`、`node --check bridge.js`、全部 XML 解析、javalang 解析三个新增/改动 Java、`tools/build_webui_asset.py` 可重放
 - CI：`quality` + `testReleaseUnitTest` + `assembleRelease` + 签名 + `aapt2` badging；opt-in 模拟器冒烟验证 WebView 启动后进程存活
 - 真机：装到 BRA-AL00 后逐页看 CSS 是否渲染、桥是否双向同步、触发一次答题看悬浮卡
+
+## v0.12.1 · 真机回归修复（2026-12-10）
+
+v0.12.0 在真机上暴露四项问题，根因都在实现层，已全部修复：
+
+| 现象 | 根因 | 修复 |
+|---|---|---|
+| 资料/外观/子页空白 | 原型用 HTML `hidden` **属性**控显隐，`bridge.show()` 只写 `style.display`；UA 规则 `[hidden]{display:none}` 仍然生效。返回栏还需 `.backbar.show` class | `show()` 同步设置 `el.hidden`、内联 display 与 `.show` class |
+| 权限进度条不变化 | `host.css` 把 `#permFill` / `[data-permstate]` / `#dismissCur` 与演示按钮一起 `display:none !important` | 移回真实 UI；`renderPerm()` 按授权数设 0/50/100% 与 `.miss` 警告态 |
+| 悬浮答按钮无权限也能开 | 无权限联动 | 未授予 `SYSTEM_ALERT_WINDOW` → 开关置灰 + 锁图标 + 提示文案，点按跳系统授权页；`HybridBridge.state()` 在授权后**自动启用一次**；`QuizPrefs.isTriggerPendingAutoEnable()` 记住"因权限被强制关"，用户手动关闭不会被覆盖 |
+| icon 抽象难辨 | `.ricon` 是 `▣ ◉ ⌫ ○ ▢ ▤ ◷ ✓ ✦`，`.chev` 是 `›/⌄` | `tools/apply_icon_set.py` 把设计基准的 16 个 ricon + 24 个 chev 换成一套 15 个语义 SVG（内联 `<symbol>` sprite + `<use>`），再由 `build_webui_asset.py` 重新生成 asset，字节一致性契约不变；动态列表行通过 `qlUse()` 复用同一套 |
+
+### 新增的验证手段（针对「静态断言证明不了渲染」）
+
+- `tools/webui_runtime_check.js`：真实 Chromium（Playwright）加载 asset、注入假 QL、模拟点击，**26/26** 断言全过。覆盖 tab 可见性（computed display + bounding rect）、子页与返回栏、进度条宽度与警告态、权限联动前后两套状态、SVG `<use>` 的 `getBBox()` 解析、无 JS 运行时错误。
+- `WebUiActivity.SELFTEST_JS` 扩展为**在真 WebView 内**断言 DOM 几何与 computed style，输出 `WEBUI_RENDER_OK` / `WEBUI_RENDER_FAILED`；`.github/workflows/build.yml` 的模拟器冒烟对这两条做硬闸门。
+- `tools/ui_contract.py` §13 锁住四项机制（hidden 属性、隐藏选择器、权限门、SVG 覆盖），共 423 项静态检查。
+
+### 图标清单
+
+`i-a11y`（无障碍/眼睛）、`i-overlay`（画中画）、`i-trigger`（闪电）、`i-book`（书）、`i-filter`（漏斗）、`i-kb`（文件夹）、`i-rules`（滑杆）、`i-history`（时钟回溯）、`i-check`（勾选圈）、`i-radio`（空圈）、`i-file`（文档）、`i-spark`（星芒）、`i-lock`（锁，权限门动态切换）、`i-chev-right` / `i-chev-down`。统一 24×24、`stroke:currentColor`、`stroke-width:1.9`，`.ricon` 18px / `.chev` 14px。

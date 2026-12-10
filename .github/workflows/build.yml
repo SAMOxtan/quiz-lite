@@ -1031,6 +1031,14 @@ jobs:
               echo "::error::WebUI bridge self-test threw"; exit 1
             fi
             echo "WEBUI_SELFTEST_OK sync+async bridge calls returned without deadlock" | tee -a "$DIAG"
+            # Real render assertions executed inside the shipped WebView.
+            if ! grep -q "WEBUI_RENDER_OK" "$DIAG"; then
+              echo "::error::WebUI render probe did not pass (blank tabs / hidden progress bar / missing icons / gate mismatch)"; exit 1
+            fi
+            if grep -q "WEBUI_RENDER_FAILED" "$DIAG"; then
+              echo "::error::WebUI render probe threw"; exit 1
+            fi
+            echo "WEBUI_RENDER_OK tabs+permbar+icons+overlay-gate verified in WebView" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

@@ -29,7 +29,20 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  function show(el, on) { if (el) { el.style.display = on ? '' : 'none'; } }
+  // v0.12.0 regression: every view/subpage/detail block carries the HTML
+  // `hidden` ATTRIBUTE. Setting style.display='' does NOT clear it, so the UA
+  // rule [hidden]{display:none} kept the data/appearance/sub pages invisible.
+  // .backbar additionally uses a `.show` class (none -> flex), not inline CSS.
+  function show(el, on) {
+    if (!el) { return; }
+    el.hidden = !on;
+    el.style.display = on ? '' : 'none';
+    if (el.classList.contains('backbar')) { el.classList.toggle('show', !!on); }
+  }
+  function qlUse(id) {
+    return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<use href="#i-' + id + '"></use></svg>';
+  }
   function parse(json, fallback) {
     try { return JSON.parse(json); } catch (e) { return fallback || { ok: false, msg: '桥返回解析失败' }; }
   }
@@ -138,8 +151,14 @@
   }
   function renderPerm() {
     var granted = (S.a11y ? 1 : 0) + (S.overlay ? 1 : 0);
+    var pct = Math.round(granted / 2 * 100);
+    var bar = byId('permBar');
+    if (bar) { bar.classList.toggle('miss', granted < 2); }
     var fill = byId('permFill');
-    if (fill) { fill.style.width = Math.round(granted / 2 * 100) + '%'; }
+    if (fill) {
+      fill.style.width = pct + '%';
+      fill.setAttribute('data-pct', String(pct));
+    }
     var pill = byId('permPill');
     if (pill) {
       pill.textContent = granted + ' / 2 已就绪'; pill.classList.toggle('warn', granted < 2);
@@ -186,10 +205,35 @@
     var tc = byId('timeoutCur'); if (tc) { tc.textContent = S.timeout + ' 秒'; }
     $$('#view-answer [data-sw]').forEach(function (b, i) {
       var keys = ['floatingTrigger', 'knowledge', 'filter'];
-      b.dataset.sw = keys[i] || 'extra' + i;
-      var on = keys[i] === 'floatingTrigger' ? S.floatingTrigger
-        : keys[i] === 'knowledge' ? S.knowledgeEnabled
-        : keys[i] === 'filter' ? S.filterEnabled : false;
+      var key = keys[i] || 'extra' + i;
+      b.dataset.sw = key;
+      var on = key === 'floatingTrigger' ? S.floatingTrigger
+        : key === 'knowledge' ? S.knowledgeEnabled
+        : key === 'filter' ? S.filterEnabled : false;
+      if (key === 'floatingTrigger') {
+        // Overlay permission is a HARD prerequisite: grey the switch out and
+        // point it at the system setting until granted. The host auto-enables
+        // it on the next state() once permission appears.
+        var locked = !S.overlay;
+        b.classList.toggle('disabled', locked);
+        b.setAttribute('aria-disabled', locked ? 'true' : 'false');
+        if (locked) { on = false; }
+        var r = b.closest('.row');
+        if (r) {
+          r.classList.toggle('locked', locked);
+          var ic = r.querySelector('.ricon use');
+          if (ic) { ic.setAttribute('href', locked ? '#i-lock' : '#i-trigger'); }
+          var d = r.querySelector('.d');
+          if (d) {
+            if (locked) {
+              if (!d.dataset.orig) { d.dataset.orig = d.textContent; }
+              d.textContent = '需先开启「悬浮窗权限」，开启后自动启用';
+            } else if (d.dataset.orig) {
+              d.textContent = d.dataset.orig;
+            }
+          }
+        }
+      }
       b.classList.toggle('on', !!on);
     });
     $$('[data-chip="color"]').forEach(function (b) {
@@ -214,8 +258,9 @@
     var rc = byId('ruleCount');
     if (rc) { rc.textContent = S.rules.count + ' 条 · ' + S.rules.enabled + ' 条启用'; }
   }
-  function row(title, desc, extra) {
-    return '<div class="row"><div class="body"><div class="t">' + esc(title) +
+  function row(title, desc, extra, iconId) {
+    return '<div class="row"><span class="ricon">' + qlUse(iconId || 'file') +
+      '</span><div class="body"><div class="t">' + esc(title) +
       '</div><div class="d">' + esc(desc) + '</div></div>' + (extra || '') + '</div>';
   }
   function renderLists() {
@@ -226,11 +271,12 @@
       });
       kb.innerHTML = list.length ? list.map(function (e) {
         return '<div class="row" data-kbid="' + esc(e.id) + '" style="cursor:pointer">' +
+          '<span class="ricon">' + qlUse('file') + '</span>' +
           '<div class="body"><div class="t">' + esc(e.name) + '</div>' +
           '<div class="d">' + esc(e.packages || '通用组') + ' · ' + e.chars + ' 字</div></div>' +
           '<button class="sw' + (e.enabled ? ' on' : '') + '" data-sw="kb:' + esc(e.id) + '"></button>' +
-          '<span class="chev">›</span></div>';
-      }).join('') : row('暂无资料', '点「导入资料」添加 PDF / Office / Markdown');
+          '<span class="chev">' + qlUse('chev-right') + '</span></div>';
+      }).join('') : row('暂无资料', '点「导入资料」添加 PDF / Office / Markdown', '', 'kb');
     }
     var rl = byId('ruleList');
     if (rl) {
@@ -244,7 +290,7 @@
           '<div class="d">' + esc(r.typeLabel || r.type) + '</div></div>' +
           '<button class="sw' + (r.enabled ? ' on' : '') + '" data-sw="rule:' + esc(r.id) + '"></button>' +
           '<button class="mini" data-rule-del="' + esc(r.id) + '">删除</button></div>';
-      }).join('') : row('暂无规则', '点「＋ 新建规则」添加');
+      }).join('') : row('暂无规则', '点「＋ 新建规则」添加', '', 'rules');
     }
     var hl = byId('histList');
     if (hl) {
@@ -257,8 +303,8 @@
           'data-hist="' + esc(h.id) + '"><div class="body">' +
           '<div class="t">' + esc(h.question) + '</div>' +
           '<div class="d">' + esc(h.knowledge || '未命中资料') + ' · ' + (h.ok ? '成功' : '失败') +
-          '</div></div><span class="chev">⌄</span></div></div>';
-      }).join('') : row('暂无记录', '答过题之后会出现在这里');
+          '</div></div><span class="chev">' + qlUse('chev-down') + '</span></div></div>';
+      }).join('') : row('暂无记录', '答过题之后会出现在这里', '', 'history');
       show(byId('histEmpty'), hs.length === 0);
     }
     renderProfiles();
@@ -447,6 +493,11 @@
       if (ds.chip === 'theme') { el.classList.toggle('on'); return; }
       if (ds.sw !== undefined && ds.sw !== '') {
         var key = ds.sw;
+        if (key === 'floatingTrigger' && !S.overlay) {
+          toast('请先开启「悬浮窗权限」');
+          act('open_permission', { which: 'overlay' });
+          return;
+        }
         if (key.indexOf('kb:') === 0) {
           var kr = act('kb_toggle', { id: key.slice(3) }); if (kr.ok) { refresh(); } return;
         }

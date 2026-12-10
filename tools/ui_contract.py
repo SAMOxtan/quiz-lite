@@ -556,7 +556,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.0'" in read("app/build.gradle"),
+    check("versionName '0.12.1'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -597,7 +597,9 @@ check("data-kbid" in bjs and "[data-kbid]" in bjs,
 # ------------------------------- 12. BRIDGE RUNTIME PROBE (CI evidence, not text)
 wua = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
-            "WEBUI_SELFTEST_FAILED", "QL.actAsync('plugin_probe'"):
+            "WEBUI_SELFTEST_FAILED", "WEBUI_RENDER_OK", "WEBUI_RENDER_FAILED",
+            "vis('view-data')", "permFill", "getComputedStyle",
+            "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
 check("putExtras(getIntent().getExtras())" in read(
       "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
@@ -605,6 +607,62 @@ check("putExtras(getIntent().getExtras())" in read(
 wf2 = read(".github/workflows/build.yml")
 check("--ez ql_selftest true" in wf2, "device smoke must launch the probe")
 check("WEBUI_SELFTEST_OK" in wf2, "device smoke must assert the probe result")
+check("WEBUI_RENDER_OK" in wf2, "device smoke must assert the real render probe")
+
+# ------------------------------- 13. v0.12.1 REAL-DEVICE REGRESSIONS
+# These four were reported from an actual device, not found by any earlier
+# static check. Lock the mechanism, not just a magic string.
+host_css = read("app/src/main/assets/webui/host.css")
+# Strip comments first: the explanatory NOTE names the very selectors that
+# must NOT be hidden, and a naive match would count those words as selectors.
+host_clean = re.sub(r'/\*.*?\*/', '', host_css, flags=re.S)
+hide = re.search(r'([^{}]*)\{\s*display:\s*none\s*!important', host_clean)
+hidden_sel = hide.group(1) if hide else ""
+
+# (1) Blank data/appearance/sub pages: prototype uses the `hidden` ATTRIBUTE,
+#     and .backbar needs a `.show` class (display:none -> display:flex).
+check("el.hidden = !on" in js,
+      "bridge.show() must clear the hidden attribute or other tabs stay blank")
+check("classList.toggle('show', !!on)" in js,
+      "bridge.show() must toggle .backbar.show for the detail back bar")
+check("qlUse(" in js and "<use href=\"#i-" in shipped,
+      "dynamic rows must use the shared SVG sprite too")
+
+# (2) Permission progress bar was hidden by host.css as if it were demo chrome.
+for tok in ("#permFill", "#dismissCur", "[data-permstate]"):
+    check(tok not in hidden_sel,
+          "host.css must NOT hide real UI " + tok + " (progress bar regression)")
+check("fill.style.width = pct" in js,
+      "bridge must actually set the permission bar width")
+check("bar.classList.toggle('miss'" in js,
+      "bridge must switch the permission bar to its warning state")
+
+# (3) Floating answer button is gated on SYSTEM_ALERT_WINDOW and auto-enabled.
+check("classList.toggle('disabled', locked)" in js,
+      "floating trigger switch must grey out without overlay permission")
+check("'#i-lock'" in js and "'#i-trigger'" in js,
+      "floating trigger row must swap to a lock icon while gated")
+check("请先开启「悬浮窗权限」" in js,
+      "a tap on the locked switch must explain and open the permission screen")
+check("isTriggerPendingAutoEnable" in bridge,
+      "HybridBridge must remember a permission-forced disable")
+check("overlayGranted && p.isTriggerPendingAutoEnable()" in bridge,
+      "HybridBridge must auto-enable the trigger once permission is granted")
+check('请先开启「悬浮窗权限」' in bridge,
+      "native dispatch must reject enabling the trigger without permission")
+
+# (4) Every .ricon / .chev is a semantic SVG icon, not an abstract glyph.
+check('<svg class="icon-sprite"' in shipped,
+      "design/shipped DOM must carry the shared SVG symbol sprite")
+glyphs = re.findall(r'class="ricon"[^>]*>\s*([^<\s])\s*</span>', shipped)
+check(not glyphs, "abstract unicode glyphs still used as icons: %s" % glyphs[:6])
+symbols = set(re.findall(r'<symbol id="i-([\w-]+)"', shipped))
+refs = set(re.findall(r'#i-([\w-]+)', shipped)) | set(re.findall(r"qlUse\('([\w-]+)'\)", js))
+check(refs.issubset(symbols),
+      "SVG icon references without a matching <symbol>: %s" % sorted(refs - symbols))
+check(len(symbols) >= 12, "icon sprite looks truncated (%d symbols)" % len(symbols))
+check(".ricon svg.i" in design and ".chev svg.i" in design,
+      "the baseline stylesheet must size the SVG icon carriers")
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be

@@ -19,7 +19,11 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Prototype-only chrome -------------------------------------------------- */
+/* Prototype-only chrome --------------------------------------------------
+   NOTE: only DEMO controls are hidden here. #permFill (the permission progress
+   fill), [data-permstate] (per-row grant labels) and #dismissCur are REAL UI
+   and must stay visible -- hiding them was the v0.12.0 "progress bar never
+   changes" regression. */
 .pagehead,
 .notes,
 #specView,
@@ -28,10 +32,25 @@ html, body {
 #openSheetDemo,
 #openDialogDemo,
 #permDemo,
-#testFail,
-#permFill,
-#dismissCur,
-[data-permstate] { display: none !important; }
+#testFail { display: none !important; }
+
+/* Permission-gated switch: visually greyed but still clickable, so a tap can
+   jump to the system overlay-permission screen instead of doing nothing. */
+.sw.disabled {
+  background: var(--surface-3) !important;
+  opacity: .45;
+  cursor: not-allowed;
+}
+.sw.disabled::after { box-shadow: none; }
+.sw.disabled::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* SVG icon carriers are styled INSIDE design/ui-v5.html (the byte-identical
+   baseline) so the prototype preview and the shipped WebView look the same.
+   host.css only adds host-only runtime states. */
 
 /* One column, full-bleed ------------------------------------------------- */
 .wrap {

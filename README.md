@@ -1,3 +1,14 @@
+> **v0.12.1（2026-12-10）· Hybrid WebUI 真机回归修复**
+>
+> 针对 v0.12.0 真机反馈的四项修复，全部有真实渲染证据，不是静态断言。
+>
+> - **其他页面空白**：原型用 HTML `hidden` 属性控显隐，桥的 `show()` 只改 `style.display`，属性没清导致 UA 规则继续隐藏；返回栏还额外需要 `.backbar.show`。现在 `show()` 同步处理 `hidden`、`display` 与 `.show` class。
+> - **权限进度条不变化**：`host.css` 误把 `#permFill`、`[data-permstate]`、`#dismissCur` 当成演示外壳一起 `display:none`。已恢复，并按真实授权数设置 0/50/100% 与红色警告态。
+> - **悬浮答按钮权限前置**：未授予 `SYSTEM_ALERT_WINDOW` 时该开关置灰、显示锁图标与提示文字，点按跳系统授权页；授予后由 `HybridBridge.state()` **自动启用一次**（用户手动关闭不会被覆盖），图标与文案恢复。
+> - **图标统一**：`design/ui-v5.html` 的 16 个 `.ricon` 与 24 个 `.chev` 抽象 Unicode 全部换成一套 15 个语义 SVG（内联 symbol sprite + `<use>`）；动态列表行也用同一套。
+> - **验证**：新增 `tools/webui_runtime_check.js`，真实 Chromium 渲染 **26/26 全过**（tab 可见性、进度条宽度、权限联动、SVG 解析、无 JS 错误）；CI 的 `SELFTEST_JS` 扩展为在真 WebView 内断言 DOM 几何与 computed style，冒烟新增 `WEBUI_RENDER_OK` 硬闸门；静态契约 423 项。
+> - `versionCode 33 / versionName 0.12.1`。main 仍为 v0.11.9，未改动。
+>
 > **v0.12.0（2026-12-10）· Hybrid WebUI 分支验证版（feature/hybrid-webui）**
 >
 > 设置域改用 WebView 直接渲染 `design/ui-v5.html`：`<style>` 与 `<body>` 字节级复制并由 `tools/ui_contract.py` §10 锁定，行为层经 `HybridBridge` 的 4 个方法调用真实 store。跨应用悬浮答案卡与 `SafeModeActivity` 保持原生。完整架构见 `HYBRID_WEBUI.md`。
