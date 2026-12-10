@@ -498,17 +498,57 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 [data-theme="dark"] .icon-del{background:rgba(224,120,108,.14);color:#E0786C}
 
 
-/* -- #homeViews follows the finger during a swipe ------------------------ */
-#homeViews{transform:translate3d(0,0,0);
-  transition:transform .22s cubic-bezier(.22,.61,.36,1);
-  backface-visibility:hidden}
-#homeViews.ql-drag{transition:none}
-@media (prefers-reduced-motion:reduce){
-  #homeViews{transition-duration:.01ms!important}
-}
 /* -- sheets carrying forms ---------------------------------------------- */
 .sheet .field{margin:10px 0}
 .sheet .field textarea.input{min-height:104px}
+
+
+/* ==========================================================================
+   v0.12.6 — fixed tab bar / dismissable scrim / horizontal task progress
+   ========================================================================== */
+
+/* #1: the dimmed area is a real, visible dismiss target. */
+.scrim.show{cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+/* #2: the segmented tab bar MUST NOT move with the page. The slide/drag
+   transform is applied to the active .view only (see bridge.js applyDrag).
+   position:sticky also keeps it put while the content scrolls. ------------ */
+.seg{position:sticky;top:0;z-index:6}
+/* Hard structural guard: nothing may ever transform the tab container again. */
+#homeViews{transform:none!important;transition:none!important}
+
+/* #4: full-width LINEAR progress. Anatomy per Material 3 / SAP Fiori:
+   label (1 line, % at end) ABOVE a fixed-width track, supporting detail
+   BELOW with units; mandatory success/error message; tabular numerals keep
+   the layout from jittering as 9% -> 10% -> 100%. Only transform is animated.
+   -------------------------------------------------------------------------- */
+.task-progress{display:block;width:100%;box-sizing:border-box;
+  margin:10px 0 2px;padding:0;border:0;background:transparent;color:var(--text-2)}
+.tp-head{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}
+.tp-label{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-pct{flex:none;min-width:34px;text-align:right;font-size:12px;font-weight:700;
+  color:var(--brand);font-variant-numeric:tabular-nums}
+.tp-track{position:relative;width:100%;height:8px;border-radius:999px;
+  background:var(--surface-3);overflow:hidden}
+.tp-fill{position:absolute;inset:0;width:100%;border-radius:999px;
+  background:var(--brand);transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s cubic-bezier(.22,.61,.36,1);will-change:transform}
+.tp-detail{margin:6px 0 0;font-size:11px;color:var(--text-3);line-height:1.45;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.task-progress.ok .tp-fill{background:#2C8C7A;transform:scaleX(1)!important}
+.task-progress.err .tp-fill{background:#C0584C;transform:scaleX(1)!important}
+.task-progress.ok .tp-pct,.task-progress.err .tp-pct{display:none}
+.task-progress.ok .tp-label{color:#2C8C7A}
+.task-progress.err .tp-label{color:#C0584C}
+.task-progress.indeterminate .tp-fill{transform:scaleX(.32)!important;
+  animation:ql-tp-ind 1.15s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes ql-tp-ind{0%{transform:translateX(-110%) scaleX(.32)}
+  100%{transform:translateX(320%) scaleX(.32)}}
+@media (prefers-reduced-motion:reduce){
+  .tp-fill,.task-progress.indeterminate .tp-fill{
+    transition-duration:.01ms!important;animation:none!important}
+}
 
 </style>
 <style>
@@ -1005,17 +1045,57 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 [data-theme="dark"] .icon-del{background:rgba(224,120,108,.14);color:#E0786C}
 
 
-/* -- #homeViews follows the finger during a swipe ------------------------ */
-#homeViews{transform:translate3d(0,0,0);
-  transition:transform .22s cubic-bezier(.22,.61,.36,1);
-  backface-visibility:hidden}
-#homeViews.ql-drag{transition:none}
-@media (prefers-reduced-motion:reduce){
-  #homeViews{transition-duration:.01ms!important}
-}
 /* -- sheets carrying forms ---------------------------------------------- */
 .sheet .field{margin:10px 0}
 .sheet .field textarea.input{min-height:104px}
+
+
+/* ==========================================================================
+   v0.12.6 — fixed tab bar / dismissable scrim / horizontal task progress
+   ========================================================================== */
+
+/* #1: the dimmed area is a real, visible dismiss target. */
+.scrim.show{cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+/* #2: the segmented tab bar MUST NOT move with the page. The slide/drag
+   transform is applied to the active .view only (see bridge.js applyDrag).
+   position:sticky also keeps it put while the content scrolls. ------------ */
+.seg{position:sticky;top:0;z-index:6}
+/* Hard structural guard: nothing may ever transform the tab container again. */
+#homeViews{transform:none!important;transition:none!important}
+
+/* #4: full-width LINEAR progress. Anatomy per Material 3 / SAP Fiori:
+   label (1 line, % at end) ABOVE a fixed-width track, supporting detail
+   BELOW with units; mandatory success/error message; tabular numerals keep
+   the layout from jittering as 9% -> 10% -> 100%. Only transform is animated.
+   -------------------------------------------------------------------------- */
+.task-progress{display:block;width:100%;box-sizing:border-box;
+  margin:10px 0 2px;padding:0;border:0;background:transparent;color:var(--text-2)}
+.tp-head{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}
+.tp-label{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-pct{flex:none;min-width:34px;text-align:right;font-size:12px;font-weight:700;
+  color:var(--brand);font-variant-numeric:tabular-nums}
+.tp-track{position:relative;width:100%;height:8px;border-radius:999px;
+  background:var(--surface-3);overflow:hidden}
+.tp-fill{position:absolute;inset:0;width:100%;border-radius:999px;
+  background:var(--brand);transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s cubic-bezier(.22,.61,.36,1);will-change:transform}
+.tp-detail{margin:6px 0 0;font-size:11px;color:var(--text-3);line-height:1.45;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.task-progress.ok .tp-fill{background:#2C8C7A;transform:scaleX(1)!important}
+.task-progress.err .tp-fill{background:#C0584C;transform:scaleX(1)!important}
+.task-progress.ok .tp-pct,.task-progress.err .tp-pct{display:none}
+.task-progress.ok .tp-label{color:#2C8C7A}
+.task-progress.err .tp-label{color:#C0584C}
+.task-progress.indeterminate .tp-fill{transform:scaleX(.32)!important;
+  animation:ql-tp-ind 1.15s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes ql-tp-ind{0%{transform:translateX(-110%) scaleX(.32)}
+  100%{transform:translateX(320%) scaleX(.32)}}
+@media (prefers-reduced-motion:reduce){
+  .tp-fill,.task-progress.indeterminate .tp-fill{
+    transition-duration:.01ms!important;animation:none!important}
+}
 
 </style>
 <link rel="stylesheet" href="host.css">
@@ -1351,6 +1431,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 </div>
           <div class="btnrow"><button class="btn primary" id="kbImport">导入资料</button>
             <button class="btn secondary" id="kbNewGroup">新建资料</button></div>
+          <div class="task-progress" id="kbImportProgress" hidden role="progressbar" aria-label="资料导入进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbImportProgressText">准备中…</span><span class="tp-pct" id="kbImportProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbImportProgressFill"></div></div><div class="tp-detail" id="kbImportProgressDetail">xlsx / docx / csv / txt / md / pdf · 单个文件 ≤ 12 MB</div></div>
 
           <div class="group-title">解析与索引</div>
           <div class="card">
@@ -1359,7 +1440,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
                 <div class="d" id="kbPluginLine">未安装 · 按需下载</div></div>
               <button class="mini" id="kbPluginEnable" disabled>启用</button>
               <button class="mini primary" id="kbPluginMain">安装</button>
-      <div class="plug-progress" id="kbPluginProgress" hidden><span class="plug-spin"></span><span id="kbPluginProgressText">准备中…</span></div>
+      </div> <div class="task-progress" id="kbPluginProgress" hidden role="progressbar" aria-label="增强解析插件安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbPluginProgressText">准备中…</span><span class="tp-pct" id="kbPluginProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbPluginProgressFill"></div></div><div class="tp-detail" id="kbPluginProgressDetail">约 9 MB · 下载后校验 SHA256</div></div>
 </div>
             <div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           <div class="row" id="kbRebuild" style="cursor:pointer">

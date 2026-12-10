@@ -1,8 +1,11 @@
 package com.samo.quizlite;
 
 import android.app.Activity;
+import android.os.Build;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -305,6 +308,37 @@ public final class WebUiActivity extends Activity {
             " throw new Error('per-row red delete icon missing');" +
             "QL.log('WEBUI_V5_OK indicator+transition+select3+opt3+colour+radio+delete');" +
             "}catch(e){QL.log('WEBUI_V5_FAILED '+e);}" +
+            // ---- v0.12.6 UX FIX PROBE ----
+            "try{" +
+            "var seg=document.querySelector('.seg');" +
+            "if(getComputedStyle(seg).position!=='sticky')" +
+            " throw new Error('tab bar is not sticky');" +
+            "if(getComputedStyle(document.getElementById('homeViews')).transform!=='none')" +
+            " throw new Error('tab container is transformed');" +
+            "var scr=document.getElementById('scrim');" +
+            "document.querySelector('[data-sheet=\"dismiss\"]').click();" +
+            "var wasOpen=document.getElementById('sheet').classList.contains('show');" +
+            "scr.click();" +
+            "if(!wasOpen||document.getElementById('sheet').classList.contains('show'))" +
+            " throw new Error('scrim does not dismiss the sheet');" +
+            "document.querySelector('[data-sub=\"knowledge\"]').click();" +
+            "var tp=document.getElementById('kbPluginProgress');" +
+            "if(!tp||tp.getAttribute('role')!=='progressbar')" +
+            " throw new Error('no ARIA linear progress');" +
+            "if(tp.closest('.plugin-row'))" +
+            " throw new Error('progress still squeezed inside the plugin row');" +
+            "window.__ql_cb('__progress',JSON.stringify({stage:'正在下载',pct:42,detail:'3.8 MB'}));" +
+            "if(tp.getAttribute('aria-valuenow')!=='42')" +
+            " throw new Error('real progress event did not update the bar');" +
+            "var tr=tp.querySelector('.tp-track');" +
+            "if(!tr||tr.getBoundingClientRect().width<250)" +
+            " throw new Error('progress track is not full width');" +
+            "document.getElementById('kbImport').click();" +
+            "if(document.querySelectorAll('#sheetOpts .opt3').length!==3)" +
+            " throw new Error('friendly import chooser missing');" +
+            "document.getElementById('dlgCancel').click();" +
+            "QL.log('WEBUI_V6_OK fixed-tab+scrim-dismiss+linear-progress+friendly-import');" +
+            "}catch(e){QL.log('WEBUI_V6_FAILED '+e);}" +
 
             "})()";
 
@@ -371,14 +405,32 @@ public final class WebUiActivity extends Activity {
         } else {
             i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("*/*");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // A "*/*" type makes DocumentsUI enumerate EVERY provider
+            // (cloud drives, SMB, galleries...) which is the picker lag the
+            // user reported. Narrow to the formats we actually parse, and
+            // stay local so no network provider is even queried.
             if ("kb_import_file".equals(pendingKind)) {
+                i.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
                 i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                        "text/*", "application/pdf",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "application/msword", "application/octet-stream"});
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "text/plain", "text/csv", "text/markdown",
+                        "application/pdf"});
+            } else {
+                i.setType("application/octet-stream");
+                i.putExtra(Intent.EXTRA_MIME_TYPES,
+                        new String[]{"application/octet-stream", "*/*"});
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Land directly in Downloads instead of the provider list.
+                try {
+                    i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                            MediaStore.Downloads.getContentUri(
+                                    MediaStore.VOLUME_EXTERNAL_PRIMARY));
+                } catch (Throwable ignored) {}
             }
         }
         startActivityForResult(i, REQ_FILE);

@@ -102,29 +102,42 @@ public final class DocumentParser {
             return r;
         }
         String ext = extension(fileName);
-        r.detected = ext.isEmpty() ? "未知" : ext.toUpperCase();
+        r.detected = ext.isEmpty() ? "按内容识别" : ext.toUpperCase();
         try {
-            switch (ext) {
-                case "txt": case "md": case "markdown": case "text":
-                case "csv": case "tsv": case "csx":
-                    parseDelimited(ext, bytes, r);
-                    break;
-                case "docx": case "xlsx":
-                    parseOoxml(ext, bytes, r, factory);
-                    break;
-                case "xls": case "doc":
-                    parseLegacyOle(ext, bytes, r);
-                    break;
-                case "pdf":
-                    parsePdf(bytes, r);
-                    break;
-                default:
-                    // Unknown extension: sniff the magic bytes before giving up.
-                    if (isZip(bytes)) { parseOoxml(guessOoxml(bytes), bytes, r, factory); }
-                    else if (isPdf(bytes)) { parsePdf(bytes, r); }
-                    else if (isOle(bytes)) { parseLegacyOle("doc", bytes, r); }
-                    else { parseDelimited("txt", bytes, r); }
-                    break;
+            // MAGIC BYTES FIRST. SAF/OEM document providers frequently strip
+            // or rewrite DISPLAY_NAME (HarmonyOS returns e.g. "表格" with no
+            // extension, or a numeric document id). Trusting that name used
+            // to feed a ZIP/OLE2 binary into the TEXT decoder, which produced
+            // a wall of mojibake at the head of the imported knowledge -- the
+            // exact "开头很多乱七八糟的符号" report.
+            if (isZip(bytes)) {
+                Map<String, byte[]> parts = unzip(bytes);
+                if (parts.isEmpty()) {
+                    r.quality = Quality.FAILED;
+                    r.note = "这个文件不是有效的 docx/xlsx（zip 结构读取失败、条目超限或包内无所需部件）";
+                    return r;
+                }
+                String kind = parts.containsKey("xl/workbook.xml") ? "xlsx" : "docx";
+                r.detected = kind.toUpperCase();
+                parseOoxmlParts(kind, parts, r, factory);
+            } else if (isPdf(bytes)) {
+                r.detected = "PDF";
+                parsePdf(bytes, r);
+            } else if (isOle(bytes)) {
+                r.detected = "OLE2 (xls/doc)";
+                parseLegacyOle("doc", bytes, r);
+            } else if (looksLikeBinary(bytes)) {
+                r.quality = Quality.FAILED;
+                r.text = "";
+                r.note = "文件开头是二进制 / 加密内容，不是可识别的文本、表格或文档。"
+                        + "常见于「旧版 xls 改名成 xlsx」「加密表格」「网盘占位文件」。"
+                        + "请在 WPS / Office 里另存为 xlsx、csv 或 txt 后再导入，"
+                        + "也可以直接用「粘贴文字」录入。";
+                return r;
+            } else {
+                String k = ("csv".equals(ext) || "tsv".equals(ext) || "csx".equals(ext))
+                        ? ext : "txt";
+                parseDelimited(k, bytes, r);
             }
         } catch (Throwable t) {
             r.quality = Quality.FAILED;
@@ -157,6 +170,9 @@ public final class DocumentParser {
             else if (!r.note.contains(generic)) r.note = r.note + "\n\n" + generic;
             r.note = r.note + "\n" + r.metrics.shortLine();
         }
+        // Strip BOM / control / replacement characters that OEM XML producers
+        // sometimes leave at the head of sharedStrings or a decoded text file.
+        r.text = sanitize(r.text);
         return r;
     }
 
@@ -298,12 +314,18 @@ public final class DocumentParser {
 
     private static void parseOoxml(String kind, byte[] bytes, Result r,
                                    XmlEvents.Factory factory) throws Exception {
+        parseOoxmlParts(kind, unzip(bytes), r, factory);
+    }
+
+    /** Same extraction, but the caller already unzipped once. */
+    private static void parseOoxmlParts(String kind, Map<String, byte[]> parts,
+                                        Result r, XmlEvents.Factory factory)
+            throws Exception {
         if (factory == null) {
             r.quality = Quality.FAILED;
             r.note = "XML 解析引擎未初始化，无法读取 docx/xlsx。请重启应用后重试。";
             return;
         }
-        Map<String, byte[]> parts = unzip(bytes);
         if (parts.isEmpty()) {
             r.quality = Quality.FAILED;
             r.note = "这个文件不是有效的 docx/xlsx（zip 结构读取失败、条目超限或包内无所需部件）";
@@ -580,6 +602,45 @@ public final class DocumentParser {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** True when the head of the file is clearly not human-readable text.
+        Guard threshold is deliberately conservative: real UTF-8/GB18030 text
+        never contains this many NUL / C0 bytes in its first 512 bytes. */
+    private static boolean looksLikeBinary(byte[] b) {
+        int n = Math.min(b.length, 512);
+        if (n == 0) return false;
+        // UTF-16 text legitimately contains NUL bytes; decode() handles it.
+        if (n >= 2 && ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xFE
+                || (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF)) return false;
+        int bad = 0;
+        for (int i = 0; i < n; i++) {
+            int c = b[i] & 0xFF;
+            if (c == 0 || (c < 0x09) || (c > 0x0D && c < 0x20)) bad++;
+        }
+        return bad * 10 >= n;   // >= 10% control bytes in the head
+    }
+
+    /** Remove BOM, C0/C1 controls, U+FFFD and lone surrogates. Keeps newlines,
+        tabs and all printable CJK / punctuation (markdown headers included). */
+    static String sanitize(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\t') { b.append(c); continue; }
+            if (c == '\uFEFF' || c == '\uFFFD' || c == '\uFFFE' || c == '\uFFFF') continue;
+            if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) continue;
+            if (Character.isSurrogate(c)) {
+                if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))
+                        && Character.isHighSurrogate(c)) {
+                    b.append(c).append(s.charAt(++i));
+                }
+                continue;
+            }
+            b.append(c);
+        }
+        return b.toString();
+    }
 
     private static boolean isZip(byte[] b) {
         return b.length >= 4 && (b[0] & 0xFF) == 0x50 && (b[1] & 0xFF) == 0x4B;

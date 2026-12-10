@@ -19,7 +19,7 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.5', appearance: 'system', effectiveDark: false,
+    version: '0.12.6', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
@@ -432,7 +432,7 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.5', appearance: 'system', effectiveDark: false,
+      version: '0.12.6', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
@@ -779,7 +779,17 @@ function ok(name, cond, detail) {
     document.querySelector('[data-sub="knowledge"]').click();
     const before = window.__acts.length;
     document.getElementById('kbImport').click();
+    // v0.12.6: an in-app chooser precedes the system picker.
+    const chooser = Array.from(document.querySelectorAll('#sheetOpts .opt3'))
+      .find(o => /从手机选择文件/.test(o.textContent));
+    if (chooser) chooser.click();
     const importActs = window.__acts.slice(before).map(a => a.n);
+    // Simulate the SAF callback returning parsed text -> HTML review form.
+    const cbId = (window.__acts.slice(before).filter(a => a.n === 'kb_pick')[0] || {}).p;
+    if (cbId && cbId.cbId) {
+      window.__ql_cb(cbId.cbId, JSON.stringify({
+        ok: true, name: '题库.xlsx', text: '题目: 1+1=?', detected: 'XLSX' }));
+    }
     const form = !!document.getElementById('kbFName');
     document.getElementById('dlgCancel') && document.getElementById('dlgCancel').click();
     document.getElementById('kbNewGroup').click();
@@ -954,6 +964,113 @@ function ok(name, cond, detail) {
 
   // Leave the main page in the clean state expected by the error check.
   await page.evaluate(() => window.__fresh({}));
+
+  // ---- 4f. v0.12.6 UX FIXES -------------------------------------------
+  await page.evaluate(() => window.__fresh({}));
+
+  // #1 tap the dimmed area dismisses the sheet
+  const scrimClose = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sheet="dismiss"]').click();
+    const before = document.getElementById('sheet').classList.contains('show');
+    document.getElementById('scrim').click();
+    return { before, after: document.getElementById('sheet').classList.contains('show'),
+             scrim: document.getElementById('scrim').classList.contains('show') };
+  });
+  ok('v0.12.6 #1: tapping the dimmed area closes the dropdown',
+     scrimClose.before === true && scrimClose.after === false && scrimClose.scrim === false,
+     JSON.stringify(scrimClose));
+
+  // #2 the tab bar is fixed while the page slides
+  const fixedTab = await page.evaluate(() => {
+    window.__fresh({});
+    const seg = document.querySelector('.seg');
+    const cs = getComputedStyle(seg);
+    const hv = document.getElementById('homeViews');
+    const baseX = seg.getBoundingClientRect().left;
+    // Synthesise a horizontal drag on the scroll host.
+    const host = document.getElementById('scroll');
+    const mk = (type, x, y) => {
+      const t = new Touch({ identifier: 1, target: host, clientX: x, clientY: y });
+      return new TouchEvent(type, { touches: type === 'touchend' ? [] : [t],
+        changedTouches: [t], bubbles: true, cancelable: true });
+    };
+    host.dispatchEvent(mk('touchstart', 300, 500));
+    host.dispatchEvent(mk('touchmove', 220, 502));
+    const during = seg.getBoundingClientRect().left;
+    const viewTf = getComputedStyle(document.getElementById('view-answer')).transform;
+    const hvTf = getComputedStyle(hv).transform;
+    host.dispatchEvent(mk('touchend', 220, 502));
+    return { position: cs.position, baseX, during, viewTf, hvTf,
+             after: seg.getBoundingClientRect().left };
+  });
+  ok('v0.12.6 #2: tab bar stays fixed (sticky, container never transformed)',
+     fixedTab.position === 'sticky' &&
+     Math.abs(fixedTab.during - fixedTab.baseX) < 0.6 &&
+     Math.abs(fixedTab.after - fixedTab.baseX) < 0.6 &&
+     (fixedTab.hvTf === 'none' || fixedTab.hvTf === 'matrix(1, 0, 0, 1, 0, 0)'),
+     JSON.stringify(fixedTab));
+
+  // #3 friendly import chooser (no raw system picker on first tap)
+  const importChooser = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    window.__acts.length = 0;
+    document.getElementById('kbImport').click();
+    const labels = Array.from(document.querySelectorAll('#sheetOpts .opt3 .t'))
+      .map(e => e.textContent.trim());
+    const calledPicker = window.__acts.some(a => a && a.n === 'kb_pick');
+    return { labels, calledPicker,
+             progress: window.__visible('kbImportProgress') };
+  });
+  ok('v0.12.6 #3: import shows an in-app chooser before any system picker',
+     importChooser.labels.length === 3 && importChooser.calledPicker === false &&
+     /从手机选择文件/.test(importChooser.labels.join(' ')) &&
+     /直接粘贴文字/.test(importChooser.labels.join(' ')),
+     JSON.stringify(importChooser));
+  const pastePath = await page.evaluate(() => {
+    const opts = Array.from(document.querySelectorAll('#sheetOpts .opt3'));
+    opts.find(o => /直接粘贴文字/.test(o.textContent)).click();
+    window.__acts.length = 0;
+    return { form: !!document.getElementById('kbFText'),
+             picker: window.__acts.some(a => a && a.n === 'kb_pick') };
+  });
+  ok('v0.12.6 #3: paste path opens a form without the system picker',
+     pastePath.form === true && pastePath.picker === false, JSON.stringify(pastePath));
+
+  // #4 full-width real progress bar
+  const progBar = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    const box = document.getElementById('kbPluginProgress');
+    const track = box.querySelector('.tp-track');
+    window.__ql_cb('__progress', JSON.stringify({
+      stage: '正在下载增强解析插件', pct: 42, detail: '3.8 MB / 9.0 MB' }));
+    const fill = box.querySelector('.tp-fill');
+    const r = track.getBoundingClientRect();
+    return {
+      width: r.width, card: box.parentElement.getBoundingClientRect().width,
+      pct: window.__txt('kbPluginProgressPct'), label: window.__txt('kbPluginProgressText'),
+      detail: window.__txt('kbPluginProgressDetail'),
+      aria: box.getAttribute('aria-valuenow'),
+      fillTf: getComputedStyle(fill).transform,
+      inRow: !!box.closest('.plugin-row'),
+      flexRow: getComputedStyle(box).display
+    };
+  });
+  ok('v0.12.6 #4: a full-width horizontal determinate bar shows 42%',
+     progBar.inRow === false && progBar.width > 260 && progBar.width >= progBar.card - 60 &&
+     progBar.pct === '42%' && progBar.aria === '42' && /3.8 MB/.test(progBar.detail) &&
+     /正在下载/.test(progBar.label), JSON.stringify(progBar));
+  const barDone = await page.evaluate(() => {
+    window.__ql_cb('__progress', JSON.stringify({ stage: '安装完成', pct: 100 }));
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.getElementById('kbPluginMain').click();
+    return { busy: document.getElementById('kbPluginMain').disabled };
+  });
+  ok('v0.12.6 #4: install starts with a live in-flight state',
+     barDone.busy === true, JSON.stringify(barDone));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

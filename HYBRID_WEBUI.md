@@ -308,3 +308,16 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 
 这一轮顺手验证了上一轮复盘提到的边界：新增的 `kbRag` / `kbClear` 两个可点击 `div.row` 一开始又漏进 `TARGET`，是 `audit_surface.py` 的可达性矩阵把它抓出来的 —— 护栏确实在起作用。
 
+
+
+## v0.12.6 · 四项真机反馈
+
+| 反馈 | 根因 | 修复 |
+|---|---|---|
+| 下拉不能点空白关闭 | `scrim` 是纯 DIV，`switch(el.id)` 依赖 `closest(TARGET)`，几何判断曾恒真 | 独立 `scrim.addEventListener('click')` + `#scrim` 进 TARGET + `cursor:pointer` |
+| tab 跟着页面移动 | 拖动把 `translate3d` 加在 `#homeViews`（tab 栏的父容器） | 只变换当前 `.view`；tab 栏 `position:sticky`；容器 `transform:none!important` 硬锁 |
+| xlsx 开头乱码 | SAF `DISPLAY_NAME` 在 HarmonyOS 常丢扩展名 → 按文件名分派把二进制喂给文本解码 | magic bytes 优先；未知二进制头直接拒绝并给可操作提示；`sanitize()` 去 BOM/控制符；只解压一次 |
+| 选文件不友善、卡顿 | 直接抛 `*/*` 系统选择器，遍历所有 provider | 应用内三选一 + 7 个精确 MIME + `EXTRA_LOCAL_ONLY` + 下载目录直达 + 全宽进度反馈 |
+| 安装进度把文字挤成竖列 | `.plug-progress` 是 `.plugin-row` flex 的最后一个子项，被压成窄列 | 搬出 row，改全宽 `.task-progress`；M3 线性进度解剖（标签/百分比/轨道/明细/成功失败）；`EnhancedParser` 真实字节流 |
+
+**进度条最佳实践依据**：Material 3 / SAP Fiori 线性进度指示器规范要求「确定态 0→100 不回退、标签一行且末尾带百分比、明细带单位、成功与失败必须有说明且不显示百分比、轨道与指示器对比度、减弱动效降级」；Microsoft 进度栏指南要求标签在条上方左对齐、细节在条下方带单位。实现里百分比用 `font-variant-numeric:tabular-nums` 防止 9%→10% 抖动，填充只动 `transform` 走合成线程，ARIA 值实时更新，进度来自 `HttpURLConnection.getContentLengthLong()` 的真实字节数而非计时器。

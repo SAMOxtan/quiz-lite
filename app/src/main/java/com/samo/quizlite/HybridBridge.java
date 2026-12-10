@@ -94,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.5");
+            put(o, "version", "0.12.6");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -637,7 +637,18 @@ public final class HybridBridge {
             case "plugin_install": case "plugin_update": {
                 try {
                     Log.i(TAG, "plugin install start (download + sha256 verify)");
-                    EnhancedParser.InstallResult r = EnhancedParser.install(app);
+                    // Real byte-level progress on the SAME bridge channel.
+                    // WebUiActivity.deliver() hops back to the main thread.
+                    EnhancedParser.InstallResult r = EnhancedParser.install(app,
+                            (stage, pct, detail) -> {
+                                try {
+                                    JSONObject o = new JSONObject();
+                                    put(o, "stage", stage);
+                                    put(o, "pct", pct);
+                                    put(o, "detail", detail);
+                                    callback.deliver("__progress", o.toString());
+                                } catch (Throwable ignored) {}
+                            });
                     return result(r.ok, r.ok
                             ? ("已安装并校验 v" + EnhancedParser.installedVersion(app))
                             : r.message);

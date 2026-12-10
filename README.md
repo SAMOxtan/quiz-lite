@@ -1,3 +1,14 @@
+> **v0.12.6（2026-12-10）· 下拉可点空白关闭 / 固定 tab / 导入体验 / 真实横向进度条**
+>
+> 四项真机反馈逐条修，进度条按 M3 / SAP Fiori 线性进度指示器规范重做并联网核对：
+>
+> - **#1 下拉栏点空白处关闭**：给遮罩 `scrim` 加独立 click 监听（不再只靠 `closest(TARGET)` 的 switch），补 `cursor:pointer`，弹层与对话框都能点空白收起。
+> - **#2 tab 跟着页面动**：根因是拖动时把 `transform` 加在 `#homeViews`，而 tab 栏就在里面。改成**只变换当前 `.view`**，tab 栏加 `position:sticky`，并用 `#homeViews{transform:none!important}` 硬性锁死，杜绝复发。
+> - **#3 xlsx 开头乱码 + 选文件不友善/卡顿**：SAF/OEM 文档提供者常把 `.xlsx` 扩展名吃掉，旧逻辑按文件名分派会把 ZIP/OLE2 二进制喂给文本解码器 → 满屏乱码。改为**magic bytes 优先识别**（ZIP→按 `xl/workbook.xml` 判 xlsx/docx、PDF、OLE2），未知二进制头直接给出「请另存为 xlsx/csv/txt」的可操作提示而不是乱码；所有提取文本再过 `sanitize()` 去掉 BOM/控制符/`U+FFFD`。同时**只解压一次**。选文件改成**应用内三选一**（选文件 / 直接粘贴文字 / 导入快照），系统选择器收窄到 7 个精确 MIME、`EXTRA_LOCAL_ONLY=true`、直接落在下载目录，避免遍历所有云盘 provider 造成卡顿；导入全程有独立全宽进度状态。
+> - **#4 安装进度挤成竖列**：进度块从 `.plugin-row` 里搬出来，改成**全宽横向线性进度条**：单行标签 + 等宽数字百分比在上、8dp 轨道、`transform:scaleX` 填充、带单位的状态明细在下，成功/失败有强制说明且不显示百分比；`role=progressbar` + 实时 `aria-valuenow`，`prefers-reduced-motion` 降级。进度不再是假的转圈——`EnhancedParser` 按 `Content-Length` 上报**真实字节数**（10→85% 下载、88% 校验、95% 解包、100% 完成），总量未知时切不确定态，经 `__progress` 走同一条 JSBridge 回投。
+> - **验证**：契约 **712+** / preflight 176 / 表面审计 **34/34 零 gap** / 真实 Chromium **94/94**（新增 6 条）/ 100+ JVM 单测（新增 4 条：二进制头拒绝、magic 胜过错误扩展名、净化、UTF-16 不误判）/ 真 WebView 新增 `WEBUI_V6_OK` 硬闸门。
+> - `versionCode 38 / versionName 0.12.6`。main 仍为 v0.11.9，未改动。
+>
 > **v0.12.5（2026-12-10）· 动画与交互重构 + 全部原生 UI 页删除**
 >
 > 联网核对了移动端动画最佳实践（web.dev / MDN / Android WebView 渲染流水线）后落地；并**删掉全部 4 个原生 UI Activity 与 8 个 XML 布局**，知识库 100% HTML 化。

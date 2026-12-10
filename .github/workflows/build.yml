@@ -1080,6 +1080,13 @@ jobs:
               echo "::error::WebUI v0.12.5 rework probe threw"; exit 1
             fi
             echo "WEBUI_V5_OK indicator + transition + select3 + colour panel + radio" | tee -a "$DIAG"
+            if ! grep -q "WEBUI_V6_OK" "$DIAG"; then
+              echo "::error::WebUI v0.12.6 UX fix probe did not pass"; exit 1
+            fi
+            if grep -q "WEBUI_V6_FAILED" "$DIAG"; then
+              echo "::error::WebUI v0.12.6 UX fix probe threw"; exit 1
+            fi
+            echo "WEBUI_V6_OK fixed-tab+scrim-dismiss+linear-progress+friendly-import" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

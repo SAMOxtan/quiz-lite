@@ -453,6 +453,57 @@ public class QuizLogicTest {
         assertTrue(out.contains("B)"));
     }
 
+    // ---------------------------------------------------------- v0.12.6
+    @Test
+    public void binaryHeadIsRefusedInsteadOfTurningIntoMojibake() {
+        // OEM/HarmonyOS document providers often strip the extension from
+        // DISPLAY_NAME. A binary container must NOT be decoded as text.
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        for (int i = 0; i < 256; i++) b.write(i % 2 == 0 ? 0x00 : 0x9B);
+        b.write('A'); b.write('B'); b.write('C');
+        DocumentParser.Result r = DocumentParser.parse("表格", b.toByteArray());
+        assertEquals(DocumentParser.Quality.FAILED, r.quality);
+        assertTrue("must be empty, not garbage: " + r.text, r.text.isEmpty());
+        assertTrue(r.note.contains("二进制") || r.note.contains("另存为"));
+    }
+
+    @Test
+    public void magicBytesBeatAMisleadingExtension() throws Exception {
+        // An xlsx whose SAF display name claims to be .txt must still parse
+        // as a spreadsheet, not as a wall of ZIP-header mojibake.
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("xl/workbook.xml", "<workbook/>");
+        parts.put("xl/sharedStrings.xml", "<sst><si><t>题目</t></si>"
+                + "<si><t>1+1=?</t></si></sst>");
+        parts.put("xl/worksheets/sheet1.xml", "<worksheet><sheetData>"
+                + "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>"
+                + "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c></row>"
+                + "</sheetData></worksheet>");
+        DocumentParser.Result r = DocumentParser.parse("sheet.txt", zip(parts),
+                TestXmlEvents.FACTORY);
+        assertEquals("note=" + r.note, DocumentParser.Quality.GOOD, r.quality);
+        assertEquals("XLSX", r.detected);
+        assertTrue(r.text.contains("题目: 1+1=?"));
+    }
+
+    @Test
+    public void sanitizeStripsBomControlsAndReplacementChars() {
+        assertEquals("第一行\n第二行",
+                DocumentParser.sanitize("\uFEFF\u0001\u0002第一行\n\uFFFD第二行\u0007"));
+        assertEquals("# 标题\n- 条目",
+                DocumentParser.sanitize("# 标题\n- 条目"));
+    }
+
+    @Test
+    public void utf16TextIsNotMistakenForBinary() {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write(0xFF); b.write(0xFE);
+        byte[] u16 = "中文题目".getBytes(Charset.forName("UTF-16LE"));
+        b.write(u16, 0, u16.length);
+        DocumentParser.Result r = DocumentParser.parse("utf16.txt", b.toByteArray());
+        assertTrue("note=" + r.note, r.text.contains("中文题目"));
+    }
+
     @Test
     public void unsupportedOrEmptyFileFailsGracefully() {
         DocumentParser.Result e = DocumentParser.parse("a.txt", new byte[0]);

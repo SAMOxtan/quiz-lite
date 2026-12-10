@@ -152,6 +152,17 @@ def main():
     # ------------------------------------------------------------- 6 shared trust
     wua = open(os.path.join(JAVA, "WebUiActivity.java"), encoding="utf-8").read()
     ct = os.path.join(JAVA, "ConnTrust.java")
+    # ---------------------------------------------- 5b v0.12.6 UX guards
+    rec("ASYNC", "progress is a full-width labelled component",
+        "function taskProgress(which, opt)" in b and
+        "'__progress'" in b and "aria-valuenow" in b)
+    rec("ASYNC", "import chooser + own progress surface",
+        "value: 'paste'" in b and "taskProgress('kbImportProgress'" in b)
+    rec("ASYNC", "scrim dismiss is wired",
+        "scrimEl.addEventListener('click'" in b and "#scrim" in b)
+    rec("ASYNC", "drag never moves the tab container",
+        "byId(HOME[view] || 'view-answer')" in b)
+
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
     rec("TRUST", "ONE render path uses the SAME source",
         'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)

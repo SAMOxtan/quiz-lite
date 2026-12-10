@@ -88,12 +88,34 @@ public final class EnhancedParser {
         public long bytes;
     }
 
+    /** Streamed, real download progress. pct < 0 means "unknown total". */
+    public interface Progress {
+        void on(String stage, int pct, String detail);
+    }
+
+    private static void emit(Progress cb, String stage, int pct, String detail) {
+        if (cb != null) {
+            try { cb.on(stage, pct, detail); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String human(long n) {
+        if (n < 1024) return n + " B";
+        if (n < 1024 * 1024) return String.format("%.1f KB", n / 1024f);
+        return String.format("%.1f MB", n / (1024f * 1024f));
+    }
+
     /** Download the plugin APK + its published SHA256, verify, unpack JNI libs. */
     public static InstallResult install(Context c) throws Exception {
+        return install(c, null);
+    }
+
+    public static InstallResult install(Context c, Progress cb) throws Exception {
         InstallResult r = new InstallResult();
         String base = baseUrl(c);
         if (!base.endsWith("/")) base += "/";
 
+        emit(cb, "正在获取校验文件", 3, "读取 Release 公布的 SHA256");
         String expected = new String(fetch(new URL(base + HASH_NAME), 4096),
                 StandardCharsets.UTF_8).trim().split("\\s+")[0];
         if (expected.length() != 64 || !expected.matches("^[0-9a-fA-F]{64}$")) {
@@ -110,7 +132,9 @@ public final class EnhancedParser {
         // Stream to disk while hashing: the plugin can be >100 MB and must
         // never be held in a byte[] on a phone.
         MessageDigest md = MessageDigest.getInstance("SHA-256");
-        long size = downloadTo(new URL(base + APK_NAME), tmp, md, MAX_PLUGIN_BYTES);
+        emit(cb, "正在下载增强解析插件", 10, "准备连接…");
+        long size = downloadTo(new URL(base + APK_NAME), tmp, md, MAX_PLUGIN_BYTES, cb);
+        emit(cb, "正在校验 SHA256", 88, "已接收 " + human(size) + " · 校验完整性");
         String actual = hex(md.digest());
         if (!expected.equalsIgnoreCase(actual)) {
             if (!tmp.delete()) Log.w(TAG, "rejected tmp delete failed");
@@ -124,7 +148,9 @@ public final class EnhancedParser {
             r.message = "插件落盘失败";
             return r;
         }
+        emit(cb, "正在解包 native 库", 95, "校验通过 · 写入插件目录");
         unpackNativeLibs(c, dst);
+        emit(cb, "安装完成", 100, human(size));
 
         sp(c).edit().putString("version", "1.5.5")
                 .putString("sha256", actual).commit();
@@ -296,8 +322,8 @@ public final class EnhancedParser {
         }
     }
 
-    private static long downloadTo(URL url, File dst, MessageDigest md, long max)
-            throws Exception {
+    private static long downloadTo(URL url, File dst, MessageDigest md, long max,
+                                   Progress cb) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setInstanceFollowRedirects(true);
         conn.setConnectTimeout(CONNECT_MS);
@@ -308,16 +334,35 @@ public final class EnhancedParser {
             if (code < 200 || code >= 300) {
                 throw new IllegalStateException("HTTP " + code + "：" + url);
             }
+            long len = conn.getContentLengthLong();   // API 24+, minSdk 26
             try (InputStream in = conn.getInputStream();
                  FileOutputStream out = new FileOutputStream(dst)) {
                 byte[] buf = new byte[32768];
                 long total = 0;
+                int lastPct = -1;
+                long lastChunk = -1;
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
                     md.update(buf, 0, n);
                     total += n;
                     if (total > max) throw new IllegalStateException("下载内容超出上限");
+                    if (cb != null && len > 0) {
+                        // 10%..85% is the download phase; never decreases.
+                        int pct = 10 + (int) Math.min(75L, total * 75L / len);
+                        if (pct != lastPct) {
+                            lastPct = pct;
+                            emit(cb, "正在下载增强解析插件", pct,
+                                    human(total) + " / " + human(len));
+                        }
+                    } else if (cb != null) {
+                        long chunk = total / (256 * 1024);
+                        if (chunk != lastChunk) {
+                            lastChunk = chunk;
+                            emit(cb, "正在下载增强解析插件", -1,
+                                    "已接收 " + human(total) + " · 服务器未提供总大小");
+                        }
+                    }
                 }
                 out.flush();
                 return total;

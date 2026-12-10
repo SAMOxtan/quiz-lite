@@ -551,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.5'" in read("app/build.gradle"),
+    check("versionName '0.12.6'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -927,12 +927,68 @@ check("TriggerStyle.COLOR_LABELS[" in hy,
 # (f) Plugin install is observable.
 check('main.dataset.busy' in j3 and "'安装中…'" in j3,
       "install must show an in-flight button state")
-check("kbPluginProgressText" in j3 and "box.classList.add(r.ok ? 'ok' : 'err')" in j3,
+check("function taskProgress(which, opt)" in j3
+      and "state: r.ok ? 'ok' : 'err'" in j3,
       "install result must stay on screen (success AND failure)")
-check("setText('kbPluginProgressText'" in j3,
-      "install must show a progress message, not only a toast")
+check("taskProgress('kbPluginProgress'" in j3 and "'__progress'" in j3,
+      "install must show a REAL byte-level progress stream, not only a toast")
 check("setTimeout(() => window.__ql_cb" in read("tools/webui_runtime_check.js"),
       "runtime test must exercise the async in-flight state")
+
+# ------------------------------- 20. v0.12.6 UX FIXES
+# These are BEHAVIOUR guards, not "the string exists" guards: where possible
+# they assert the structural mechanism that makes the behaviour work.
+j26 = read("app/src/main/assets/webui/bridge.js")
+d26 = read("design/ui-v5.html")
+h26 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+e26 = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+w26 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+dp26 = read("app/src/main/java/com/samo/quizlite/DocumentParser.java")
+
+# #1 tap the dimmed area closes the overlay
+check("#scrim" in j26 and "scrimEl.addEventListener('click'" in j26
+      and "closeOverlays()" in j26,
+      "scrim must be a real dismiss target, not just a switch case")
+check(".scrim.show{cursor:pointer" in d26,
+      "dimmed area must look clickable")
+
+# #2 the tab bar can never move with the page
+check("byId(HOME[view] || 'view-answer')" in j26
+      and "byId('homeViews')" not in j26.split("function applyDrag")[1].split("function clearDrag")[0],
+      "drag transform must target the active .view, NOT #homeViews")
+check(".seg{position:sticky;top:0" in d26
+      and "#homeViews{transform:none!important" in d26,
+      "tab bar must be sticky and its container must never be transformed")
+
+# #3 import: magic-byte detection, no binary laundering, friendly picker
+check("if (isZip(bytes))" in dp26 and "looksLikeBinary(bytes)" in dp26
+      and "r.text = sanitize(r.text)" in dp26,
+      "format must be detected by magic bytes; binary head refused; text sanitized")
+check("EXTRA_LOCAL_ONLY" in w26 and "EXTRA_MIME_TYPES" in w26
+      and "getContentUri(" in w26,
+      "system picker must be narrowed, local-only and land in Downloads")
+check("value: 'paste'" in j26 and "value: 'file'" in j26
+      and "value: 'snapshot'" in j26 and "导入资料', opts(" in j26,
+      "import must offer an in-app friendly chooser, not just a raw picker")
+check("kbImportProgress" in d26 and "taskProgress('kbImportProgress'" in j26,
+      "file import must show its own full-width progress state")
+
+# #4 full-width linear determinate progress driven by real bytes
+check("class=\"task-progress\"" in d26 and "tp-track" in d26
+      and "role=\"progressbar\"" in d26 and "aria-valuenow" in d26,
+      "progress must be a full-width labelled ARIA linear indicator")
+check("function taskProgress(which, opt)" in j26
+      and "box.setAttribute('aria-valuenow'" in j26
+      and "tabular-nums" in d26,
+      "progress must expose live values and use tabular numerals")
+check("public interface Progress" in e26
+      and "getContentLengthLong()" in e26
+      and 'callback.deliver("__progress"' in h26,
+      "progress must come from REAL download bytes over the JS bridge")
+check("installing) {" in j26 and "state: r.ok ? 'ok' : 'err'" in j26,
+      "success/error states must persist with a mandatory message")
+check("prefers-reduced-motion" in d26.split("v0.12.6")[1],
+      "progress animation must degrade under reduced motion")
 
 # ------------------------------- 18. v0.12.4 POST-MORTEM HARDENING
 # Same root causes, other render paths. These are the guards that would have
@@ -1027,7 +1083,7 @@ check("-webkit-tap-highlight-color:transparent" in css
       "tap/focus highlight residue must be suppressed on the tab bar")
 check("updateSegIndicator(v);" in j19 and "animateViewTransition(byId(HOME[v])" in j19,
       "taps AND swipes must share the indicator + transition path")
-check("ql-drag" in j19 and "#homeViews.ql-drag{transition:none}" in css,
+check("ql-drag" in j19 and "#homeViews > .view.ql-drag{transition:none!important}" in css,
       "drag must be transform-only and non-transitioning while following")
 
 # #2: all dropdowns, 举一反三
