@@ -605,10 +605,10 @@ public final class HybridBridge {
             case "rule_accept": case "rule_ignore": {
                 String id = str(p, "id", "");
                 ScreenFilter.Advice found = null;
-                for (ScreenFilter.Advice a : currentAdvices()) {
-                    if (a != null && a.seen != null
-                            && ScreenFilter.ignoredKey(a.seen.pkg, a.seen.key).equals(id)) {
-                        found = a;
+                for (ScreenFilter.Advice cand : currentAdvices()) {
+                    if (cand != null && cand.seen != null
+                            && ScreenFilter.ignoredKey(cand.seen.pkg, cand.seen.key).equals(id)) {
+                        found = cand;
                         break;
                     }
                 }
