@@ -215,6 +215,53 @@ function ok(name, cond, detail) {
      JSON.stringify(icons));
   ok('no abstract unicode glyphs left', icons.glyphs.length === 0, JSON.stringify(icons.glyphs));
 
+  // ---- 4b. Lucide provenance: every symbol resolves to REAL geometry -----
+  const prov = await page.evaluate(() => {
+    const symbols = Array.prototype.slice.call(
+      document.querySelectorAll('.icon-sprite symbol'));
+    const rows = symbols.map(sym => {
+      const id = sym.id;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.style.cssText = 'position:absolute;width:24px;height:24px;opacity:0';
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#' + id);
+      svg.appendChild(use);
+      document.body.appendChild(svg);
+      let bb = null;
+      try { bb = use.getBBox(); } catch (e) {}
+      svg.remove();
+      // icon-source comment sits immediately before each <symbol>; skip the
+      // whitespace text nodes produced by the pretty-printed sprite.
+      let prev = sym.previousSibling, comment = '';
+      while (prev) {
+        if (prev.nodeType === 8) { comment = prev.textContent.trim(); break; }
+        if (prev.nodeType === 3 && /^\s*$/.test(prev.textContent)) { prev = prev.previousSibling; continue; }
+        break;
+      }
+      return {
+        id,
+        shapes: sym.querySelectorAll('path,rect,circle,line,polyline,polygon').length,
+        bbox: bb ? { w: Math.round(bb.width), h: Math.round(bb.height) } : null,
+        source: comment
+      };
+    });
+    return {
+      rows,
+      strokeWidth: getComputedStyle(document.querySelector('.ricon svg.i')).strokeWidth,
+      withSource: rows.filter(r => /^icon-source: Lucide\//.test(r.source)).length
+    };
+  });
+  ok('all 15 Lucide symbols resolve to non-zero geometry',
+     prov.rows.length === 15 && prov.rows.every(r => r.bbox && r.bbox.w > 0 && r.bbox.h > 0),
+     JSON.stringify(prov.rows.filter(r => !r.bbox || !r.bbox.w)));
+  ok('every symbol names its upstream Lucide icon',
+     prov.withSource === 15, JSON.stringify({ withSource: prov.withSource }));
+  ok('every symbol has official path data (no empty shells)',
+     prov.rows.every(r => r.shapes >= 1), JSON.stringify(prov.rows.filter(r => r.shapes < 1)));
+  ok('stroke width matches Lucide 2px grid',
+     prov.strokeWidth === '2px', JSON.stringify({ strokeWidth: prov.strokeWidth }));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

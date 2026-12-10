@@ -102,3 +102,58 @@ v0.12.0 在真机上暴露四项问题，根因都在实现层，已全部修复
 ### 图标清单
 
 `i-a11y`（无障碍/眼睛）、`i-overlay`（画中画）、`i-trigger`（闪电）、`i-book`（书）、`i-filter`（漏斗）、`i-kb`（文件夹）、`i-rules`（滑杆）、`i-history`（时钟回溯）、`i-check`（勾选圈）、`i-radio`（空圈）、`i-file`（文档）、`i-spark`（星芒）、`i-lock`（锁，权限门动态切换）、`i-chev-right` / `i-chev-down`。统一 24×24、`stroke:currentColor`、`stroke-width:1.9`，`.ricon` 18px / `.chev` 14px。
+
+## v0.12.2 · icon 联网查证后换成 Lucide 官方原图（2026-12-10）
+
+### 问题
+
+v0.12.1 的 15 个 SVG **是手画的路径**：既不是任何图标库的实际图标，形状也经不起推敲（例如把「无障碍」画成一只眼睛、把「答按钮」画成闪电）。这不符合「一套成熟图标库、统一风格」的要求。
+
+### 联网查证与选型
+
+查了许可与几何规格后对比：
+
+| 库 | 许可 | 形态 | 结论 |
+|---|---|---|---|
+| **Lucide** | **ISC**（部分 Feather 派生为 MIT） | 24×24 网格、2px 描边、round caps/joins、`fill:none` + `stroke:currentColor` | **选它**：与现有 `.ricon svg.i` CSS 天然吻合；ISC 可商用、免页面署名（只需随副本保留版权与许可声明）；官方 `icons/*.svg` 可原文件内联，纯离线 |
+| Material Symbols | Apache-2.0 | 7,890 符号，主形态是 variable font（fill/wght/grade/opsz 轴）+ 填充路径 | 不选：要引字体或大幅 subset，与「WebView 零运行时依赖、离线 asset」冲突 |
+| Tabler / Phosphor / Heroicons | MIT | 线性为主 | 不选：几何和端点风格与现有 CSS 略有差异，且没有比 Lucide 更贴合的理由 |
+
+来源：Lucide 官方仓库与图标库说明、Google Material Symbols 指南、2026 年图标库许可对比。ISC 与 Feather MIT 全文已随仓库和 APK 分发。
+
+**只用这一套库，不混用**；统一 2px 线宽、18px（`.ricon`）/ 14px（`.chev`）、round caps。
+
+### 替换方式（关键：不再手写任何路径）
+
+- `design/lucide/*.svg`：**15 个官方原始 SVG**，从 `https://github.com/lucide-icons/lucide/tree/main/icons` 原样下载（2026-12-10）
+- `tools/apply_lucide_icons.py`：读上游文件，逐字节提取 `<svg>` 内部 XML，生成 `<symbol>`；每个 symbol 前写 `<!-- icon-source: Lucide/<name> (...) -->`
+- `tools/ui_contract.py` §14：把每个 `<symbol>` 的内部 XML 与对应上游文件**逐字节比对**，并断言 15 个源文件、许可文件、来源注释、2px 线宽、无遗留手绘路径全部到位
+- 旧的 `tools/apply_icon_set.py`（手写路径生成器）**已删除**
+- `design/lucide/LICENSE.txt` + `app/src/main/assets/webui/LICENSE-ICONS.txt`：ISC 全文 + Feather MIT 全文 + 语义映射清单，后者随 APK 分发
+- 生成链：`apply_lucide_icons.py` → `build_webui_asset.py` → asset，§10 的 `<style>/<body>` 字节一致性契约不变
+
+### 语义映射（官方图标名）
+
+| 语义 id | Lucide 图标 | 用途 |
+|---|---|---|
+| `i-a11y` | `scan-text` | 无障碍读取 / 扫描界面文字 |
+| `i-overlay` | `picture-in-picture-2` | 悬浮窗权限 |
+| `i-trigger` | `mouse-pointer-click` | 悬浮「答」按钮（点一下触发） |
+| `i-book` | `text-search` | 资料参与检索 |
+| `i-filter` | `list-filter` | 读屏过滤 |
+| `i-kb` | `library` | 知识库 |
+| `i-rules` | `sliders-horizontal` | 读屏过滤规则 |
+| `i-history` | `rotate-ccw-clock` | 历史问答（Lucide 新版 `history` 名，旧名已 404） |
+| `i-check` / `i-radio` | `circle-check` / `circle` | 生效 / 未生效配置 |
+| `i-file` | `file-text` | 资料文档 |
+| `i-spark` | `lightbulb` | 建议过滤 |
+| `i-lock` | `lock` | 权限未授予（运行时动态切换） |
+| `i-chev-right` / `i-chev-down` | `chevron-right` / `chevron-down` | 进入 / 展开 |
+
+CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` 自动反色，无需额外规则。
+
+### 验证
+
+- 静态契约 **463** 项（含 §14 逐字节溯源）
+- `tools/webui_runtime_check.js` 真实 Chromium **30/30**：新增 4 条来源断言 —— 15 个 symbol 全部解出非零 `getBBox()`、每个都有 `icon-source: Lucide/` 注释、每个都含官方路径数据、`stroke-width` 实测 `2px`
+- CI 的 `WEBUI_RENDER_OK` 硬闸门保持不变；`<use href="#i-...">` 语义 id 未改，所以桥接层、权限门、动态列表、CI 探针都无需改动

@@ -556,7 +556,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.1'" in read("app/build.gradle"),
+    check("versionName '0.12.2'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -663,6 +663,56 @@ check(refs.issubset(symbols),
 check(len(symbols) >= 12, "icon sprite looks truncated (%d symbols)" % len(symbols))
 check(".ricon svg.i" in design and ".chev svg.i" in design,
       "the baseline stylesheet must size the SVG icon carriers")
+
+# ------------------------------- 14. LUCIDE ICON PROVENANCE (v0.12.2)
+# v0.12.1's 15 SVG paths were HAND-DRAWN. Replaced with verbatim copies of
+# Lucide's official upstream icons (ISC). Lock the provenance so nobody can
+# silently re-introduce hand-authored path data.
+LUCIDE_DIR = os.path.join(ROOT, "design", "lucide")
+check(os.path.isfile(os.path.join(LUCIDE_DIR, "LICENSE.txt")),
+      "vendored Lucide license/copyright notice is missing")
+check(os.path.isfile(os.path.join(WEBUI, "LICENSE-ICONS.txt")),
+      "the full ISC+MIT notice must ship INSIDE the APK, not only in the repo")
+check("ISC License" in read("app/src/main/assets/webui/LICENSE-ICONS.txt")
+      and "MIT License" in read("app/src/main/assets/webui/LICENSE-ICONS.txt"),
+      "APK license file is missing the ISC or MIT permission notice")
+check(os.path.isfile(os.path.join(ROOT, "tools", "apply_lucide_icons.py")),
+      "Lucide sprite generator is missing")
+check(not os.path.isfile(os.path.join(ROOT, "tools", "apply_icon_set.py")),
+      "the hand-drawn icon generator must not be left in the repo")
+check(design.count("icon-source: Lucide/") >= 15,
+      "every <symbol> must name its upstream Lucide icon")
+check("ICON SET: Lucide" in design and "ISC License" in design,
+      "the HTML must carry the ISC copyright/permission notice")
+check("stroke-width:2}" in design or "stroke-width:2;" in design,
+      "icon stroke width must match Lucide's official 2px grid")
+check("M13 2" not in design, "a hand-drawn lightning path still ships")
+lucide_src = read("tools/apply_lucide_icons.py")
+check("raw.githubusercontent.com" not in lucide_src
+      and "github.com/lucide-icons/lucide/tree/main/icons" in lucide_src,
+      "generator must document the upstream source")
+for name in ("scan-text", "picture-in-picture-2", "mouse-pointer-click",
+             "text-search", "list-filter", "library", "sliders-horizontal",
+             "rotate-ccw-clock", "circle-check", "circle", "file-text",
+             "lightbulb", "lock", "chevron-right", "chevron-down"):
+    check(os.path.isfile(os.path.join(LUCIDE_DIR, name + ".svg")),
+          "missing vendored upstream Lucide SVG: " + name + ".svg")
+# Every shipped <symbol> body must be byte-identical to its upstream inner XML.
+def lucide_inner(name):
+    s = open(os.path.join(LUCIDE_DIR, name + ".svg"), encoding="utf-8").read()
+    return re.search(r"<svg\b[^>]*>(.*?)</svg>", s, re.S).group(1).strip("\n")
+MANIFEST = {
+    "a11y": "scan-text", "overlay": "picture-in-picture-2",
+    "trigger": "mouse-pointer-click", "book": "text-search",
+    "filter": "list-filter", "kb": "library", "rules": "sliders-horizontal",
+    "history": "rotate-ccw-clock", "check": "circle-check", "radio": "circle",
+    "file": "file-text", "spark": "lightbulb", "lock": "lock",
+    "chev-right": "chevron-right", "chev-down": "chevron-down",
+}
+for sid, name in MANIFEST.items():
+    sm = re.search(r'<symbol id="i-%s"[^>]*>(.*?)</symbol>' % sid, design, re.S)
+    check(sm is not None and sm.group(1).strip("\n") == lucide_inner(name),
+          "symbol i-%s is not a verbatim copy of Lucide/%s" % (sid, name))
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be

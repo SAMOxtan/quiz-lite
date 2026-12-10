@@ -1,0 +1,82 @@
+Icon set: Lucide — https://github.com/lucide-icons/lucide
+Upstream files copied verbatim into this directory from
+  https://github.com/lucide-icons/lucide/tree/main/icons
+(retrieved 2026-12-10). Only the outer <svg> wrapper is stripped when the
+paths are embedded into design/ui-v5.html as <symbol> bodies; no path data is
+hand-written, edited or redrawn. Each <symbol> in the HTML carries an
+`icon-source: Lucide/<name>` comment with its upstream filename.
+
+The whole UI uses this ONE library only: 24x24 grid, 2px stroke, round caps
+and joins, fill:none, stroke:currentColor. No other icon set is mixed in.
+
+================================================================================
+ISC License (Lucide)
+================================================================================
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+================================================================================
+MIT License (Feather-derived icons in Lucide)
+================================================================================
+
+Some Lucide icons are derived from the Feather project and are MIT licensed;
+Lucide's LICENSE lists them. The notice below is reproduced as required.
+
+The MIT License (MIT)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Among the icons vendored here, `chevron-down`, `chevron-right`, `circle` and
+`lock` appear in Lucide's upstream Feather-derived list; the complete list is
+in the upstream LICENSE. The MIT notice is reproduced above regardless, so
+this distribution is compliant whichever of the vendored icons are covered.
+
+================================================================================
+Icon-source manifest (semantic id -> upstream Lucide icon)
+================================================================================
+
+i-a11y        <- scan-text                 无障碍读取 / 扫描界面文字
+i-overlay     <- picture-in-picture-2     悬浮窗权限
+i-trigger     <- mouse-pointer-click      悬浮「答」按钮（点一下触发）
+i-book        <- text-search              资料参与检索
+i-filter      <- list-filter              读屏过滤
+i-kb          <- library                  知识库
+i-rules       <- sliders-horizontal       读屏过滤规则
+i-history     <- rotate-ccw-clock         历史问答（Lucide 新版 history 名）
+i-check       <- circle-check             生效中配置
+i-radio       <- circle                   未选中配置
+i-file        <- file-text                资料文档
+i-spark       <- lightbulb                建议过滤
+i-lock        <- lock                     权限未授予（运行时动态切换）
+i-chev-right  <- chevron-right            进入
+i-chev-down   <- chevron-down             展开

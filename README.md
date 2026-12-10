@@ -1,3 +1,15 @@
+> **v0.12.2（2026-12-10）· icon 联网查证后换成 Lucide 官方原图**
+>
+> v0.12.1 的 15 个 SVG 是我手画的路径 —— 既不是真实图标库的图标，形状也经不起推敲。这轮联网查了许可与风格后全部替换。
+>
+> - **选型**：对比 Lucide（ISC，2,000+ 图标，24×24 网格 / 2px 描边 / round caps / `fill:none` + `stroke:currentColor`）、Material Symbols（Apache-2.0，但主形态是 variable font + 填充路径，要引字体或大幅 subset）、Tabler / Phosphor / Heroicons（MIT）。**选 Lucide**：几何与现有 `.ricon svg.i` CSS 天然吻合，ISC 可商用免页面署名（只需随副本保留版权与许可声明），且能以官方 `icons/*.svg` 原文件内联，完全离线、无字体、无 CDN、无 npm 运行时依赖；**整套 UI 只用这一套库，不混用**。
+> - **替换方式**：`tools/apply_lucide_icons.py` 从 `design/lucide/` 读 **15 个官方原始 SVG**，逐字节提取 `<svg>` 内部路径生成 `<symbol>`，每个 symbol 前写 `icon-source: Lucide/<name>`；`tools/ui_contract.py` §14 逐项比对「symbol 内容 == 上游文件内部 XML」。**仓库里不再有任何手绘路径**，旧的 `apply_icon_set.py` 已删除。
+> - **语义映射**：无障碍读取→`scan-text`、悬浮窗权限→`picture-in-picture-2`、悬浮答按钮→`mouse-pointer-click`、资料检索→`text-search`、读屏过滤→`list-filter`、知识库→`library`、过滤规则→`sliders-horizontal`、历史问答→`rotate-ccw-clock`（Lucide 新版 `history` 名）、生效/未生效配置→`circle-check` / `circle`、文档→`file-text`、建议→`lightbulb`、权限门→`lock`、箭头→`chevron-right` / `chevron-down`。
+> - **线宽对齐**：CSS 从猜测的 `1.9` 改成官方 `2`，round caps / joins 不变；深色模式靠 `currentColor` 自动反色。
+> - **许可合规**：`design/lucide/LICENSE.txt` 与随 APK 分发的 `app/src/main/assets/webui/LICENSE-ICONS.txt` 含 ISC 全文 + Feather 派生图标的 MIT 全文；HTML sprite 前也有版权注释。
+> - **验证**：静态契约 **463** 项（含 §14 逐字节溯源）；真实 Chromium 渲染 **30/30**（新增：15 个 symbol 全部解出非零 `getBBox()`、每个都有来源注释、每个都有官方路径数据、`stroke-width` 实测 2px）；CI 的 `WEBUI_RENDER_OK` 硬闸门保持。
+> - `versionCode 34 / versionName 0.12.2`。main 仍为 v0.11.9，未改动。
+>
 > **v0.12.1（2026-12-10）· Hybrid WebUI 真机回归修复**
 >
 > 针对 v0.12.0 真机反馈的四项修复，全部有真实渲染证据，不是静态断言。
