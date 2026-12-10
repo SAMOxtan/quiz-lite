@@ -95,3 +95,12 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+/* v0.12.7 clip wrapper: the phone frame owns ALL scrolling. Without this,
+   an OEM WebView can scroll the outer .wrap and reveal the hidden bottom
+   sheet (translateY(105%)) below the frame. */
+.wrap {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+}

@@ -551,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.6'" in read("app/build.gradle"),
+    check("versionName '0.12.7'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -596,7 +596,9 @@ for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
             "WEBUI_SELFTEST_FAILED", "WEBUI_RENDER_OK", "WEBUI_RENDER_FAILED",
             "WEBUI_SWIPE_OK", "WEBUI_SWIPE_FAILED", "WEBUI_STATE_OK",
             "WEBUI_STATE_FAILED", "WEBUI_HARDEN_OK", "WEBUI_HARDEN_FAILED",
-            "WEBUI_V5_OK", "WEBUI_V5_FAILED", "new Touch(",
+            "WEBUI_V5_OK", "WEBUI_V5_FAILED",
+            "WEBUI_V6_OK", "WEBUI_V6_FAILED",
+            "WEBUI_V7_OK", "WEBUI_V7_FAILED", "new Touch(",
             "vis('view-data')", "permFill", "getComputedStyle",
             "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
@@ -987,8 +989,82 @@ check("public interface Progress" in e26
       "progress must come from REAL download bytes over the JS bridge")
 check("installing) {" in j26 and "state: r.ok ? 'ok' : 'err'" in j26,
       "success/error states must persist with a mandatory message")
-check("prefers-reduced-motion" in d26.split("v0.12.6")[1],
+check("@media (prefers-reduced-motion:reduce)" in d26
+      and ".tp-fill,.task-progress.indeterminate .tp-fill" in d26,
       "progress animation must degrade under reduced motion")
+
+
+# ------------------------------- 21. v0.12.7 DOM INTEGRITY + MIRRORS
+# POST-MORTEM: v0.12.6 inserted one `</div>` and swallowed another while
+# moving the plugin progress out of `.plugin-row`. That closed `#subView`
+# early (快照 leaked to every tab) and pushed `.sheet` out of `.phone`
+# (hidden picker visible on overscroll). These guards make that class of
+# mistake impossible to ship silently.
+d27 = read("design/ui-v5.html")
+i27 = read("app/src/main/assets/webui/index.html")
+h27 = read("app/src/main/assets/webui/host.css")
+j27 = read("app/src/main/assets/webui/bridge.js")
+e27 = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+ps27 = read("app/src/main/java/com/samo/quizlite/PluginSources.java")
+hy27 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+
+import re as _re27
+from html.parser import HTMLParser as _HP27
+
+class _Bal27(_HP27):
+    VOID = {"br", "img", "input", "meta", "link", "hr", "use", "path",
+            "source", "area", "col", "circle", "rect", "line", "polyline",
+            "polygon", "stop"}
+    def __init__(self):
+        super().__init__(); self.stack = []; self.bad = []
+    def handle_starttag(self, t, a):
+        if t not in self.VOID: self.stack.append(t)
+    def handle_startendtag(self, t, a): pass
+    def handle_endtag(self, t):
+        if t in self.VOID: return
+        if not self.stack or self.stack[-1] != t: self.bad.append(t)
+        else: self.stack.pop()
+
+_b27 = _re27.search(r"<body[^>]*>.*?</body>", i27, _re27.S).group(0)
+_b27 = _re27.sub(r"<script>.*?</script>", "", _b27, flags=_re27.S)
+_chk27 = _Bal27(); _chk27.feed(_b27)
+check(not _chk27.stack and not _chk27.bad,
+      "shipped DOM must be BALANCED (unclosed=%d mismatched=%d)"
+      % (len(_chk27.stack), len(_chk27.bad)))
+check(d27.count("<div class=\"group-title\">快照</div>") == 1,
+      "the 快照 section must exist exactly once")
+_ksec27 = _re27.search(
+    r'<section class="subpage" id="sub-knowledge".*?</section>', i27, _re27.S)
+check(_ksec27 is not None and 'id="kbExport"' in _ksec27.group(0)
+      and 'id="kbImportSnap"' in _ksec27.group(0),
+      "导出/导入快照 must live INSIDE sub-knowledge, not in #scroll")
+check("[hidden]{display:none!important}" in d27,
+      "author display rules must not override the hidden attribute")
+check(".sheet{visibility:hidden" in d27 and ".sheet.show{visibility:visible" in d27,
+      "hidden bottom sheet must be visibility-gated, not just translated")
+check(".wrap {" in h27 and "overflow: hidden !important" in h27
+      and "height: 100dvh !important" in h27,
+      "outer wrapper must be clipped so overscroll cannot reveal the sheet")
+
+# Mirror download source (#2)
+for m27 in ('"https://ghproxy.net/"', '"https://gh-proxy.com/"',
+            '"https://ghfast.top/"'):
+    check(m27 in ps27, "mirror pool missing: " + m27)
+check("candidateBasesFor(" in ps27 and "OFFICIAL_BASE" in ps27
+      and "MIRROR_PREFIXES" in e27,
+      "mirror policy must be a pure-JDK pool with official fallback")
+check("final boolean primary" in e27 and "pct, detail) ->" in e27,
+      "failover must NOT rewind determinate progress (indeterminate instead)")
+check("所有下载源均失败" in e27 and "SHA256" in e27,
+      "every source must still verify SHA256 and report aggregate failure")
+check('case "plugin_source":' in hy27
+      and 'put("source", EnhancedParser.source(app))' in hy27,
+      "native must expose a switchable download source in state + dispatch")
+check("function openPluginSource()" in j27 and "act('plugin_source'" in j27
+      and "自动镜像（推荐）" in j27,
+      "WebUI must offer the mirror source picker")
+check("sourceLabel" in j27 and "当前：" in j27,
+      "plugin panel must display the currently active source")
 
 # ------------------------------- 18. v0.12.4 POST-MORTEM HARDENING
 # Same root causes, other render paths. These are the guards that would have

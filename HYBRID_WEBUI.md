@@ -321,3 +321,18 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 | 安装进度把文字挤成竖列 | `.plug-progress` 是 `.plugin-row` flex 的最后一个子项，被压成窄列 | 搬出 row，改全宽 `.task-progress`；M3 线性进度解剖（标签/百分比/轨道/明细/成功失败）；`EnhancedParser` 真实字节流 |
 
 **进度条最佳实践依据**：Material 3 / SAP Fiori 线性进度指示器规范要求「确定态 0→100 不回退、标签一行且末尾带百分比、明细带单位、成功与失败必须有说明且不显示百分比、轨道与指示器对比度、减弱动效降级」；Microsoft 进度栏指南要求标签在条上方左对齐、细节在条下方带单位。实现里百分比用 `font-variant-numeric:tabular-nums` 防止 9%→10% 抖动，填充只动 `transform` 走合成线程，ARIA 值实时更新，进度来自 `HttpURLConnection.getContentLengthLong()` 的真实字节数而非计时器。
+
+
+## v0.12.7 · v0.12.6 事故复盘与镜像下载源
+
+| 现象 | 真正的根因 | 结构性修法 |
+|---|---|---|
+| 每个页面都有快照 | `patch_design_v0126.py` 移动进度条时多插一个 `</div>`、吞掉一个，`#subView` 提前闭合，`快照/清空` 块掉进 `#scroll` 直接子元素 | 从干净基线重建；移动进度条时**不触碰任何 `</div>` 平衡**；div 栈平衡检查进契约 + CI |
+| 底部上拉能看到选择器 / HTML 混乱 | 多余的 `</div>` 把 `.sheet/.scrim/.dialog` 挤出 `.phone`，`overflow:hidden` 失效；`.task-progress{display:block}` 还覆盖了 `hidden` 属性 | DOM 平衡恢复；`[hidden]{display:none!important}`；`.sheet` 隐藏态 visibility/pointer-events 双闸；`.wrap` 裁剪到 `100dvh` |
+| 插件下载慢 / 连不上 | 单一 `github.com` Release 直连 | 镜像池 + 自动回退 + 官方兜底 + UI 可切换 |
+
+**为什么用池而不是换一个域名**：2026-11 的公开实测里 `ghfast.top / gh-proxy.com / ghproxy.net` 三者都可用，但 2026-09 的单连接测速差异很大（1.19 / 0.69 / 0.22 MB/s），且免费反代域名更替频繁。硬编码任何一个都会在某天集体失效，所以 `PluginSources.candidateBasesFor()` 返回有序列表，`EnhancedParser.install()` 逐个尝试并汇总失败原因；用户还能在插件面板里锁定单个节点或强制官方。
+
+**进度条不倒退**：M3 的确定态进度必须从 0 单调填到 100%。首个源失败后若直接把 60% 重置成 10%，视觉上就是「进度倒退」。实现里只有第一个候选上报百分比，后续备用源统一走 `pct=-1` 的不确定态，并在明细里写明正在尝试哪个主机。
+
+**bind() 幂等**：`__qlReady` 会被状态刷新、WebView 恢复、无头测试反复调用，原来每次都 `document.addEventListener('click', ...)`。第二个 listener 在第一个已执行 `closeOverlays()`（清空 `sheetPick`）之后才跑，会把选择器回调吞掉。现在 `window.__qlBound` 保证只绑一次。

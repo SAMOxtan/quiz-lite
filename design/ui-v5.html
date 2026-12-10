@@ -504,24 +504,35 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 
 
 /* ==========================================================================
-   v0.12.6 — fixed tab bar / dismissable scrim / horizontal task progress
+   v0.12.7 — DOM integrity / fixed tab bar / horizontal task progress
    ========================================================================== */
 
-/* #1: the dimmed area is a real, visible dismiss target. */
-.scrim.show{cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* GLOBAL GUARD: an author `display:block` rule must never resurrect an
+   element that carries the `hidden` attribute. This is what made the two
+   task-progress strips appear before any state was applied. */
+[hidden]{display:none!important}
 
-/* #2: the segmented tab bar MUST NOT move with the page. The slide/drag
-   transform is applied to the active .view only (see bridge.js applyDrag).
-   position:sticky also keeps it put while the content scrolls. ------------ */
+/* #1 dimmed area is a real dismiss target. */
+.scrim.show{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.scrim{pointer-events:none}
+.scrim.show{pointer-events:auto}
+
+/* #3 A hidden bottom sheet must be unreachable even if an OEM WebView
+   overscrolls the frame. visibility is delayed until the slide-out
+   transition has finished, so the animation is still visible. */
+.sheet{visibility:hidden;pointer-events:none;
+  transition:transform .24s cubic-bezier(.2,.8,.2,1),visibility 0s linear .24s}
+.sheet.show{visibility:visible;pointer-events:auto;
+  transition:transform .24s cubic-bezier(.2,.8,.2,1),visibility 0s}
+
+/* #2 the tab bar MUST NOT move with the page. Only the active .view is
+   transformed during a drag (see bridge.js applyDrag). */
 .seg{position:sticky;top:0;z-index:6}
-/* Hard structural guard: nothing may ever transform the tab container again. */
 #homeViews{transform:none!important;transition:none!important}
 
-/* #4: full-width LINEAR progress. Anatomy per Material 3 / SAP Fiori:
-   label (1 line, % at end) ABOVE a fixed-width track, supporting detail
-   BELOW with units; mandatory success/error message; tabular numerals keep
-   the layout from jittering as 9% -> 10% -> 100%. Only transform is animated.
-   -------------------------------------------------------------------------- */
+/* #4 full-width LINEAR progress. M3 / SAP Fiori anatomy: 1-line label with
+   % at the end ABOVE a fixed track, determinate 0->100 fill (transform
+   only), supporting detail with units BELOW, mandatory success/error text. */
 .task-progress{display:block;width:100%;box-sizing:border-box;
   margin:10px 0 2px;padding:0;border:0;background:transparent;color:var(--text-2)}
 .tp-head{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}
@@ -892,9 +903,8 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
                 <div class="d" id="kbPluginLine">未安装 · 按需下载</div></div>
               <button class="mini" id="kbPluginEnable" disabled>启用</button>
               <button class="mini primary" id="kbPluginMain">安装</button>
-      </div> <div class="task-progress" id="kbPluginProgress" hidden role="progressbar" aria-label="增强解析插件安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbPluginProgressText">准备中…</span><span class="tp-pct" id="kbPluginProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbPluginProgressFill"></div></div><div class="tp-detail" id="kbPluginProgressDetail">约 9 MB · 下载后校验 SHA256</div></div>
 </div>
-            <div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
+            <div class="task-progress" id="kbPluginProgress" hidden role="progressbar" aria-label="增强解析插件安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbPluginProgressText">准备中…</span><span class="tp-pct" id="kbPluginProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbPluginProgressFill"></div></div><div class="tp-detail" id="kbPluginProgressDetail">约 9 MB · 下载后校验 SHA256</div></div><div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           <div class="row" id="kbRebuild" style="cursor:pointer">
               <div class="body"><div class="t">重建索引</div>
                 <div class="d">仅重建有变化的文档</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>

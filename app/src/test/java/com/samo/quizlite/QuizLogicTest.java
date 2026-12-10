@@ -504,6 +504,42 @@ public class QuizLogicTest {
         assertTrue("note=" + r.note, r.text.contains("中文题目"));
     }
 
+    // ---------------------------------------------------------- v0.12.7
+    @Test
+    public void pluginSourcePolicy() {
+        String official = PluginSources.OFFICIAL_BASE;
+        assertTrue(official.startsWith("https://github.com/"));
+        assertEquals(official, PluginSources.mirrorUrl("", official));
+        assertEquals("https://ghproxy.net/" + official,
+                PluginSources.mirrorUrl("https://ghproxy.net/", official));
+        assertEquals("https://ghfast.top/" + official,
+                PluginSources.mirrorUrl("https://ghfast.top", official)); // adds slash
+
+        List<String> auto = PluginSources.candidateBasesFor("auto", "");
+        assertEquals(4, auto.size());                    // 3 mirrors + official
+        assertTrue(auto.get(0).startsWith("https://ghproxy.net/https://github.com/"));
+        assertTrue(auto.get(1).startsWith("https://gh-proxy.com/https://github.com/"));
+        assertTrue(auto.get(2).startsWith("https://ghfast.top/https://github.com/"));
+        assertEquals(official, auto.get(3));             // official is last resort
+        assertEquals("ghproxy.net", PluginSources.hostOf(auto.get(0)));
+
+        assertEquals(1, PluginSources.candidateBasesFor("official", "").size());
+        assertEquals(official, PluginSources.candidateBasesFor("official", "").get(0));
+        List<String> pinned = PluginSources.candidateBasesFor("https://gh-proxy.com/", "");
+        assertEquals(2, pinned.size());                  // pinned mirror + fallback
+        assertEquals(official, pinned.get(1));
+
+        List<String> custom = PluginSources.candidateBasesFor("auto", "https://my.cdn/base");
+        assertEquals(1, custom.size());
+        assertEquals("https://my.cdn/base/", custom.get(0));
+
+        assertEquals("自动镜像（推荐）", PluginSources.sourceLabel("auto"));
+        assertEquals("GitHub 官方直连", PluginSources.sourceLabel("official"));
+        assertEquals("镜像 · ghproxy.net", PluginSources.sourceLabel("https://ghproxy.net/"));
+        assertTrue(PluginSources.validSource("https://ghproxy.net/"));
+        assertFalse(PluginSources.validSource("javascript:alert(1)"));
+    }
+
     @Test
     public void unsupportedOrEmptyFileFailsGracefully() {
         DocumentParser.Result e = DocumentParser.parse("a.txt", new byte[0]);

@@ -1089,6 +1089,13 @@ jobs:
               echo "::error::WebUI v0.12.6 UX fix probe did not pass (last step: $(grep -a 'WEBUI_V6_STEP' "$DIAG" | tail -1))"; exit 1
             fi
             echo "WEBUI_V6_OK fixed-tab+scrim-dismiss+linear-progress+friendly-import" | tee -a "$DIAG"
+            if grep -q "WEBUI_V7_FAILED" "$DIAG"; then
+              echo "::error::WebUI v0.12.7 DOM integrity probe threw:"; grep -a "WEBUI_V7_FAILED" "$DIAG" | tail -3; exit 1
+            fi
+            if ! grep -q "WEBUI_V7_OK" "$DIAG"; then
+              echo "::error::WebUI v0.12.7 DOM integrity / mirror source probe did not pass"; exit 1
+            fi
+            echo "WEBUI_V7_OK snapshot-scoped+sheet-clipped+mirror-source-ui" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

@@ -373,8 +373,9 @@
     var p = S.plugin || {};
     var line = byId('kbPluginLine');
     if (line) {
-      line.textContent = p.installed ? '已安装 v' + (p.version || '?') + ' · 9.0 MB'
-        : '未安装 · 安装后可解析 PDF / Office';
+      var src = p.sourceLabel ? ' · ' + p.sourceLabel : '';
+      line.textContent = p.installed ? '已安装 v' + (p.version || '?') + ' · 9.0 MB' + src
+        : '未安装 · 安装后可解析 PDF / Office' + src;
     }
     var en = byId('kbPluginEnable');
     if (en) { en.textContent = p.enabled ? '停用' : '启用'; en.disabled = !p.installed; }
@@ -584,6 +585,8 @@
   }
 
   function pluginAction(name) {
+    // v0.12.7 plugin source: a settings sub-sheet, NOT an async install.
+    if (name === 'plugin_source') { openPluginSource(); return; }
     var installing = name === 'plugin_install' || name === 'plugin_update';
     if (!installing) {
       var LABELS = {
@@ -827,8 +830,32 @@
       { value: 'plugin_probe', label: '自检', note: '检查插件与 native 库是否可加载' },
       { value: 'plugin_install', label: p.installed ? '更新到新版本' : '安装插件' },
       { value: 'plugin_toggle', label: p.enabled ? '停用' : '启用' },
-      { value: 'plugin_uninstall', label: '卸载' }
+      { value: 'plugin_uninstall', label: '卸载' },
+      { value: 'plugin_source', label: '下载源',
+        note: '当前：' + (p.sourceLabel || '自动镜像（推荐）') }
     ]), function (v) { pluginAction(v); });
+  }
+  /* Mirror pool + official fallback. The native side owns the actual URL
+     list; here we only persist a source id, so a dead mirror never requires
+     an app update -- the user can pin another one in two taps. */
+  function openPluginSource() {
+    var cur = (S.plugin && S.plugin.source) || 'auto';
+    openSheet('插件下载源', opts([
+      { value: 'auto', label: '自动镜像（推荐）',
+        note: '国内镜像优先，失败自动切换，最后回退 GitHub 官方' },
+      { value: 'https://ghproxy.net/', label: '镜像 · ghproxy.net',
+        note: '2026-09 单连接测速最快，失败仍回退官方' },
+      { value: 'https://gh-proxy.com/', label: '镜像 · gh-proxy.com',
+        note: '备用节点，失败仍回退官方' },
+      { value: 'https://ghfast.top/', label: '镜像 · ghfast.top',
+        note: '备用节点，失败仍回退官方' },
+      { value: 'official', label: 'GitHub 官方直连',
+        note: '境外网络或已配置代理时使用' }
+    ], cur), function (v) {
+      var r = act('plugin_source', { value: v });
+      if (r.ok) { refresh(); toast('已切换：' + (r.msg || v)); }
+      else { toast(r.msg || '切换失败'); }
+    }, '单选 · 下次安装 / 更新时生效 · 下载后仍校验 SHA256');
   }
   function openRuleForm() {
     openSheet('新建读屏过滤规则',
@@ -1075,6 +1102,13 @@
   }
 
   function bind() {
+    // Idempotent: __qlReady() can be called more than once (state refresh,
+    // WebView restore, headless re-init). Without this guard every call adds
+    // ANOTHER document click listener, and the second listener runs AFTER the
+    // first one already cleared sheetPick -- silently swallowing the picker
+    // callback. One listener is the correct model.
+    if (window.__qlBound) { return; }
+    window.__qlBound = true;
     // #1 A dedicated listener, not just TARGET: the dimmed area is a plain
     // DIV with no dataset, and a click on it must dismiss the overlay even
     // when the tap lands on a padding gap inside the phone frame.

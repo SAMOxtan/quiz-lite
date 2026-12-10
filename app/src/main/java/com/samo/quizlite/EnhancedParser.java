@@ -15,6 +15,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -32,8 +33,12 @@ import dalvik.system.DexClassLoader;
  */
 public final class EnhancedParser {
     private static final String TAG = "QuizLite.Enhanced";
-    public static final String DEFAULT_BASE =
-            "https://github.com/SAMOxtan/quiz-lite/releases/download/lite-nightly/";
+    /** Pure-JDK policy is the single source of truth (unit-testable). */
+    public static final String OFFICIAL_BASE = PluginSources.OFFICIAL_BASE;
+    public static final String DEFAULT_BASE = OFFICIAL_BASE;
+    public static final String[] MIRROR_PREFIXES = PluginSources.MIRROR_PREFIXES;
+    public static final String SOURCE_AUTO = PluginSources.SOURCE_AUTO;
+    public static final String SOURCE_OFFICIAL = PluginSources.SOURCE_OFFICIAL;
     private static final String APK_NAME = "QuizLite-enhanced-parser.apk";
     private static final String HASH_NAME = "QuizLite-enhanced-parser.apk.sha256";
     private static final String ENTRY = "com.samo.quizlite.enhanced.Entry";
@@ -55,14 +60,52 @@ public final class EnhancedParser {
         sp(c).edit().putBoolean("enabled", v).commit();
     }
 
+    /** Human-readable label of the currently selected download source. */
+    public static String sourceLabel(Context c) {
+        return PluginSources.sourceLabel(source(c));
+    }
+
+    public static String source(Context c) {
+        return sp(c).getString("source", PluginSources.SOURCE_AUTO);
+    }
+
+    public static void setSource(Context c, String v) {
+        sp(c).edit().putString("source",
+                PluginSources.validSource(v) ? v.trim() : PluginSources.SOURCE_AUTO).commit();
+    }
+
+    public static boolean validSource(String v) { return PluginSources.validSource(v); }
+    public static boolean isMirrorPrefix(String v) { return PluginSources.isMirrorPrefix(v); }
+
+    /** The FIRST candidate -- what the settings UI shows as "current address". */
     public static String baseUrl(Context c) {
-        return sp(c).getString("base", DEFAULT_BASE);
+        List<String> b = candidateBases(c);
+        return b.isEmpty() ? OFFICIAL_BASE : b.get(0);
     }
 
     public static void setBaseUrl(Context c, String v) {
         sp(c).edit().putString("base",
-                (v == null || v.trim().isEmpty()) ? DEFAULT_BASE : v.trim()).commit();
+                (v == null || v.trim().isEmpty()) ? "" : v.trim()).commit();
     }
+
+    private static String customBase(Context c) {
+        String v = sp(c).getString("base", "");
+        return v == null ? "" : v.trim();
+    }
+
+    static String mirrorUrl(String prefix, String officialUrl) {
+        return PluginSources.mirrorUrl(prefix, officialUrl);
+    }
+
+    static List<String> candidateBasesFor(String source, String custom) {
+        return PluginSources.candidateBasesFor(source, custom);
+    }
+
+    static List<String> candidateBases(Context c) {
+        return PluginSources.candidateBasesFor(source(c), customBase(c));
+    }
+
+    static String hostOf(String url) { return PluginSources.hostOf(url); }
 
     public static File pluginDir(Context c) {
         return new File(c.getFilesDir(), "enhanced");
@@ -110,9 +153,49 @@ public final class EnhancedParser {
         return install(c, null);
     }
 
+    /** Try every configured download source in order. A mirror that is down,
+        times out, is rate-limited or serves a stale/wrong body is discarded
+        and the next one is tried; the official URL is always the last resort. */
     public static InstallResult install(Context c, Progress cb) throws Exception {
+        List<String> bases = candidateBases(c);
         InstallResult r = new InstallResult();
-        String base = baseUrl(c);
+        StringBuilder failures = new StringBuilder();
+        for (int i = 0; i < bases.size(); i++) {
+            String base = bases.get(i);
+            // M3 determinate progress must never decrease. Only the first
+            // candidate reports percentages; failovers use an indeterminate
+            // bar with an explanatory detail instead of rewinding 60% -> 10%.
+            final boolean primary = i == 0;
+            Progress p = primary ? cb : (stage, pct, detail) ->
+                    emit(cb, "备用源 · " + stage, -1,
+                            hostOf(base) + " · " + detail);
+            if (i > 0) {
+                emit(cb, "正在切换下载源", -1,
+                        "上一个源不可用，改用 " + hostOf(base));
+            }
+            try {
+                InstallResult one = installFrom(c, base, p);
+                if (one.ok) {
+                    one.message += "（源：" + hostOf(base) + "）";
+                    return one;
+                }
+                failures.append(hostOf(base)).append("：").append(one.message).append("；");
+            } catch (Throwable t) {
+                String m = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                failures.append(hostOf(base)).append("：").append(m).append("；");
+                Log.w(TAG, "source failed " + hostOf(base) + ": " + m);
+            }
+            File tmp = new File(pluginDir(c), APK_NAME + ".tmp");
+            if (tmp.isFile() && !tmp.delete()) Log.w(TAG, "tmp cleanup failed");
+        }
+        r.ok = false;
+        r.message = "所有下载源均失败：" + failures;
+        return r;
+    }
+
+    private static InstallResult installFrom(Context c, String base, Progress cb)
+            throws Exception {
+        InstallResult r = new InstallResult();
         if (!base.endsWith("/")) base += "/";
 
         emit(cb, "正在获取校验文件", 3, "读取 Release 公布的 SHA256");
@@ -132,13 +215,13 @@ public final class EnhancedParser {
         // Stream to disk while hashing: the plugin can be >100 MB and must
         // never be held in a byte[] on a phone.
         MessageDigest md = MessageDigest.getInstance("SHA-256");
-        emit(cb, "正在下载增强解析插件", 10, "准备连接…");
+        emit(cb, "正在下载增强解析插件", 10, "准备连接 " + hostOf(base) + "…");
         long size = downloadTo(new URL(base + APK_NAME), tmp, md, MAX_PLUGIN_BYTES, cb);
         emit(cb, "正在校验 SHA256", 88, "已接收 " + human(size) + " · 校验完整性");
         String actual = hex(md.digest());
         if (!expected.equalsIgnoreCase(actual)) {
             if (!tmp.delete()) Log.w(TAG, "rejected tmp delete failed");
-            r.message = "校验失败：下载包与 Release 公布的 SHA256 不一致，已丢弃";
+            r.message = "校验失败：下载包与公布的 SHA256 不一致，已丢弃";
             return r;
         }
 

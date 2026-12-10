@@ -160,6 +160,16 @@ def main():
         "value: 'paste'" in b and "taskProgress('kbImportProgress'" in b)
     rec("ASYNC", "scrim dismiss is wired",
         "scrimEl.addEventListener('click'" in b and "#scrim" in b)
+    rec("DOM", "v0.12.7 DOM balanced / snapshot scoped",
+        body.count('<div class="group-title">快照</div>') == 1 and
+        'id="sub-knowledge"' in body and
+        'id="sheet"' in body)
+    rec("DOM", "hidden attribute cannot be overridden",
+        "[hidden]{display:none!important}" in ship)
+    rec("DOM", "sheet is visibility-gated",
+        ".sheet{visibility:hidden" in ship and ".sheet.show{visibility:visible" in ship)
+    rec("ASYNC", "mirror download source is switchable",
+        "function openPluginSource()" in b and "act('plugin_source'" in b)
     rec("ASYNC", "drag never moves the tab container",
         "byId(HOME[view] || 'view-answer')" in b)
 

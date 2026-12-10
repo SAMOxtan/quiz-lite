@@ -345,6 +345,27 @@ public final class WebUiActivity extends Activity {
             "QL.log('WEBUI_V6_STEP import-chooser');" +
             "QL.log('WEBUI_V6_OK fixed-tab+scrim-dismiss+linear-progress+friendly-import');" +
             "}catch(e){QL.log('WEBUI_V6_FAILED '+e);}" +
+            // ---- v0.12.7 DOM INTEGRITY + MIRROR SOURCE PROBE ----
+            "try{" +
+            "var kbsec=document.getElementById('sub-knowledge');" +
+            "if(!kbsec||!kbsec.querySelector('#kbExport')||!kbsec.querySelector('#kbImportSnap'))" +
+            " throw new Error('snapshot block leaked out of sub-knowledge');" +
+            "var shv=document.getElementById('sheet');" +
+            "if(shv.parentElement.id!=='phone')" +
+            " throw new Error('sheet outside phone frame');" +
+            "document.getElementById('dlgCancel').click();" +
+            "if(shv.classList.contains('show')||getComputedStyle(shv).pointerEvents!=='none')" +
+            " throw new Error('hidden sheet is still reachable');" +
+            "var leaks=Array.prototype.filter.call(document.querySelectorAll('[hidden]')," +
+            " function(e){return getComputedStyle(e).display!=='none';});" +
+            "if(leaks.length) throw new Error('hidden elements visible: '+leaks.length);" +
+            "document.querySelector('[data-sub=\"knowledge\"]').click();" +
+            "document.querySelector('[data-plugin]').click();" +
+            "if(!/下载源/.test(document.getElementById('sheetOpts').textContent))" +
+            " throw new Error('plugin source entry missing');" +
+            "document.getElementById('dlgCancel').click();" +
+            "QL.log('WEBUI_V7_OK snapshot-scoped+sheet-clipped+mirror-source-ui');" +
+            "}catch(e){QL.log('WEBUI_V7_FAILED '+e);}" +
 
             "})()";
 

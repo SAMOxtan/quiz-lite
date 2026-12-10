@@ -19,7 +19,7 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.6', appearance: 'system', effectiveDark: false,
+    version: '0.12.7', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
@@ -432,7 +432,7 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.6', appearance: 'system', effectiveDark: false,
+      version: '0.12.7', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
@@ -1071,6 +1071,76 @@ function ok(name, cond, detail) {
   });
   ok('v0.12.6 #4: install starts with a live in-flight state',
      barDone.busy === true, JSON.stringify(barDone));
+
+  // ---- 4g. v0.12.7 DOM INTEGRITY + MIRROR SOURCE -----------------------
+  const dom27 = await page.evaluate(() => {
+    // Previous cases leave sheets open; __fresh() re-renders state but does
+    // NOT tear down overlay state. Isolate this measurement explicitly.
+    document.getElementById('dlgCancel').click();
+    window.__fresh({});
+    const counts = {};
+    for (const t of ['answer', 'data', 'appearance']) {
+      document.querySelector('[data-view="' + t + '"]').click();
+      counts[t] = (document.getElementById('scroll').innerText.match(/快照/g) || []).length;
+    }
+    document.querySelector('[data-sub="knowledge"]').click();
+    counts.knowledge = (document.getElementById('scroll').innerText.match(/快照/g) || []).length;
+    const sec = document.getElementById('sub-knowledge');
+    const sh = document.getElementById('sheet');
+    const wrap = document.querySelector('.wrap');
+    return {
+      counts,
+      inSection: !!sec.querySelector('#kbExport') && !!sec.querySelector('#kbImportSnap'),
+      sheetParent: sh.parentElement.id,
+      scrimParent: document.getElementById('scrim').parentElement.id,
+      sheetVisibility: getComputedStyle(sh).visibility,
+      sheetPointer: getComputedStyle(sh).pointerEvents,
+      wrapOverflow: getComputedStyle(wrap).overflow,
+      wrapScrollable: wrap.scrollHeight > wrap.clientHeight + 2,
+      hiddenLeaks: [...document.querySelectorAll('[hidden]')]
+        .filter(e => getComputedStyle(e).display !== 'none').map(e => e.id || e.className)
+    };
+  });
+  ok('v0.12.7 #1: 快照 appears ONLY in the knowledge page, never in any tab',
+     dom27.counts.answer === 0 && dom27.counts.data === 0 &&
+     dom27.counts.appearance === 0 && dom27.counts.knowledge >= 1 &&
+     dom27.inSection === true, JSON.stringify(dom27.counts));
+  ok('v0.12.7 #3: hidden picker is clipped inside the phone frame',
+     dom27.sheetParent === 'phone' && dom27.scrimParent === 'phone' &&
+     dom27.sheetVisibility === 'hidden' && dom27.sheetPointer === 'none' &&
+     dom27.wrapOverflow === 'hidden' && dom27.wrapScrollable === false &&
+     dom27.hiddenLeaks.length === 0,
+     JSON.stringify({p: dom27.sheetParent, v: dom27.sheetVisibility,
+       pe: dom27.sheetPointer, ov: dom27.wrapOverflow, leaks: dom27.hiddenLeaks}));
+
+  const src27 = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.querySelector('[data-plugin]').click();
+    const panel = [...document.querySelectorAll('#sheetOpts .opt3 .t')]
+      .map(e => e.textContent.trim());
+    const entry = [...document.querySelectorAll('#sheetOpts .opt3')]
+      .find(o => /下载源/.test(o.textContent));
+    if (!entry) return { panel, err: 'no source entry' };
+    entry.click();
+    const opts = [...document.querySelectorAll('#sheetOpts .opt3 .t')]
+      .map(e => e.textContent.trim());
+    window.__acts.length = 0;
+    const pick = [...document.querySelectorAll('#sheetOpts .opt3')]
+      .find(o => /gh-proxy\.com/.test(o.textContent));
+    if (pick) pick.click();
+    const act = window.__acts.filter(a => a.n === 'plugin_source').slice(-1)[0] || null;
+    document.getElementById('dlgCancel').click();
+    return { panel, opts, act };
+  });
+  ok('v0.12.7 #2: plugin sheet exposes a mirror download-source picker',
+     src27.panel.includes('下载源') && src27.opts.length === 5 &&
+     src27.opts.some(x => /ghproxy\.net/.test(x)) &&
+     src27.opts.some(x => /GitHub 官方直连/.test(x)),
+     JSON.stringify({panel: src27.panel, opts: src27.opts}));
+  ok('v0.12.7 #2: picking a mirror persists it through the native action',
+     !!src27.act && src27.act.p.value === 'https://gh-proxy.com/',
+     JSON.stringify(src27.act));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

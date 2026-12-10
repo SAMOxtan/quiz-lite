@@ -94,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.6");
+            put(o, "version", "0.12.7");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -216,7 +216,10 @@ public final class HybridBridge {
             put(o, "plugin", new JSONObject()
                     .put("installed", EnhancedParser.installed(app))
                     .put("version", EnhancedParser.installedVersion(app))
-                    .put("enabled", EnhancedParser.enabled(app)));
+                    .put("enabled", EnhancedParser.enabled(app))
+                    .put("source", EnhancedParser.source(app))
+                    .put("sourceLabel", EnhancedParser.sourceLabel(app))
+                    .put("baseUrl", EnhancedParser.baseUrl(app)));
 
             put(o, "active", profileJson(a, p.activeProfileId().equals(a.id)));
             JSONArray cfgs = new JSONArray();
@@ -400,6 +403,14 @@ public final class HybridBridge {
             case "rag_topk": {
                 prefs.setRagTopK(integer(p, "value", prefs.getRagTopK()));
                 return result(true, "");
+            }
+            case "plugin_source": {
+                String v = str(p, "value", EnhancedParser.SOURCE_AUTO);
+                if (!EnhancedParser.validSource(v)) {
+                    return result(false, "未知的下载源：" + v);
+                }
+                EnhancedParser.setSource(app, v);
+                return result(true, EnhancedParser.sourceLabel(app));
             }
             case "alpha": {
                 int v = integer(p, "value", prefs.getOverlayAlpha());
