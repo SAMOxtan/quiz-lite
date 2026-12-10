@@ -44,13 +44,25 @@ public class StartupSafetyTest {
     }
 
     @Test
-    public void mainActivityIsWrappedInSafeShell() throws Exception {
-        String m = read(SRC + "MainActivity.java");
-        assertTrue("reads previous crash", m.contains("CrashLog.readIfCurrent(this)"));
-        assertTrue("isolates setup", m.contains("private void setupFull()"));
-        assertTrue("catches setup Throwable", m.contains("catch (Throwable t)"));
-        assertTrue("setContentView guarded", m.contains("setContentView(R.layout.activity_main)"));
-        assertFalse("no decorView.post dialog", m.contains("getWindow().getDecorView().post"));
+    public void webUiIsTheOnlySettingsScreen() throws Exception {
+        // v0.12.5: MainActivity and the three native sub-pages are deleted.
+        // There is NO second settings UI to fall back to: a WebView kernel
+        // failure goes straight to the dependency-free crash screen.
+        String w = read(SRC + "WebUiActivity.java");
+        assertTrue("programmatic WebView", w.contains("new WebView(this)"));
+        assertTrue("no XML layout", !w.contains("setContentView(R.layout"));
+        assertTrue("fatal host condition -> safe screen",
+                w.contains("CrashLog.showSafeScreen"));
+        assertFalse("no divergent native fallback",
+                w.contains("MainActivity.class"));
+        String mf = read("app/src/main/AndroidManifest.xml");
+        assertFalse("MainActivity unregistered", mf.contains(".MainActivity\""));
+        assertFalse("KnowledgeActivity unregistered", mf.contains(".KnowledgeActivity\""));
+        assertFalse("HistoryActivity unregistered", mf.contains(".HistoryActivity\""));
+        assertFalse("FilterActivity unregistered", mf.contains(".FilterActivity\""));
+        assertTrue("accessibility settings points at the WebUI",
+                read(RES + "xml/quiz_accessibility.xml")
+                        .contains("com.samo.quizlite.WebUiActivity"));
     }
 
     @Test
@@ -70,18 +82,18 @@ public class StartupSafetyTest {
         assertTrue("SafeModeActivity declared", mf.contains(".SafeModeActivity"));
         assertTrue("pure platform theme",
                 mf.contains("android:theme=\"@android:style/Theme.Material.Light.NoActionBar\""));
-        // LAUNCHER must belong to SafeModeActivity, not MainActivity.
+        // LAUNCHER must belong to SafeModeActivity. WebUiActivity is the
+        // ONLY other Activity (the three native sub-pages are gone).
         int safe = mf.indexOf("android:name=\".SafeModeActivity\"");
         int launcher = mf.indexOf("android.intent.category.LAUNCHER");
-        int main = mf.indexOf("android:name=\".MainActivity\"");
         assertTrue("LAUNCHER found", launcher >= 0);
         assertTrue("LAUNCHER is after SafeModeActivity", safe >= 0 && safe < launcher);
-        assertTrue("LAUNCHER is before MainActivity", main < 0 || launcher < main);
-        assertTrue("MainActivity no longer exported", mf.contains(
-                "android:name=\".MainActivity\"\n            android:exported=\"false\""));
+        assertEquals("exactly two Activities registered", 2,
+                mf.split("<activity", -1).length - 1);
+        assertTrue("WebUiActivity is registered", mf.contains(".WebUiActivity"));
 
         String s = read(SRC + "SafeModeActivity.java");
-        assertTrue("forwards to MainActivity", s.contains("MainActivity.class"));
+        assertTrue("forwards to WebUiActivity", s.contains("WebUiActivity.class"));
         assertTrue("no XML layout", !s.contains("setContentView(R.layout"));
         assertTrue("reads crash log", s.contains("CrashLog.readIfCurrent(this)"));
     }

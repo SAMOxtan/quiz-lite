@@ -208,7 +208,7 @@ sheet_java = read("app/src/main/java/com/samo/quizlite/UiSheet.java")
 check("R.drawable.bg_sheet" in sheet_java and "R.drawable.bg_dialog" in sheet_java,
       "UiSheet must own both the sheet and the centred dialog surfaces")
 check('w.setBackgroundDrawableResource(R.drawable.bg_sheet)' in sheet_java,
-      "UiSheet must keep the single bottom-sheet surface (UiV5Test asserts it)")
+      "UiSheet must keep the single bottom-sheet surface")
 
 # ------------------------------- 6. NO literal styling, ANY attribute, ANY file
 # v0.11.2 only looked at three attribute spellings, so 52 dp/sp literals

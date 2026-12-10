@@ -610,15 +610,25 @@ public class QuizLogicTest {
         assertEquals(TriggerStyle.SHAPE_CIRCLE, TriggerStyle.normaliseShape("garbage"));
         assertEquals(TriggerStyle.SHAPE_ROUNDED, TriggerStyle.normaliseShape("rounded"));
         assertEquals("圆角方形", TriggerStyle.shapeLabel("rounded"));
+        // v0.12.5: the accent UI offers exactly two modes -- follow theme
+        // ("brand") or a user-picked custom colour. Presets live inside the
+        // colour panel as quick swatches, not as separate modes.
         assertEquals(TriggerStyle.COLOR_BRAND, TriggerStyle.normaliseColor(null));
-        assertEquals(3, TriggerStyle.indexOfColor("coral"));
-        assertEquals(0x5C6BC0, TriggerStyle.rgb("indigo", 0x123456));
+        assertEquals(TriggerStyle.COLOR_CUSTOM, TriggerStyle.normaliseColor("custom"));
+        assertEquals(TriggerStyle.COLOR_BRAND, TriggerStyle.normaliseColor("indigo"));
+        assertEquals(2, TriggerStyle.COLOR_MODES.length);
+        assertEquals("跟随主题", TriggerStyle.COLOR_LABELS[0]);
+        assertEquals("自定义", TriggerStyle.COLOR_LABELS[1]);
         assertEquals(0x123456, TriggerStyle.rgb("brand", 0x123456));
-        assertEquals(0xCC5C6BC0, TriggerStyle.argb("indigo", 0x123456, 0xCC));
+        assertEquals(0xA1B2C3, TriggerStyle.rgb("custom", 0x123456, 0xA1B2C3));
+        assertEquals(0xCCA1B2C3, TriggerStyle.argb("custom", 0x123456, 0xA1B2C3, 0xCC));
+        assertEquals("#A1B2C3", TriggerStyle.customHex(0xA1B2C3));
+        assertEquals(0xA1B2C3, TriggerStyle.parseHex("#a1b2c3", 0));
+        assertEquals(TriggerStyle.CUSTOM_DEFAULT, TriggerStyle.parseHex("oops", 0));
         assertEquals(TriggerStyle.key(56, "circle", "brand", 0xCC),
                 TriggerStyle.key(56, "circle", "brand", 0xCC));
-        assertFalse(TriggerStyle.key(56, "circle", "brand", 0xCC)
-                .equals(TriggerStyle.key(64, "circle", "brand", 0xCC)));
+        assertFalse(TriggerStyle.key(56, "circle", "custom", 0xA1B2C3, 0xCC)
+                .equals(TriggerStyle.key(56, "circle", "custom", 0xD4E5F6, 0xCC)));
         assertEquals(80, TriggerStyle.alphaPercent(0xCC));
     }
 
