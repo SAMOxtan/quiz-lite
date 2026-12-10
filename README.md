@@ -13,7 +13,7 @@
 > - 举一反三新增 **M5 持锁等待饿死跨线程回调** 10 条不变量，审计 **43/43 零 RISK**；静态断言改为只检查剥离注释后的活代码（又一次修掉「复盘注释被当成活代码」的误报）。
 > - 详见 [事故复盘](docs/engine-boot-lock-postmortem.md)。`versionCode 41 / versionName 0.12.9`，main 仍 v0.11.9 未动。
 >
-> ⚠️ **边界**：WasmGC / js-string-builtins 在这台兼容层 WebView 上不受支持这件事**没有被修好**，也不该假装修好。本轮让失败在几百毫秒内**准确**报出并立即走 whole-library 降级，不再空等 25 秒。
+> ⚠️ **边界（CI 实测）**：WasmGC / js-string-builtins 不受支持这件事**没有被修好**，也不该假装修好。本轮 CI 在 AOSP 模拟器上实测 `MS_ENGINE_BOOT_OK ready=False ms=2763` —— **连模拟器的 WebView 也不支持 WasmGC**，之前所有全绿只是用 Node 单独跑过 wasm ABI、从没在设备上验证引擎能启动。本轮让失败 **2.8 秒**内准确报出并立即走 whole-library 降级，不再空等 25 秒；没有取得任何 `ready=true` 的设备证据。
 >
 > **v0.12.8（2026-12-10）· 同类问题举一反三排查**
 >

@@ -54,7 +54,7 @@ t=25s+  wasmBase64() 终于拿到锁返回 → WebAssembly.instantiate 真正执
 | 2 | `wasmBase64()` 从 `synchronized (MoonseekIndex.this)` 改为**私有 `wasmLock`**，`wasmB64` 改 `volatile` | 消除具体死锁点；247 KB wasm 只读一次，不在 UI 线程编码 |
 | 3 | `fatal`（确定性硬失败：`onFatal` / WebView 创建失败）与 `note`（软状态）分离 | 超时只写中性 `note`，**不再写成 fatal、不再猜测 WasmGC**；真因优先且只记录一次 |
 | 4 | `status().message` 优先级：`ready → ""` / `fatal → note`；`ensureReady()` 先判 `if (ready)` 再判 `if (!fatal.isEmpty())` | 迟到的 `onReady` 会被承认，不会因一条 stale 失败被永久锁死 |
-| 5 | CI 新增 `probeEngineBoot()`（仅 `ql_selftest`）：后台线程真调 `ensureReady()` 并打 `MS_ENGINE_BOOT ready=… ms=… msg=…`；`tools/check_engine_boot.py` 硬闸门 | 旧实现必然 ≥25000ms 被拒；修后 AOSP 上应在数百毫秒 ready，不支持 WasmGC 的设备也必须在数秒内报**真因** |
+| 5 | CI 新增 `probeEngineBoot()`（仅 `ql_selftest`）：后台线程真调 `ensureReady()` 并打 `MS_ENGINE_BOOT ready=… ms=… msg=…`；`tools/check_engine_boot.py` 硬闸门 | 旧实现必然 ≥25000ms 被拒；修后实测 `ms=2763 / ready=false`（AOSP 模拟器 WebView 同样不支持 WasmGC，快速报出真因），不再有假超时 |
 
 `INIT_TIMEOUT_S` 仍保留 25 秒，作为「WebView 完全无回调」的最后防线；
 正常路径不再需要它。
@@ -66,7 +66,7 @@ t=25s+  wasmBase64() 终于拿到锁返回 → WebAssembly.instantiate 真正执
   不再先出现那条误导性的「启动超时」。
 - `QuizController` 的 whole-library 降级**立即**生效（原来要空等 25 秒才
   拿到异常再降级），答题不再有长空窗。
-- 支持 WasmGC 的设备：引擎正常在数百毫秒内 `onReady`，不再被人为拖到 25 秒。
+- 支持 WasmGC 的设备：理论上会在 WebView 冷启动后直接 `onReady`（不再被人为拖到 25 秒）。**但本轮没有取得任何 `ready=true` 的设备证据** —— CI 的 AOSP 模拟器与用户真机都报了 WasmGC 不支持，所以这一条只作为设计意图，不写成已验证结论。
 
 ## 五、举一反三：新增 M5 模式
 
@@ -94,7 +94,7 @@ t=25s+  wasmBase64() 终于拿到锁返回 → WebAssembly.instantiate 真正执
 | preflight / ui_contract / audit_surface | 176 / **759**（新增 §23 9 条）/ 43/43 |
 | Chromium 运行时 | 102/102（无回归） |
 | JVM 单测 | +2 纯 JDK 复现：旧模式确实阻塞 JavaBridge 400ms+，新模式立即返回；CI 真跑 |
-| 真设备探针 | `MS_ENGINE_BOOT` + `tools/check_engine_boot.py` 硬闸门：<8000ms、无「启动超时」、`ready=true` 或明确 WasmGC 真因 |
+| 真设备探针 | **实测 `MS_ENGINE_BOOT_OK ready=False ms=2763 real-cause-first no-fake-timeout`**；硬闸门要求 <8000ms、无「启动超时」、`ready=true` 或明确 WasmGC 真因 |
 | 编译/签名/冒烟 | CI 三 job 全绿 |
 
 ## 七、边界（不夸大）
@@ -102,8 +102,16 @@ t=25s+  wasmBase64() 终于拿到锁返回 → WebAssembly.instantiate 真正执
 - **WasmGC 内核限制未解决**：这台 BRA-AL00 的兼容层 WebView 是否支持
   WasmGC / js-string-builtins，App 侧无法修补；本轮只让失败**快速、准确**地
   报出来并立刻降级。若设备允许升级 Android System WebView，可自行尝试。
-- AOSP 模拟器只能证明「不再有假超时」与「引擎能在数秒内给出确定结论」，
-  证明不了 HarmonyOS 兼容层的具体缺失特性。
+- **CI 的 AOSP 模拟器 WebView 同样不支持 WasmGC / js-string-builtins**：实测
+  `ready=false ms=2763`，说明这台模拟器上引擎一直也是走 whole-library 降级。
+  换句话说，之前所有「全绿」不仅没测过 `ensureReady()` 的耗时，也**从没在设备上
+  验证过引擎能真的启动** —— wasm ABI 是用 Node 单独跑的。本轮把「真实启动耗时
+  与确定性结论」变成每次构建的硬闸门，但没有把 WebView 内核变支持。
+- 证明不了 HarmonyOS 兼容层具体缺失哪些 builtin；`logcat.txt` artifact 被沙盒出口
+  策略 403 挡住，原始 `msg=` 行没能直接读到，不过 `check_engine_boot.py` 在
+  `ready=false` 时**必须**匹配到「WasmGC 实例化失败」才会放行，所以真因可确定。
+- **降级仍是静默的**：`QuizController` catch 到 WasmGC 异常后自动切 whole-library，
+  界面上没有明确告诉用户「当前未启用本地检索」。这是既有设计，本轮没改，列为下一轮候选。
 - `MS_ENGINE_BOOT` 探针只在 CI selftest 模式运行，不影响正式版启动路径
   （引擎仍是懒加载，不会拖慢日常冷启动）。
 
