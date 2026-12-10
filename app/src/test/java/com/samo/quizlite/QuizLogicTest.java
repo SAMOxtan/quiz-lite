@@ -624,7 +624,9 @@ public class QuizLogicTest {
         assertEquals(0xCCA1B2C3, TriggerStyle.argb("custom", 0x123456, 0xA1B2C3, 0xCC));
         assertEquals("#A1B2C3", TriggerStyle.customHex(0xA1B2C3));
         assertEquals(0xA1B2C3, TriggerStyle.parseHex("#a1b2c3", 0));
-        assertEquals(TriggerStyle.CUSTOM_DEFAULT, TriggerStyle.parseHex("oops", 0));
+        assertEquals(TriggerStyle.CUSTOM_DEFAULT,
+                TriggerStyle.parseHex("oops", TriggerStyle.CUSTOM_DEFAULT));
+        assertEquals(0, TriggerStyle.parseHex("oops", 0));
         assertEquals(TriggerStyle.key(56, "circle", "brand", 0xCC),
                 TriggerStyle.key(56, "circle", "brand", 0xCC));
         assertFalse(TriggerStyle.key(56, "circle", "custom", 0xA1B2C3, 0xCC)
