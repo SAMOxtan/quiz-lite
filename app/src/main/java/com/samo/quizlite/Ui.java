@@ -115,28 +115,6 @@ public final class Ui {
                 && !(v instanceof android.widget.CheckedTextView);
     }
 
-    public static TextView pageTitle(Context c, String s) {
-        TextView t = new TextView(c);
-        t.setIncludeFontPadding(false);
-        t.setText(s);
-        t.setTextColor(color(c, R.color.text_primary));
-        t.setTextSize(sp(c, R.dimen.text_display));
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setPadding(0, 0, 0, dimen(c, R.dimen.space_1));
-        return t;
-    }
-
-    public static TextView sectionTitle(Context c, String s) {
-        TextView t = new TextView(c);
-        t.setIncludeFontPadding(false);
-        t.setText(s);
-        t.setTextColor(color(c, R.color.accent));
-        t.setTextSize(sp(c, R.dimen.text_title));
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setPadding(0, dimen(c, R.dimen.space_3), 0, dimen(c, R.dimen.space_1));
-        return t;
-    }
-
     public static TextView note(Context c, String s) {
         TextView t = new TextView(c);
         t.setIncludeFontPadding(false);
@@ -200,20 +178,6 @@ public final class Ui {
     public static View chip(Context c, String s) {
         return chip(c, s, false);
     }
-
-    /** .pill: 11sp bold, 4dp/9dp padding, ok/err surfaces. */
-    public static TextView pillBadge(Context c, String s, boolean warn) {
-        TextView t = new TextView(c);
-        t.setIncludeFontPadding(false);
-        t.setText(s);
-        t.setTextColor(color(c, warn ? R.color.fail_text : R.color.success_text));
-        t.setTextSize(sp(c, R.dimen.text_mini));
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setBackgroundResource(warn ? R.drawable.bg_pill_warn : R.drawable.bg_pill_ok);
-        t.setPadding(dimen(c, R.dimen.badge_pad_h), dimen(c, R.dimen.badge_pad_v), dimen(c, R.dimen.badge_pad_h), dimen(c, R.dimen.badge_pad_v));
-        return t;
-    }
-
     /**
      * The one place a dynamic-colour shape is created (theme dots, trigger
      * colour swatches). Geometry is uniform; only the fill is data-driven.
@@ -297,28 +261,5 @@ public final class Ui {
     /** .toast : the one dark pill used for every visible screen. */
     public static void toast(Context c, CharSequence s) {
         UiToast.show(c, s);
-    }
-
-    /** A row of equal-width 48dp tonal pill actions. */
-    public static View actionRow(Context c, String[] labels, Runnable[] actions) {
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dimen(c, R.dimen.badge_pad_v), 0, dimen(c, R.dimen.space_1));
-        for (int i = 0; i < labels.length; i++) {
-            TextView b = new TextView(c);
-            b.setText(labels[i]);
-            b.setTextColor(color(c, R.color.accent));
-            b.setTextSize(sp(c, R.dimen.text_label));
-            b.setGravity(Gravity.CENTER);
-            b.setBackgroundResource(R.drawable.bg_btn_tonal_ripple);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, dimen(c, R.dimen.touch_target), 1f);
-            lp.setMargins(dimen(c, R.dimen.badge_pad_v), 0, dimen(c, R.dimen.badge_pad_v), 0);
-            b.setLayoutParams(lp);
-            final Runnable a = actions[i];
-            b.setOnClickListener(v -> { Motion.press(v); if (a != null) a.run(); });
-            row.addView(b);
-        }
-        return row;
     }
 }

@@ -1,3 +1,22 @@
+> **v0.12.12（2026-12-10）· A/C/D 同类问题举一反三整改（B 按要求不动）**
+>
+> 按上一轮清单逐项处理，**没有引入新前端组件**，也没碰 B 类（旧设置项、取消导入、用表单值测试连接、过滤页统计管理）。
+>
+> - **A1 编辑大文件静默截断**：`kb_get` 现在明确返回 `hasFullText / fullChars / previewTruncated`，编辑框只拿 8000 字预览；保存时若正文**未改动**则 native 只更新元数据、保留私有全文文件，改动了才以编辑框为准并在结果里写明字数。
+> - **A2 `fullEndpoint` 无法启用**：连接表单新增「完整端点」开关，`fillForm` 回填、`saveForm` 回传、`config_save` 写回 profile（旧版原生页有，HTML 迁移时丢了）。
+> - **A3 暂存全文在 Activity 重建后失效**：`pendingImports` 改为 SharedPreferences 持久化 + 2h TTL + 孤儿文件回收，旋转 / 切主题后仍能保存全文，不再悄悄退回 8000 字预览。
+> - **A4 增强解析绕过质量门**：`parseImport` 现在流式跑 `ExtractionQuality.ofReader()`，内置 PDF 路径接回 `PdfScanProbe`，质量不合格**拒绝入库**并给出原因；`quality` 不再恒为 GOOD，质量标签 / 引擎 / 指标 / 表格数 / 解析说明全部在导入进度条与表单说明里可见。
+> - **A5 UI 说 64 MB、native 拒 >12 MB**：新增 `EnhancedParser.usable()` 作为唯一判定（已安装 + 已启用 + .so 存在），`state().importMaxMb` 与 `handleFile` 的暂存上限同源；加载失败时 UI 就显示 12 MB，不再撒谎。
+> - **C1/C2**：`state().version` 改读 `BuildConfig.VERSION_NAME`（页面底部会显示），插件版本 / 包大小改为真实值，清掉 `9.0 MB`、`约 9 MB`、`xberg 1.5.5` 等硬编码。
+> - **C3/C4**：规则类型提示移到 `FilterRule.TYPE_HINTS` + 越界安全的 `typeHint()`；建议去重抽成 `adviceAlreadyRule()` 一处。
+> - **C5**：快照导入改为流式暂存文件 + `MoonseekIndex.loadSnapshot(File)`，不再把 64 MB 同时放进 byte[] / String / Base64 三份拷贝；上限 24 MB 并明确提示。
+> - **C6**：文本清洗抽成纯 JDK 的 `DocumentParser.normaliseText()`（去 BOM / 控制符 / 行尾空格 / 连续空行 / 提取器调试串），可单测。
+> - **D1/D2/D3**：删掉 `data-kbgroup`、`data-swp`、`delProfile`、`saveRule`、`rulegroupNew` 等不可达分支；`state()` 不再写 4 个从未被读的字段；删除 33 个确认零引用的原生 UI 辅助方法（框架回调、JS 桥接口、单测引用的全部保留）。
+>
+> - **验证**：preflight 176 / 契约 **868**（新增 §26 把 A/C/D 锁成不变量）/ 表面审计 **63/63 零 gap** / 举一反三审计零 RISK / 真实 Chromium **117/117**（新增 7 条：编辑全文保护、fullEndpoint、质量结果显示、版本显示、真实包大小与统一上限、死分支无 JS 错误）/ JVM 单测 +3 / wasm 与 js 两套 ABI 冒烟；`versionCode 44 / versionName 0.12.12`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：B 类明确未改；`PdfScanProbe` 只在内置 PDF 路径生效（插件已自行解析 PDF）；质量门是"拒绝明显不可用文本"，不是 OCR；真机（BRA-AL00）的插件解析效果仍需你导入一次 xlsx 确认。三个附带链接（Maven Central / ima skills zip / Aether）解析服务仍失败，未纳入依据。
+>
 > **v0.12.11（2026-12-10）· 检索片段数对齐 / 增强解析真正生效 / 过滤规则补全**
 >
 > 三处都是「接线断了」，不是样式问题，也不靠改设计稿解决：

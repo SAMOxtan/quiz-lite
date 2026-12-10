@@ -701,6 +701,49 @@ public final class DocumentParser {
         return s.substring(0, MAX_OUTPUT_CHARS) + "\n[文件内容过长，导入时已截断]";
     }
 
+    /** v0.12.12 C6: ONE text normaliser, pure JDK so JVM tests can cover it.
+        Beyond character-level sanitize() this removes the structural noise
+        spreadsheet / PDF extractors leave behind: trailing spaces, blank
+        lines, repeated blank lines and debug tokens that used to be written
+        into the knowledge base as if they were content. */
+    public static void normaliseText(java.io.Reader in, java.io.Writer out)
+            throws java.io.IOException {
+        if (in == null || out == null) return;
+        java.io.BufferedReader r = in instanceof java.io.BufferedReader
+                ? (java.io.BufferedReader) in : new java.io.BufferedReader(in);
+        String line;
+        int blankRun = 0;
+        boolean first = true;
+        while ((line = r.readLine()) != null) {
+            String t = stripTrailing(sanitize(line));
+            if (t.isEmpty()) {
+                blankRun++;
+                continue;                     // leading / trailing blanks vanish
+            }
+            if (isDebugToken(t)) continue;    // "[共享字符串越界]" etc.
+            // A blank run becomes ONE blank line; consecutive text lines keep
+            // just the normal separator. Never more than one empty line.
+            if (!first) { out.write('\n'); if (blankRun > 0) out.write('\n'); }
+            out.write(t);
+            blankRun = 0;
+            first = false;
+        }
+    }
+
+    private static String stripTrailing(String s) {
+        int e = s.length();
+        while (e > 0 && (s.charAt(e - 1) == ' ' || s.charAt(e - 1) == '\u00A0'
+                || s.charAt(e - 1) == '\t')) e--;
+        return s.substring(0, e);
+    }
+
+    /** Debug relics from the legacy OOXML reader, never real document content. */
+    private static boolean isDebugToken(String t) {
+        return t.startsWith("[共享字符串") || t.startsWith("[公式未缓存")
+                || t.equals("[文件内容过长，导入时已截断]")
+                || t.startsWith("[ERR:") || t.startsWith("[WARN:");
+    }
+
     /** Friendly label for the import result dialog. */
     public static String qualityLabel(Quality q) {
         switch (q) {

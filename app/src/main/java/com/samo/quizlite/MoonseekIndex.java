@@ -570,6 +570,110 @@ public final class MoonseekIndex {
         return "wasm";
     }
 
+    /** v0.12.12 C5: staged-file entry point. The old path read the whole
+        snapshot into a byte[], converted it to a String, then base64-encoded
+        the byte[] again -- three full copies of a 64 MB file in the Java heap.
+        This overload streams the SAF-staged file once and keeps at most one
+        text buffer. Legacy byte[] entry is kept for JVM tests. */
+    public Status loadSnapshot(java.io.File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() == 0) {
+            throw new IllegalArgumentException("快照文件为空");
+        }
+        StringBuilder text = new StringBuilder();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.InputStreamReader(new java.io.FileInputStream(file),
+                        StandardCharsets.UTF_8))) {
+            char[] buf = new char[16384];
+            int n;
+            long chars = 0;
+            while ((n = r.read(buf)) > 0) {
+                text.append(buf, 0, n);
+                chars += n;
+                if (chars > MAX_SNAPSHOT_CHARS) {
+                    throw new IllegalArgumentException(
+                            "快照超过 " + (MAX_SNAPSHOT_CHARS / 1024 / 1024)
+                            + " MB 上限；请在本机重建索引后重新导出");
+                }
+            }
+        }
+        String candidate = text.toString().trim();
+        boolean looksB64 = candidate.length() > 32
+                && isBase64Prefix(candidate);
+        String b64;
+        if (looksB64) {
+            StringBuilder clean = new StringBuilder(candidate.length());
+            for (int i = 0; i < candidate.length(); i++) {
+                char c = candidate.charAt(i);
+                if (c != '\r' && c != '\n' && c != ' ' && c != '\t') clean.append(c);
+            }
+            b64 = clean.toString();
+        } else {
+            // Binary MSK3 from a PC build: bounded, one-shot read; HybridBridge
+            // no longer holds its own 64 MB copy of the same bytes.
+            byte[] raw = new byte[(int) Math.min(file.length(), MAX_SNAPSHOT_BYTES)];
+            try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+                int off = 0;
+                while (off < raw.length) {
+                    int n = in.read(raw, off, raw.length - off);
+                    if (n < 0) break;
+                    off += n;
+                }
+            }
+            b64 = Base64.encodeToString(raw, Base64.NO_WRAP);
+        }
+        return loadFromBase64(b64, snapshotKindFromBase64(b64));
+    }
+
+    public static final int MAX_SNAPSHOT_CHARS = 24 * 1024 * 1024;
+    public static final int MAX_SNAPSHOT_BYTES = 24 * 1024 * 1024;
+
+    private static boolean isBase64Prefix(String s) {
+        int n = Math.min(s.length(), 4096);
+        for (int i = 0; i < n; i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '/'
+                    || c == '=' || c == '\r' || c == '\n' || c == ' ' || c == '\t';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    private static String snapshotKindFromBase64(String b64) {
+        if (b64 == null || b64.isEmpty()) return "empty";
+        try {
+            int take = Math.min(b64.length(), 512);
+            // Align to a 4-char base64 quantum so the prefix decodes cleanly.
+            take -= take % 4;
+            String json = new String(
+                    java.util.Base64.getMimeDecoder().decode(b64.substring(0, take)),
+                    StandardCharsets.UTF_8);
+            if (json.contains("\"magic\":\"QLJS1\"")
+                    || json.contains("\"magic\": \"QLJS1\"")) return "js";
+        } catch (Throwable ignored) {}
+        return "wasm";
+    }
+
+    private Status loadFromBase64(String b64, String kind) throws Exception {
+        if ("js".equals(backend) && !"js".equals(kind)) {
+            throw new IllegalStateException(
+                "当前设备使用 JS 兼容引擎（QLJS1），无法导入 PC 构建的 MSK3 快照；"
+                + "请直接在本设备「重建索引」，或在支持 WasmGC 的设备导入");
+        }
+        if (!"js".equals(backend) && "js".equals(kind)) {
+            throw new IllegalStateException(
+                "该快照来自 JS 兼容引擎（QLJS1），当前设备使用 WasmGC 引擎；"
+                + "请在本机「重建索引」，或导入 MSK3 格式快照");
+        }
+        JSONObject data = exec("load", new JSONObject().put("b64", b64), 180);
+        writeSnapshot(b64);
+        deleteMeta();
+        docCount = data.optInt("count", 0);
+        JSONObject p = exec("ping", new JSONObject(), 20);
+        termCount = p.optInt("terms", 0);
+        return status();
+    }
+
     public Status loadSnapshot(byte[] fileBytes) throws Exception {
         if (fileBytes == null || fileBytes.length == 0) {
             throw new IllegalArgumentException("快照文件为空");

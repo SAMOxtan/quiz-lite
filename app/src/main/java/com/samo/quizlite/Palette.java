@@ -84,12 +84,4 @@ public final class Palette {
         return new int[]{start, center, end, accent, accentSoft, headerSub};
     }
 
-    public static int mix(int a, int b, float ratioB) {
-        float r = clamp(ratioB, 0f, 1f);
-        int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
-        int br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
-        return argb((int) (ar + (br - ar) * r),
-                (int) (ag + (bg - ag) * r),
-                (int) (ab + (bb - ab) * r));
-    }
 }

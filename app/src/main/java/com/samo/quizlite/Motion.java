@@ -101,26 +101,6 @@ public final class Motion {
         v.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(ENTER_MS).setInterpolator(decelerate()).start();
     }
-
-    /** Fade a group out before switching; never cross-fade two visible groups. */
-    public static void fadeOut(View v, Runnable after) {
-        if (v == null) { if (after != null) after.run(); return; }
-        if (reduced(v.getContext())) {
-            v.setAlpha(1f);
-            if (after != null) after.run();
-            return;
-        }
-        v.animate().cancel();
-        v.animate().alpha(0f)
-                .setDuration(EXIT_MS)
-                .setInterpolator(decelerate())
-                .withEndAction(() -> {
-                    v.setAlpha(1f);
-                    if (after != null) after.run();
-                })
-                .start();
-    }
-
     public static int dp(View v, int value) {
         return (int) (value * v.getContext().getResources().getDisplayMetrics().density);
     }

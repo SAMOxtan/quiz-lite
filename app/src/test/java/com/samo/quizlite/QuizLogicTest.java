@@ -1140,4 +1140,39 @@ public class QuizLogicTest {
         assertEquals(0, ScreenFilter.advice(seen,
                 Collections.singletonList("com.foo|id:banner")).size());
     }
+
+    // ------------------------------------------------------------ v0.12.12
+    @Test
+    public void normaliseTextRemovesStructuralNoise() {
+        String in = "标题  \n\n\n[共享字符串越界]\n正文\t\n\n\n结尾\n";
+        java.io.StringWriter out = new java.io.StringWriter();
+        try {
+            DocumentParser.normaliseText(new java.io.StringReader(in), out);
+        } catch (java.io.IOException e) {
+            fail("normaliseText threw: " + e);
+        }
+        assertEquals("标题\n\n正文\n\n结尾", out.toString());
+    }
+
+    @Test
+    public void normaliseTextStripsBomAndControlChars() {
+        String in = "\uFEFF第一行\u0001\n第二行\uFFFD\n";
+        java.io.StringWriter out = new java.io.StringWriter();
+        try {
+            DocumentParser.normaliseText(new java.io.StringReader(in), out);
+        } catch (java.io.IOException e) {
+            fail("normaliseText threw: " + e);
+        }
+        assertEquals("第一行\n第二行", out.toString());
+    }
+
+    @Test
+    public void ruleTypeHintsAreIndexSafe() {
+        assertEquals(FilterRule.TYPES.length, FilterRule.TYPE_HINTS.length);
+        for (String t : FilterRule.TYPES) {
+            assertNotNull(FilterRule.typeHint(t));
+            assertFalse(FilterRule.typeHint(t).isEmpty());
+        }
+        assertEquals("按此类型匹配读屏节点", FilterRule.typeHint("no_such_type"));
+    }
 }

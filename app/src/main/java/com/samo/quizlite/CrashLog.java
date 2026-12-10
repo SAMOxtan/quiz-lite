@@ -139,10 +139,6 @@ public final class CrashLog {
         return s;
     }
 
-    public static boolean hasCrash(Context app) {
-        return read(app) != null;
-    }
-
     public static void clear(Context app) {
         try { app.deleteFile(FILE); } catch (Throwable ignored) {}
     }

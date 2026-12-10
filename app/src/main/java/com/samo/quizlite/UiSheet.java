@@ -195,24 +195,6 @@ public final class UiSheet {
             } catch (Throwable ignored) {}
         }
     }
-
-    /** .rule-scope / .badge: 10.5sp bold, 8dp radius, one-line ellipsis. */
-    public static TextView scopeBadge(Activity a, String text, boolean appScoped) {
-        TextView t = new TextView(a);
-        t.setText(text);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setMaxWidth(Ui.dimen(a, R.dimen.scope_max_width));
-        t.setBackgroundResource(appScoped ? R.drawable.bg_scope_app : R.drawable.bg_scope);
-        t.setTextColor(Ui.color(a, appScoped ? R.color.accent : R.color.text_secondary));
-        t.setTextSize(Ui.sp(a, R.dimen.text_badge));
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        int ph = Ui.dimen(a, R.dimen.badge_pad_h);
-        int pv = Ui.dimen(a, R.dimen.badge_pad_v);
-        t.setPadding(ph, pv, ph, pv);   // left, top, right, bottom
-        return t;
-    }
-
     /** .radio: a 40dp hit area containing a 20dp circle from the shared layer.
      *  No unicode glyphs: OEM fonts used to render symbol "icons" at wildly different sizes. */
     public static TextView radio(Activity a, boolean on) {

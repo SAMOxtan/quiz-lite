@@ -205,13 +205,4 @@ public final class KnowledgeMatcher {
             default: return "未命中";
         }
     }
-
-    /** Human-readable binding summary for the list row. */
-    public static String bindingLabel(String raw) {
-        Set<String> set = parse(raw);
-        if (set.isEmpty()) return "未绑定（不会命中）";
-        List<String> out = new ArrayList<>();
-        for (String s : set) out.add("*".equals(s) ? "所有 App" : s);
-        return String.join("、", out);
-    }
 }

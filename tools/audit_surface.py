@@ -227,6 +227,34 @@ def main():
     rec("CONTROLS", "staged import id is a real DOM node",
         'id="kbFImportId"' in body and "S.ragTopKOptions" in b)
 
+    # -------------------------- v0.12.12 A/C/D sweep
+    rec("STATE", "version from BuildConfig, not a literal",
+        'put(o, "version", BuildConfig.VERSION_NAME)' in h and
+        'put(o, "version", "0.12.11")' not in h)
+    rec("STATE", "no unread state fields (D2)",
+        all('put(o, "%s",' % f not in h
+            for f in ("connTested", "accent", "enabled", "volumeTrigger")))
+    rec("STATE", "ONE import limit for UI and native (A5)",
+        'put(o, "importMaxMb", EnhancedParser.usable(app)' in h and
+        "S.importMaxMb" in b)
+    rec("STATE", "plugin size is real (C2)",
+        "pluginSizeLabel(app)" in h and "9.0 MB" not in b
+        and "约 9 MB" not in body)
+    rec("ACTIONS", "import runs a real quality gate (A4)",
+        "ExtractionQuality.ofReader(q)" in h and
+        "if (!metrics.usable())" in h and 'put(o, "qualityLabel"' in h)
+    rec("ACTIONS", "full text survives edit and recreation (A1/A3)",
+        'ks.upsert(e, (String) null)' in h and
+        "restorePendingImports();" in h and "PENDING_SP" in h)
+    rec("ACTIONS", "fullEndpoint is wired end to end (A2)",
+        'profile.fullEndpoint = p.optBoolean("fullEndpoint", false);' in h and
+        "payload.fullEndpoint" in b and 'id="fFullEndpoint"' in body)
+    rec("ACTIONS", "snapshot streams through a File (C5)",
+        "loadSnapshot(snap)" in h and "readUri(cr, uri, 64 * 1024 * 1024)" not in h)
+    rec("CONTROLS", "no unreachable TARGET attrs (D1)",
+        "data-kbgroup" not in b and "data-swp" not in b and
+        "case 'delProfile'" not in b and "case 'saveRule'" not in b)
+
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
     rec("TRUST", "ONE render path uses the SAME source",
         'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)

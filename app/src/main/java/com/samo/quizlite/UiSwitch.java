@@ -65,8 +65,6 @@ public class UiSwitch extends CompoundButton {
         }
     }
 
-    public void setSummary(String s) { summary = s; invalidate(); }
-
     @Override
     public boolean performClick() {
         Motion.press(this);

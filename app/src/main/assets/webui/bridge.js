@@ -227,6 +227,9 @@
     window.__qlApplyTheme(S.effectiveDark);
     renderPerm(); renderModel(); renderAppearance(); renderPlugin();
     renderCounts(); renderLists(); renderDetailStatus(); renderSuggestions();
+    // C1/D2: version is read, not just written; it comes from BuildConfig.
+    setText('appVersionNote', '当前版本 v' + (S.version || '?')
+      + ' · 所有改动实时写入并立即刷新悬浮按钮与答案卡，无需额外操作。');
   }
   function renderPerm() {
     var granted = (S.a11y ? 1 : 0) + (S.overlay ? 1 : 0);
@@ -414,7 +417,11 @@
     var line = byId('kbPluginLine');
     if (line) {
       var src = p.sourceLabel ? ' · ' + p.sourceLabel : '';
-      line.textContent = p.installed ? '已安装 v' + (p.version || '?') + ' · 9.0 MB' + src
+      // C2: real size from the APK, never a hardcoded number.
+      var sz = p.sizeLabel ? ' · ' + p.sizeLabel : '';
+      var bad = (p.installed && p.usable === false) ? ' · 自检未通过' : '';
+      line.textContent = p.installed
+        ? '已安装 v' + (p.version || '?') + sz + bad + src
         : '未安装 · 安装后可解析 PDF / Office' + src;
     }
     var en = byId('kbPluginEnable');
@@ -538,6 +545,10 @@
     });
     // state() never carries the plaintext key. An empty field means "keep the
     // stored key" (native config_save falls back to profile.apiKey).
+    // A2: profileJson exposes fullEndpoint; wire it into the form so a
+    // complete /chat/completions URL can actually be enabled.
+    var fe = byId('fFullEndpoint');
+    if (fe) { fe.classList.toggle('on', !!c.fullEndpoint); }
     var fk = byId('fKey');
     if (fk) {
       fk.value = '';
@@ -576,6 +587,8 @@
     // Only transmit a key the user actually typed; empty => keep stored key.
     var typedKey = (byId('fKey') || {}).value || '';
     if (typedKey) { payload.apiKey = typedKey; }
+    var fe = byId('fFullEndpoint');
+    payload.fullEndpoint = !!(fe && fe.classList.contains('on'));
     var r = act('config_save', payload);
     if (r.ok) { refresh(); toast('已保存并启用'); showView('answer'); }
     else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
@@ -678,7 +691,7 @@
       installRunning = true;
       if (main) { main.dataset.busy = '1'; main.disabled = true; main.textContent = '安装中…'; }
       if (en) { en.disabled = true; }
-      // The version gate runs BEFORE the 9 MB download. Do not claim a
+      // The version gate runs BEFORE the plugin download. Do not claim a
       // download (or paint a fake 0% determinate bar) until native actually
       // emits a __progress event; an identical version never downloads.
       taskProgress('kbPluginProgress', {
@@ -812,11 +825,22 @@
   function kbForm(title, e, onSave, cap) {
     var id = e && e.id ? e.id : '';
     var importId = e && e.importId ? e.importId : '';
-    // A STATIC hidden node (in the shipped DOM), so the contract can prove
-    // the id resolves. Always reset it: editing an existing library must not
-    // inherit a stale staged import from a previous file.
+    // A1: remember EXACTLY what the textarea was filled with, and whether a
+    // private full-text file backs it. Static hidden nodes (in the shipped
+    // DOM) keep the ids resolvable for the contract.
+    var origText = (e && e.content != null) ? String(e.content) : '';
+    var hasFull = !!(e && e.hasFullText);
+    var fullChars = (e && e.fullChars) || 0;
     var hidden = byId('kbFImportId');
     if (hidden) { hidden.value = importId; }
+    var ot = byId('kbFOrigText'); if (ot) { ot.value = origText; }
+    var hf = byId('kbFHasFull'); if (hf) { hf.value = hasFull ? '1' : ''; }
+    var fc = byId('kbFFullChars'); if (fc) { fc.value = String(fullChars); }
+    var editorCap = cap || '编辑后保存，索引会自动增量更新';
+    if (hasFull && fullChars > 0) {
+      editorCap = '全文 ' + fullChars + ' 字，下方为预览；不改动正文直接保存可保留全文，'
+        + '修改正文则以编辑框内容为准';
+    }
     openSheet(title,
       '<div class="field"><label>名称</label><input class="input" id="kbFName" ' +
         'value="' + esc(e ? e.name : '') + '" placeholder="例如：产品术语表"></div>' +
@@ -832,17 +856,21 @@
         var text = (byId('kbFText') || {}).value || '';
         if (!name.trim()) { toast('请填写名称'); return false; }
         if (!text.trim()) { toast('资料内容不能为空'); return false; }
-        // importId lets native persist the FULL staged document when the
-        // preview was not edited. Editing the textarea wins over the file.
+        // A1: an UNCHANGED editor preview must NOT be written back as the
+        // full text (that silently truncated big documents to 8000 chars).
+        var orig = (byId('kbFOrigText') || {}).value || '';
+        var unchanged = !!id && text === orig;
+        var hasFull = (byId('kbFHasFull') || {}).value === '1';
         var r = act(id ? 'kb_update' : 'kb_add', {
           id: id, name: name.trim(), packages: pkg.trim(), content: text,
-          enabled: true, importId: (byId('kbFImportId') || {}).value || ''
+          enabled: true, importId: (byId('kbFImportId') || {}).value || '',
+          contentUnchanged: unchanged, hasFullText: hasFull
         });
         if (!r.ok) { toast(r.msg || '保存失败'); return false; }
         closeOverlays(); refresh();
         toast((id ? '已更新资料' : '已添加资料') + '，索引正在增量更新');
         return true;
-      }, cap || '编辑后保存，索引会自动增量更新');
+      }, editorCap);
   }
   function openKbEditor(id) {
     var r = act('kb_get', { id: id });
@@ -857,7 +885,9 @@
     // With the enhanced plugin enabled the native stage limit is 64 MB, not
     // 12 MB. Same "UI says one bound, native uses another" class as the topK
     // bug -- derive the number from state instead of hardcoding it.
-    var maxMb = (S.plugin && S.plugin.enabled) ? 64 : 12;
+    // A5: ONE source. state().importMaxMb is derived from the SAME
+    // EnhancedParser.usable() predicate that sets the native stage limit.
+    var maxMb = (S && S.importMaxMb) || 12;
     openSheet('导入资料', opts([
       { value: 'file', label: '从手机选择文件',
         note: 'xlsx / docx / csv / txt / md / pdf · 单个 ≤ ' + maxMb + ' MB' },
@@ -887,7 +917,9 @@
       }
       taskProgress('kbImportProgress', {
         label: '正在打开文件选择器…', pct: null,
-        detail: '选好文件后自动读取并解析，可中途取消'
+        // B4 (cancel UI) is deliberately NOT implemented in this round; do
+        // not claim a cancellation affordance that does not exist.
+        detail: '单个 ≤ ' + maxMb + ' MB · 选好文件后自动读取并解析'
       });
       pickFile('kb_import_file', function (res) {
         if (!res.ok) {
@@ -898,18 +930,24 @@
           return;
         }
         var safeName = cleanName(res.name);
+        // A4: quality / engine / metrics were returned by native but never
+        // shown. Surface them in the EXISTING progress detail -- no new card.
+        var facts = [res.qualityLabel || res.quality || '',
+          res.detected || '', res.verdict || '', res.metrics || '',
+          (res.tables > 0 ? res.tables + ' 张表格' : ''), res.note || '']
+          .filter(function (x) { return !!x; }).join(' · ');
         taskProgress('kbImportProgress', {
           state: 'ok', label: '已解析 ' + safeName,
-          detail: '请在下方核对内容后保存；不会自动写入知识库'
+          detail: facts || '请在下方核对内容后保存；不会自动写入知识库'
         });
         var cap = '来自 ' + safeName + ' · 可改名后再保存';
         if (res.importId && res.truncated) {
           cap = '来自 ' + safeName + ' · 全文 ' + (res.fullChars || 0) +
             ' 字，下方为预览；不改内容则保存完整文本';
         }
-        if (res.engine === 'enhanced') {
-          cap += ' · 已使用增强解析插件';
-        }
+        if (res.engine === 'enhanced') { cap += ' · 已使用增强解析插件'; }
+        if (res.qualityLabel) { cap += ' · ' + res.qualityLabel; }
+        if (res.metrics) { cap += ' · ' + res.metrics; }
         kbForm('确认导入', {
           name: safeName, packages: '', content: res.text || '',
           importId: res.importId || ''
@@ -1048,7 +1086,8 @@
 
   // ---------------------------------------------------------------- binding
   var TARGET = 'button, [data-view], [data-sub], [data-activate], [data-copy], ' +
-    '[data-plugin], [data-kbgroup], [data-profile], [data-perm], [data-swp], ' +
+    '[data-plugin], [data-profile], [data-perm], ' +
+    '[data-full-endpoint], ' +
     '[data-sheet], [data-chip], [data-kbfilter], [data-rulefilter], [data-hfilter], ' +
     '[data-rule-del], [data-rule-add], [data-ruletype], [data-rulegroup], ' +
     '[data-theme], [data-val], [data-kbid], ' +
@@ -1286,6 +1325,10 @@
         closeOverlays(); refresh(); toast('已添加规则');
         return;
       }
+      if (ds.fullEndpoint !== undefined) {
+        el.classList.toggle('on');
+        return;
+      }
       if (ds.ruletype) {
         $$('[data-ruletype]').forEach(function (b) {
           b.classList.toggle('on', b === el);
@@ -1415,11 +1458,7 @@
         return;
       }
       if (ds.plugin !== undefined) { openPluginPanel(); return; }
-      if (ds.kbgroup) { openRagOptions(); return; }
       if (ds.profile) { openDetail(ds.profile); return; }
-      if (ds.rulegroupNew || ds.ruleon !== undefined) {
-        el.classList.toggle('on'); return;
-      }
 
       switch (el.id) {
         case 'backBtn': goBack(); break;
@@ -1430,8 +1469,6 @@
           var np = act('config_new', {});
           if (np.ok) { refresh(); editingId = np.id; fillForm(np.config || {}); showView('detail'); renderProfiles(); }
           else { toast(np.msg || '新建失败'); }
-          break;
-        case 'delProfile':   // legacy anchor; per-row delete is data-del-profile
           break;
         case 'testConn': case 'fetchModels': testConnection(); break;
         case 'goKnowledge': openSub('knowledge'); break;
@@ -1461,7 +1498,7 @@
           }); break;
         case 'kbPluginEnable': pluginAction('plugin_toggle'); break;
         case 'kbPluginMain': pluginAction(S.plugin && S.plugin.installed ? 'plugin_update' : 'plugin_install'); break;
-        case 'newRule': case 'saveRule': openRuleForm(); break;
+        case 'newRule': openRuleForm(); break;
         case 'acceptSuggest': {
           var sugA = (S.suggestions || [])[0] || {};
           var ar = act('rule_accept', { id: sugA.id || '' });

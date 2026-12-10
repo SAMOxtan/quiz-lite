@@ -52,10 +52,4 @@ public final class FilterRuleStore {
         for (FilterRule r : load(c)) if (r.enabled) n++;
         return n;
     }
-
-    /** Load a ready-to-use filter for a foreground package. Never throws. */
-    public static ScreenFilter forForeground(Context c, String pkg) {
-        try { return new ScreenFilter(load(c), pkg); }
-        catch (Throwable t) { return new ScreenFilter(new ArrayList<>(), pkg); }
-    }
 }

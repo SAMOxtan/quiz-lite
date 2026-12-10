@@ -162,15 +162,6 @@ public final class ThemeColors {
         }
     }
 
-    public static int statusBarHeight(Context c) {
-        int fallback = dp(c, 24);
-        try {
-            int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
-            if (id > 0) fallback = c.getResources().getDimensionPixelSize(id);
-        } catch (Throwable ignored) {}
-        return Math.max(fallback, dp(c, 16));
-    }
-
     public static int navigationBarHeight(Context c) {
         int fallback = dp(c, 48);
         try {

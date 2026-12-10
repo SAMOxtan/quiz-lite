@@ -170,25 +170,6 @@ public class HistoryStore extends SQLiteOpenHelper {
         }
         return out;
     }
-
-    /** Distinct foreground packages seen in history, newest first. Used by the binding picker. */
-    public List<String> distinctPackages() {
-        Cursor c = getReadableDatabase().rawQuery(
-                "SELECT pkg, MAX(ts) AS last FROM " + TABLE
-                        + " WHERE pkg IS NOT NULL AND pkg <> '' GROUP BY pkg"
-                        + " ORDER BY last DESC LIMIT 30", null);
-        List<String> out = new ArrayList<>();
-        try {
-            while (c.moveToNext()) {
-                String p = c.getString(0);
-                if (p != null && !p.trim().isEmpty()) out.add(p.trim());
-            }
-        } finally {
-            c.close();
-        }
-        return out;
-    }
-
     private static String cap(String s, int max) {
         if (s == null) return "";
         return s.length() > max ? s.substring(0, max) + "…" : s;

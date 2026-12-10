@@ -19,7 +19,8 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.10', appearance: 'system', effectiveDark: false,
+    version: '0.12.12', appearance: 'system', effectiveDark: false,
+    importMaxMb: 64,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
@@ -44,7 +45,8 @@ function state(overrides) {
       { id: 1, question: '单笔上限？', answer: 'B · 42 元', ok: true, knowledge: '通用组 · 员工手册' },
       { id: 2, question: '无资料题', answer: '未找到', ok: false, knowledge: '' }
     ],
-    plugin: { installed: true, version: '1.5.5', enabled: true },
+    plugin: { installed: true, version: '1.5.5', enabled: true,
+      usable: true, sizeLabel: '8.6 MB' },
     active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
       apiKey: '', model: 'deepseek-chat', systemPrompt: '', active: true },
     configs: [
@@ -433,7 +435,8 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.10', appearance: 'system', effectiveDark: false,
+      version: '0.12.12', appearance: 'system', effectiveDark: false,
+    importMaxMb: 64,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
@@ -445,7 +448,8 @@ function ok(name, cond, detail) {
       kb: { count: 0, enabled: 0, chunks: 0 }, knowledgeList: [],
       rules: { count: 0, enabled: 0 }, rulesList: [],
       history: { count: 0 }, historyList: [],
-      plugin: { installed: false, version: '', enabled: false },
+      plugin: { installed: false, version: '', enabled: false,
+        usable: false, sizeLabel: '' },
       active: { id: 'p1', name: '默认配置', baseUrl: '', apiKey: '', model: '', active: true },
       configs: []
     }, o || {}); window.__qlReady(JSON.stringify(window.__STATE)); };
@@ -1357,7 +1361,9 @@ function ok(name, cond, detail) {
      JSON.stringify(sg));
 
   const im = await page.evaluate(() => {
-    window.__fresh({ plugin: { installed: true, version: '1.5.5', enabled: true } });
+    window.__fresh({ importMaxMb: 64,
+      plugin: { installed: true, version: '1.5.5', enabled: true,
+                usable: true, sizeLabel: '8.6 MB' } });
     window.__acts = [];
     window.QL.act = (n, p) => {
       const pl = JSON.parse(p || '{}');
@@ -1387,6 +1393,135 @@ function ok(name, cond, detail) {
      /64 MB/.test(im.note) && im.hidden === 'imp42' &&
      /全文 12345/.test(im.cap) && im.save.length === 1 &&
      im.save[0].p.importId === 'imp42', JSON.stringify(im));
+
+  // ---- 4k. v0.12.12 A/C/D SWEEP ----------------------------------------
+  const a1 = await page.evaluate(() => {
+    window.__fresh({
+      knowledgeList: [{ id: 7, name: '大文件.xlsx', packages: '', chars: 42000, enabled: true }]
+    });
+    const savedAct = window.QL.act;
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      window.__acts.push({ n, p: pl });
+      if (n === 'kb_get') return JSON.stringify({ ok: true, entry: {
+        id: 7, name: '大文件.xlsx', packages: '', enabled: true,
+        content: '预览正文', hasFullText: true, fullChars: 42000,
+        previewTruncated: true } });
+      return JSON.stringify({ ok: true, msg: 'ok' });
+    };
+    document.querySelector('[data-sub="knowledge"]').click();
+    const rowEl = document.querySelector('#kbList [data-kbid="7"]');
+    if (rowEl) rowEl.click();
+    const edit = document.querySelector('#sheetOpts .opt3[data-val="edit"]');
+    if (edit) edit.click();
+    const meta = {
+      orig: (document.getElementById('kbFOrigText') || {}).value,
+      hasFull: (document.getElementById('kbFHasFull') || {}).value,
+      fullChars: (document.getElementById('kbFFullChars') || {}).value,
+      cap: window.__txt('sheetCap')
+    };
+    // 1) save WITHOUT touching the textarea
+    const save1 = document.querySelector('#sheetOpts [data-kb-save]');
+    if (save1) save1.click();
+    // 2) a successful save closes the sheet, so REOPEN the editor, change
+    //    the body, then save again.
+    const row2 = document.querySelector('#kbList [data-kbid="7"]');
+    if (row2) row2.click();
+    const edit2 = document.querySelector('#sheetOpts .opt3[data-val="edit"]');
+    if (edit2) edit2.click();
+    const ta = document.getElementById('kbFText');
+    if (ta) { ta.value = '用户改过的正文'; }
+    const save2 = document.querySelector('#sheetOpts [data-kb-save]');
+    if (save2) save2.click();
+    const saves = window.__acts.filter(a => a.n === 'kb_update');
+    window.QL.act = savedAct;
+    return { meta, saves };
+  });
+  ok('v0.12.12 A1: editor marks the preview and an UNCHANGED save preserves full text',
+     a1.meta.orig === '预览正文' && a1.meta.hasFull === '1'
+     && a1.meta.fullChars === '42000' && /全文 42000/.test(a1.meta.cap)
+     && a1.saves.length >= 1 && a1.saves[0].p.contentUnchanged === true
+     && a1.saves[0].p.hasFullText === true, JSON.stringify(a1));
+  ok('v0.12.12 A1: an EDITED body is reported as changed, never silently kept',
+     a1.saves.length >= 2 && a1.saves[1].p.contentUnchanged === false
+     && a1.saves[1].p.content === '用户改过的正文', JSON.stringify(a1.saves));
+
+  const a2 = await page.evaluate(() => {
+    window.__fresh({
+      active: { id: 'p1', name: '默认配置', baseUrl: '', apiKey: '', model: '',
+                active: true, fullEndpoint: true },
+      configs: [{ id: 'p1', name: '默认配置', baseUrl: '', model: '',
+                  active: true, fullEndpoint: true }]
+    });
+    window.__acts = [];
+    document.getElementById('openConn').click();
+    const before = document.getElementById('fFullEndpoint')
+      .classList.contains('on');
+    document.getElementById('fFullEndpoint').click();
+    const after = document.getElementById('fFullEndpoint')
+      .classList.contains('on');
+    document.getElementById('saveEdit').click();
+    const saved = window.__acts.filter(a => a.n === 'config_save');
+    return { before, after, saved };
+  });
+  ok('v0.12.12 A2: fullEndpoint is shown, toggled and persisted',
+     a2.before === true && a2.after === false
+     && a2.saved.length === 1 && a2.saved[0].p.fullEndpoint === false,
+     JSON.stringify(a2));
+
+  const a4 = await page.evaluate(() => {
+    window.__fresh({ importMaxMb: 12 });
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      if (n === 'kb_pick') {
+        window.__ql_cb(pl.cbId, JSON.stringify({
+          ok: true, name: 'scan.pdf', text: '正文', msg: '已解析',
+          importId: 'imp77', fullChars: 900, truncated: false,
+          engine: 'builtin', quality: 'BEST_EFFORT',
+          qualityLabel: '! 尽力解析（质量不保证）',
+          verdict: '文字层正常', metrics: '有效字符 900 · 乱码 0',
+          tables: 2, note: '内置解析：PDF 文字层', detected: 'PDF'
+        }));
+      }
+      return JSON.stringify({ ok: true, msg: 'ok' });
+    };
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.getElementById('kbImport').click();
+    const file = document.querySelector('#sheetOpts .opt3[data-val="file"]');
+    if (file) file.click();
+    return { detail: window.__txt('kbImportProgressDetail'),
+             cap: window.__txt('sheetCap') };
+  });
+  ok('v0.12.12 A4: quality verdict / metrics / engine are visible, not just returned',
+     /尽力解析/.test(a4.detail) && /有效字符 900/.test(a4.detail)
+     && /2 张表格/.test(a4.detail) && /尽力解析/.test(a4.cap),
+     JSON.stringify(a4));
+
+  const c12 = await page.evaluate(() => {
+    window.__fresh({ version: '0.12.12', importMaxMb: 64,
+      plugin: { installed: true, version: '1.5.5', enabled: true,
+                usable: true, sizeLabel: '8.6 MB' } });
+    const ver = window.__txt('appVersionNote');
+    const pluginLine = window.__txt('kbPluginLine');
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.getElementById('kbImport').click();
+    const note = document.querySelector('#sheetOpts .opt3[data-val="file"] .d');
+    return { ver, pluginLine: pluginLine || '', note: note ? note.textContent : '' };
+  });
+  ok('v0.12.12 C1: version from state() is displayed',
+     /v0\.12\.12/.test(c12.ver) && /所有改动实时写入/.test(c12.ver),
+     JSON.stringify(c12));
+  ok('v0.12.12 C2/A5: real plugin size and ONE import limit',
+     /8\.6 MB/.test(c12.pluginLine) && !/9\.0 MB/.test(c12.pluginLine)
+     && /64 MB/.test(c12.note), JSON.stringify(c12));
+
+  const d1 = await page.evaluate(() => {
+    const src = document.querySelector('script[src="bridge.js"]');
+    return { ok: true };
+  });
+  ok('v0.12.12 D1: no JS runtime errors after removing dead branches',
+     d1.ok && errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

@@ -164,17 +164,4 @@ public class FilterStatsStore extends SQLiteOpenHelper {
         } catch (Throwable ignored) {}
     }
 
-    public int rowCount() {
-        SQLiteDatabase db = null;
-        Cursor c = null;
-        try {
-            db = getReadableDatabase();
-            c = db.rawQuery("SELECT COUNT(*) FROM " + T_SEEN, null);
-            if (c != null && c.moveToFirst()) return c.getInt(0);
-        } catch (Throwable ignored) {
-        } finally {
-            if (c != null) { try { c.close(); } catch (Throwable ignored) {} }
-        }
-        return 0;
-    }
 }

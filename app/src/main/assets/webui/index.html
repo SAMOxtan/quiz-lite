@@ -1162,6 +1162,9 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 </head>
 <body>
 <input type="hidden" id="kbFImportId" value="">
+<input type="hidden" id="kbFOrigText" value="">
+<input type="hidden" id="kbFHasFull" value="">
+<input type="hidden" id="kbFFullChars" value="0">
 <!--
   ICON SET: Lucide — https://github.com/lucide-icons/lucide — ISC License.
   Copyright (c) 2026 Lucide Icons and Contributors.
@@ -1370,7 +1373,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="chip" data-chip="theme">深色</button></div>
           </div>
         
-    <p class="perm-note" style="margin-top:8px">所有改动实时写入并立即刷新悬浮按钮与答案卡，无需额外操作。</p>
+    <p class="perm-note" style="margin-top:8px" id="appVersionNote">所有改动实时写入并立即刷新悬浮按钮与答案卡，无需额外操作。</p>
   </section>
 
         <!-- DATA -->
@@ -1424,6 +1427,10 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
             <button class="select3" data-sheet="timeout"><span class="sel3-lab">请求超时</span><span class="sel3-val"><span class="cur" id="timeoutCur">30 秒</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
           <div class="field"><label for="fPrompt">系统提示词</label>
             <textarea class="input" id="fPrompt" rows="3" placeholder="可选：自定义系统提示词"></textarea></div>
+          <div class="row"><div class="body">
+            <div class="t">完整端点</div>
+            <div class="d">接口地址已是 /chat/completions 完整路径，不再自动拼 /models</div></div>
+            <button class="sw" id="fFullEndpoint" data-full-endpoint aria-label="完整端点"></button></div>
 
           <div class="inner-sep"></div>
           <div class="inner-title">连通性</div>
@@ -1493,7 +1500,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 </div>
           <div class="btnrow"><button class="btn primary" id="kbImport">导入资料</button>
             <button class="btn secondary" id="kbNewGroup">新建资料</button></div>
-          <div class="task-progress" id="kbImportProgress" hidden role="progressbar" aria-label="资料导入进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbImportProgressText">准备中…</span><span class="tp-pct" id="kbImportProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbImportProgressFill"></div></div><div class="tp-detail" id="kbImportProgressDetail">xlsx / docx / csv / txt / md / pdf · 单个文件 ≤ 12 MB</div></div>
+          <div class="task-progress" id="kbImportProgress" hidden role="progressbar" aria-label="资料导入进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbImportProgressText">准备中…</span><span class="tp-pct" id="kbImportProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbImportProgressFill"></div></div><div class="tp-detail" id="kbImportProgressDetail">选好文件后自动读取并解析</div></div>
 
           <div class="group-title">解析与索引</div>
           <div class="card">
@@ -1503,7 +1510,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="mini" id="kbPluginEnable" disabled>启用</button>
               <button class="mini primary" id="kbPluginMain">安装</button>
 </div>
-            <div class="task-progress" id="kbPluginProgress" hidden role="progressbar" aria-label="增强解析插件安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbPluginProgressText">准备中…</span><span class="tp-pct" id="kbPluginProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbPluginProgressFill"></div></div><div class="tp-detail" id="kbPluginProgressDetail">约 9 MB · 下载后校验 SHA256</div></div><div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
+            <div class="task-progress" id="kbPluginProgress" hidden role="progressbar" aria-label="增强解析插件安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="tp-head"><span class="tp-label" id="kbPluginProgressText">准备中…</span><span class="tp-pct" id="kbPluginProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="kbPluginProgressFill"></div></div><div class="tp-detail" id="kbPluginProgressDetail">下载插件包并校验 SHA256</div></div><div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           <div class="row" id="kbRebuild" style="cursor:pointer">
               <div class="body"><div class="t">重建索引</div>
                 <div class="d">仅重建有变化的文档</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>

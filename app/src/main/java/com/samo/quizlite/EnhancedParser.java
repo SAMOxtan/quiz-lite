@@ -128,6 +128,35 @@ public final class EnhancedParser {
         return sp(c).getString("version", "");
     }
 
+    /** v0.12.12 A5: ONE predicate decides BOTH the UI's import-size hint and
+        the native stage limit. `enabled` alone used to promise 64 MB even when
+        the native library was missing, so a big file was accepted by the
+        picker and then refused by the parser. */
+    public static boolean usable(Context c) {
+        if (!installed(c) || !enabled(c)) return false;
+        java.io.File lib = new java.io.File(pluginDir(c), "lib");
+        java.io.File[] fs = lib.listFiles();
+        if (fs == null) return false;
+        for (java.io.File f : fs) {
+            if (f.isFile() && f.getName().endsWith(".so") && f.length() > 0) return true;
+        }
+        return false;
+    }
+
+    /** v0.12.12 C2: real package size, never a hardcoded "9.0 MB". */
+    public static long pluginSizeBytes(Context c) {
+        java.io.File f = pluginApk(c);
+        return f.isFile() ? f.length() : 0L;
+    }
+
+    public static String pluginSizeLabel(Context c) {
+        long b = pluginSizeBytes(c);
+        if (b <= 0) return "";
+        return (b >= 1024 * 1024)
+                ? String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
+                : (b / 1024) + " KB";
+    }
+
     // ------------------------------------------------------------------ install
 
     public static class InstallResult {

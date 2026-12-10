@@ -551,13 +551,11 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    # Keep this in step with build.gradle: a stale hardcoded version here is
-    # exactly the "one source of truth" drift this file is meant to prevent.
-    _bg = read("app/build.gradle")
-    _vn = re.search(r"versionName '([^']+)'", _bg).group(1)
-    check("put(o, \"version\", \"" + _vn + "\")" in read(
+    # C1: state() must read the AGP-generated BuildConfig, never a literal
+    # that drifts from build.gradle on every release.
+    check('put(o, "version", BuildConfig.VERSION_NAME)' in read(
           "app/src/main/java/com/samo/quizlite/HybridBridge.java"),
-          "hybrid branch must carry its own version")
+          "version must come from BuildConfig (one source of truth)")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
 # v0.12.0 follow-up: an action-name coverage table can look complete while
@@ -1533,7 +1531,7 @@ for kind, lo, hi in (("size", size_min, size_max),
     vals = _opts25(kind)
     check(bool(vals) and min(vals) >= lo and max(vals) <= hi,
           "%s options %s must all fit native clamp %d..%d" % (kind, vals, lo, hi))
-check("maxMb" in b25 and "S.plugin && S.plugin.enabled" in b25,
+check("S.importMaxMb" in b25 and "S.plugin && S.plugin.enabled" not in b25,
       "the import size hint must follow the native stage limit, not a fixed 12 MB")
 
 # (2) enhanced parser really wired into the HTML import path
@@ -1595,15 +1593,159 @@ check("final boolean wasInstalled = EnhancedParser.installed(app);" in h25
 check("raw.length() > DocumentParser.MAX_FILE_BYTES" in h25
       and "增强解析未成功" in h25,
       "on plugin failure a >12 MB file must be REFUSED, not truncated")
-check("cleanupStaleImportFiles();" in h25 and "import_clean_" in h25,
+check("restorePendingImports();" in h25 and "import_clean_" in h25
+      and "PENDING_SP" in h25,
       "orphaned staged import files must be cleaned on bridge creation")
-check("if (!exists) FilterRuleStore.upsert(app, found.rule);" in h25,
+check("if (!adviceAlreadyRule(found, FilterRuleStore.load(app)))" in h25,
       "accepting the same advice twice must not create a duplicate rule")
 # Real javac caught this: state() already declares `LlmProfile a`, so naming
 # the advice loop variable `a` is a COMPILE ERROR that javalang cannot see.
 check("for (ScreenFilter.Advice ad : currentAdvices())" in h25
       and "for (ScreenFilter.Advice a : currentAdvices())" not in h25,
       "no local variable may shadow state()'s active profile `a`")
+
+# ------------------------------- 26. v0.12.12 A/C/D SWEEP
+# User asked for a same-class sweep AFTER the three v0.12.11 regressions and
+# chose to fix A (correctness), C (double sources / drift), D (dead code) but
+# explicitly NOT B (old settings / cancel UI / test-from-form).
+h26 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+b26 = read("app/src/main/assets/webui/bridge.js")
+des26 = read("design/ui-v5.html")
+ship26 = read("app/src/main/assets/webui/index.html")
+fr26 = read("app/src/main/java/com/samo/quizlite/FilterRule.java")
+dp26 = read("app/src/main/java/com/samo/quizlite/DocumentParser.java")
+ep26 = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+ms26 = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+
+# A1 -- editing a big document must not truncate its full text
+check('put(en, "hasFullText", e.hasFullTextFile())' in h26
+      and 'put(en, "previewTruncated"' in h26
+      and 'contentUnchanged' in h26 and 'hasFullText' in h26
+      and 'ks.upsert(e, (String) null)' in h26
+      and 'id="kbFOrigText"' in ship26
+      and 'contentUnchanged: unchanged' in b26,
+      "A1: unchanged editor preview must preserve the private full-text file")
+check("sb.length() > KnowledgeStore.MAX_CONTENT_CHARS * 4" not in h26,
+      "A1: the 4x readEntry() truncation must be gone")
+
+# A2 -- fullEndpoint is editable and persisted
+check('profile.fullEndpoint = p.optBoolean("fullEndpoint", false);' in h26
+      and 'id="fFullEndpoint"' in ship26
+      and 'payload.fullEndpoint' in b26 and 'c.fullEndpoint' in b26
+      and 'ds.fullEndpoint' in b26,
+      "A2: fullEndpoint must be editable and persisted")
+
+# A3 -- staged full text survives Activity recreation
+check("PENDING_SP" in h26 and "restorePendingImports();" in h26
+      and "pendingSp().edit().putString(id" in h26
+      and 'sp.getString(id, "")' in h26 and "PENDING_TTL_MS" in h26
+      and "cleanupStaleImportFiles" not in h26,
+      "A3: staged full text must survive WebView recreation")
+
+# A4 -- real quality gate, honest labels, fields actually displayed
+check("ExtractionQuality.ofReader(q)" in h26
+      and "PdfScanProbe.probe(app, pdfBytes" in h26
+      and "metrics.markNoTextLayer()" in h26
+      and "if (!metrics.usable())" in h26
+      and 'put(o, "quality", "GOOD")' not in h26
+      and 'put(o, "qualityLabel"' in h26
+      and 'put(o, "metrics", metrics.shortLine())' in h26
+      and "res.qualityLabel" in b26 and "res.metrics" in b26,
+      "A4: import must run a real quality gate and surface its verdict")
+
+# A5 -- ONE predicate for the UI hint and the native stage limit
+check('put(o, "importMaxMb", EnhancedParser.usable(app)' in h26
+      and "long maxBytes = EnhancedParser.usable(app)" in h26
+      and "S.importMaxMb" in b26
+      and "public static boolean usable(Context c)" in ep26,
+      "A5: one predicate must drive both the UI hint and native stage limit")
+
+# C1 -- version single source + actually displayed
+check('put(o, "version", BuildConfig.VERSION_NAME)' in h26
+      and re.search(r'put\(o, "version", "\d', h26) is None
+      and "S.version" in b26 and 'id="appVersionNote"' in ship26,
+      "C1: version from BuildConfig, displayed in the UI")
+
+# C2 -- no hardcoded plugin version / size
+check("pluginSizeLabel(app)" in h26 and "p.sizeLabel" in b26
+      and "9.0 MB" not in b26 and "约 9 MB" not in des26
+      and "xberg 1.5.5" not in h26
+      and "EnhancedParser.DEFAULT_PLUGIN_VERSION" in h26,
+      "C2: plugin size/version must be real, not hardcoded")
+
+# C3 -- hints live with the enum, index-safe
+check("TYPE_HINTS" in fr26 and "public static String typeHint" in fr26
+      and "FilterRule.typeHint(FilterRule.TYPES[i])" in h26
+      and "String[] typeHints" not in h26,
+      "C3: rule hints must live with the enum, index-safe")
+_th = fr26.split("public static String typeHint")[1].split("\n    }")[0]
+check(fr26.count("public static final String[] TYPE_HINTS") == 1
+      and "normaliseType" not in _th,
+      "C3: typeHint must not normalise unknown types into TEXT_REGEX")
+
+# C4 -- ONE dedup predicate
+check(h26.count("adviceAlreadyRule(") >= 3
+      and "boolean dup = false" not in h26
+      and "boolean exists = false" not in h26,
+      "C4: one advice-dedup helper, used on both paths")
+
+# C5 -- snapshot streaming
+check("loadSnapshot(java.io.File file)" in ms26
+      and "loadSnapshot(snap)" in h26
+      and "readUri(cr, uri, 64 * 1024 * 1024)" not in h26
+      and "MAX_SNAPSHOT_BYTES" in h26 and "MAX_SNAPSHOT_CHARS" in ms26,
+      "C5: snapshot import must stream through a staged File")
+
+# C6 -- one reusable, tested normaliser
+check("public static void normaliseText(" in dp26
+      and "DocumentParser.normaliseText(r, w)" in h26
+      and "isDebugToken" in dp26
+      and "DocumentParser.sanitize(line)" not in h26,
+      "C6: one reusable text normaliser")
+
+# D1 -- no unreachable selectors / switch cases
+tgt26 = re.search(r"var TARGET = '(.*?)';", b26, re.S).group(1)
+check("data-kbgroup" not in tgt26 and "data-swp" not in tgt26
+      and "case 'delProfile'" not in b26 and "case 'saveRule'" not in b26
+      and "ds.rulegroupNew" not in b26 and "ds.ruleon" not in b26
+      and "if (ds.kbgroup)" not in b26,
+      "D1: no unreachable TARGET selectors or switch cases")
+
+# D2 -- state() must not emit fields nobody reads
+for f in ("connTested", "accent", "enabled", "volumeTrigger"):
+    check('put(o, "%s",' % f not in h26,
+          "D2: state() must not write unread field " + f)
+
+# D3 -- dead native UI helpers removed, framework callbacks preserved
+DEAD26 = {
+    "Ui.java": ["pageTitle(", "sectionTitle(", "pillBadge(", "actionRow("],
+    "UiSheet.java": ["scopeBadge("], "UiSwitch.java": ["setSummary("],
+    "Motion.java": ["fadeOut("], "Palette.java": ["mix("],
+    "ThemeColors.java": ["statusBarHeight("],
+    "OverlayPreview.java": ["buildEmbedded(", "updateAlpha(", "updateStyle("],
+    "QuizPrefs.java": ["saveActiveLlmFields(", "setApiKey(", "setModel(",
+                       "setSystemPrompt(", "setFullEndpoint(",
+                       "setTimeoutSeconds(", "setMaxChars(",
+                       "setVolumeUpTrigger(", "setKnowledgeMaxChars(",
+                       "setRagFallbackWholeLibrary(", "setCardButtonTextSp(",
+                       "bumpScanDetection(", "bumpScanDeepTap(",
+                       "presetIndexFor("],
+}
+removed = 0
+for f, toks in DEAD26.items():
+    src = read("app/src/main/java/com/samo/quizlite/" + f)
+    for t in toks:
+        check(t not in src, "D3: dead helper still present: %s %s" % (f, t))
+        removed += 1
+check("onAccessibilityEvent" in read(
+      "app/src/main/java/com/samo/quizlite/QuizAccessibilityService.java")
+      and "onReceive" in read(
+      "app/src/main/java/com/samo/quizlite/QuizActionReceiver.java"),
+      "D3: framework callbacks must NOT be removed")
+
+# B is explicitly OUT OF SCOPE this round.
+check("可中途取消" not in b26,
+      "B4: do not claim a cancel affordance that was not implemented")
 
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():

@@ -27,6 +27,26 @@ public final class FilterRule {
 
     public static final String[] TYPES = {TEXT_REGEX, EXACT_TEXT, VIEW_ID, CLASS_NAME, PACKAGE};
     public static final String[] TYPE_LABELS = {"文本正则", "精确文本", "控件 ID", "控件类名", "包名"};
+    /** v0.12.12 C3: the editor hint lives WITH the enum it describes.
+        A fifth hardcoded array in HybridBridge used to be indexed by
+        TYPES.length, so adding a rule type silently produced an
+        ArrayIndexOutOfBoundsException in state(). */
+    public static final String[] TYPE_HINTS = {
+        "匹配界面文字，支持正则表达式",
+        "文字完全相同才跳过",
+        "按控件资源 ID 匹配（正则）",
+        "按控件类名匹配（正则）",
+        "按 App 包名匹配（正则）"};
+
+    /** Index-safe: a new rule type without a hint gets a generic one, never a crash. */
+    public static String typeHint(String t) {
+        // Do NOT normalise: an unknown type must fall through to the generic
+        // hint instead of silently borrowing TEXT_REGEX's hint.
+        for (int i = 0; i < TYPES.length; i++) {
+            if (TYPES[i].equals(t) && i < TYPE_HINTS.length) return TYPE_HINTS[i];
+        }
+        return "按此类型匹配读屏节点";
+    }
 
     public String id = "";
     public String type = TEXT_REGEX;
@@ -106,13 +126,6 @@ public final class FilterRule {
     /** Escape a literal so a one-click suggestion produces a safe exact regex. */
     public static String quote(String s) {
         return Pattern.quote(s == null ? "" : s);
-    }
-
-    public String describe() {
-        String scope = scopePkg.isEmpty() ? "全部 App" : shortPkg(scopePkg);
-        String body = pattern == null ? "" : pattern;
-        if (body.length() > 42) body = body.substring(0, 42) + "…";
-        return (enabled ? "" : "停用 · ") + typeLabel(type) + " · " + scope + " · " + body;
     }
 
     public static String shortPkg(String p) {

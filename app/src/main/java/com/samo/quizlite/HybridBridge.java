@@ -62,23 +62,56 @@ public final class HybridBridge {
     private final java.util.Map<String, PendingImport> pendingImports =
             java.util.Collections.synchronizedMap(
                     new java.util.LinkedHashMap<String, PendingImport>());
+    private static final String PENDING_SP = "quizlite_pending_imports";
+    private static final long PENDING_TTL_MS = 2 * 60 * 60 * 1000L;
 
     public HybridBridge(Activity activity, Callback callback) {
         this.activity = activity;
         this.app = activity.getApplicationContext();
         this.callback = callback;
-        cleanupStaleImportFiles();
+        restorePendingImports();
     }
 
-    /** PendingImport lives only in memory; anything left on disk from a
-        killed process is an orphan, never a document waiting for Save. */
-    private void cleanupStaleImportFiles() {
+    /** A3: pending imports are persisted. A WebView recreate() (rotation,
+        appearance change) used to construct a new bridge whose cleanup deleted
+        the staged full text while the form still held its importId -- saving
+        then silently stored the 8000-char preview instead of the document. */
+    private android.content.SharedPreferences pendingSp() {
+        return app.getSharedPreferences(PENDING_SP, Context.MODE_PRIVATE);
+    }
+
+    private void restorePendingImports() {
+        android.content.SharedPreferences sp = pendingSp();
+        java.util.Set<String> keep = new java.util.HashSet<>();
+        for (java.util.Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            String id = e.getKey();
+            try {
+                JSONObject j = new JSONObject(String.valueOf(e.getValue()));
+                java.io.File f = new java.io.File(j.optString("file", ""));
+                long ts = j.optLong("ts", 0L);
+                if (!f.isFile() || System.currentTimeMillis() - ts > PENDING_TTL_MS) {
+                    deleteQuietly(f);
+                    sp.edit().remove(id).apply();
+                    continue;
+                }
+                PendingImport pi = new PendingImport();
+                pi.file = f;
+                pi.preview = j.optString("preview", "");
+                pi.chars = j.optLong("chars", 0L);
+                pendingImports.put(id, pi);
+                keep.add(f.getAbsolutePath());
+            } catch (Throwable t) {
+                sp.edit().remove(id).apply();
+            }
+        }
         java.io.File[] fs = app.getFilesDir().listFiles();
         if (fs == null) return;
         for (java.io.File f : fs) {
             String n = f.getName();
             if (n.startsWith("import_raw_") || n.startsWith("import_text_")
-                    || n.startsWith("import_clean_")) deleteQuietly(f);
+                    || n.startsWith("import_snap_")) deleteQuietly(f);
+            else if (n.startsWith("import_clean_")
+                    && !keep.contains(f.getAbsolutePath())) deleteQuietly(f);
         }
     }
 
@@ -119,13 +152,15 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.11");
+            // C1: BuildConfig is generated from build.gradle. A literal here
+            // used to be a SECOND version source that drifted every release.
+            put(o, "version", BuildConfig.VERSION_NAME);
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
-            put(o, "connTested", ConnTrust.tested(app));
+            // D2: connTested / accent / enabled / volumeTrigger were written
+            // on every state() call but never read by the WebUI. Dropped.
             put(o, "appearance", ThemeAppearance.mode(app));
             put(o, "effectiveDark", ThemeAppearance.isDark(app));
-            put(o, "accent", p.getThemeMode());
             // The "配色" chips live under the TRIGGER BUTTON group, so their
             // labels come from TriggerStyle, not ThemeColors. Previously the
             // chip labels were a different set entirely and never highlighted.
@@ -135,6 +170,11 @@ public final class HybridBridge {
                     TriggerStyle.COLOR_CUSTOM.equals(p.getTriggerColorMode()));
             put(o, "accentCustom", TriggerStyle.customHex(p.getTriggerCustomRgb()));
             put(o, "ragTopK", p.getRagTopK());
+            // A5: ONE predicate drives both the UI hint and the native stage
+            // limit. `plugin.enabled` alone promised 64 MB even when the .so
+            // was missing, so big files were accepted then refused.
+            put(o, "importMaxMb", EnhancedParser.usable(app)
+                    ? 64 : DocumentParser.MAX_FILE_BYTES / 1024 / 1024);
             JSONArray topKOpts = new JSONArray();
             for (int v : QuizPrefs.RAG_TOP_K_OPTIONS) topKOpts.put(v);
             put(o, "ragTopKOptions", topKOpts);
@@ -143,7 +183,6 @@ public final class HybridBridge {
             put(o, "autoDismiss", p.getAutoDismissSeconds());
             put(o, "triggerSize", p.getTriggerSizeDp());
             put(o, "timeout", a.timeoutSeconds);
-            put(o, "enabled", p.isEnabled());
             put(o, "knowledgeEnabled", p.isKnowledgeEnabled());
             put(o, "filterEnabled", p.isFilterEnabled());
             // SYSTEM_ALERT_WINDOW is a HARD prerequisite for the floating
@@ -167,7 +206,6 @@ public final class HybridBridge {
                 floating = false;   // stale pref must not claim otherwise
             }
             put(o, "floatingTrigger", floating);
-            put(o, "volumeTrigger", p.isVolumeTriggerEnabled());
             put(o, "a11y", accessibilityEnabled());
             put(o, "overlay", overlayGranted);
 
@@ -227,18 +265,14 @@ public final class HybridBridge {
 
             // v0.12.11: the editor's type list comes from the SAME enum the
             // engine matches on. No second hardcoded list in JS.
-            String[] typeHints = {
-                "匹配界面文字，支持正则表达式",
-                "文字完全相同才跳过",
-                "按控件资源 ID 匹配（正则）",
-                "按控件类名匹配（正则）",
-                "按 App 包名匹配（正则）"};
+            // C3: hints live in FilterRule next to TYPES. The old local array
+            // was indexed by TYPES.length, so adding a type crashed state().
             JSONArray types = new JSONArray();
             for (int i = 0; i < FilterRule.TYPES.length; i++) {
                 JSONObject t = new JSONObject();
                 put(t, "value", FilterRule.TYPES[i]);
                 put(t, "label", FilterRule.TYPE_LABELS[i]);
-                put(t, "hint", typeHints[i]);
+                put(t, "hint", FilterRule.typeHint(FilterRule.TYPES[i]));
                 types.put(t);
             }
             put(o, "ruleTypes", types);
@@ -250,13 +284,7 @@ public final class HybridBridge {
             // (unlike the syntax-only checker) rejects a redeclaration here.
             for (ScreenFilter.Advice ad : currentAdvices()) {
                 if (ad == null || ad.rule == null || ad.seen == null) continue;
-                boolean dup = false;
-                for (FilterRule r : rules) {
-                    if (r.type.equals(ad.rule.type)
-                            && r.scopePkg.equals(ad.rule.scopePkg)
-                            && r.pattern.equals(ad.rule.pattern)) { dup = true; break; }
-                }
-                if (dup) continue;
+                if (adviceAlreadyRule(ad, rules)) continue;
                 JSONObject so = new JSONObject();
                 put(so, "id", ScreenFilter.ignoredKey(ad.seen.pkg, ad.seen.key));
                 put(so, "pattern", ad.rule.pattern);
@@ -287,6 +315,9 @@ public final class HybridBridge {
                     .put("installed", EnhancedParser.installed(app))
                     .put("version", EnhancedParser.installedVersion(app))
                     .put("enabled", EnhancedParser.enabled(app))
+                    .put("usable", EnhancedParser.usable(app))
+                    // C2: the displayed size is the REAL apk size, not "9.0 MB"
+                    .put("sizeLabel", EnhancedParser.pluginSizeLabel(app))
                     .put("source", EnhancedParser.source(app))
                     .put("sourceLabel", EnhancedParser.sourceLabel(app))
                     .put("baseUrl", EnhancedParser.baseUrl(app)));
@@ -551,6 +582,10 @@ public final class HybridBridge {
                 profile.apiKey = str(p, "apiKey", profile.apiKey);
                 profile.model = str(p, "model", profile.model);
                 profile.systemPrompt = str(p, "systemPrompt", profile.systemPrompt);
+                // A2: fullEndpoint was returned by profileJson() but never
+                // written back. A complete /v1/chat/completions URL could not
+                // be enabled from the HTML form at all.
+                profile.fullEndpoint = p.optBoolean("fullEndpoint", false);
                 profile.normalise();
                 prefs.upsertProfile(profile);
                 prefs.setActiveProfileId(profile.id);
@@ -616,16 +651,9 @@ public final class HybridBridge {
                 if ("rule_accept".equals(name)) {
                     String err = found.rule.validate();
                     if (err != null) return result(false, err);
-                    boolean exists = false;
-                    for (FilterRule r : FilterRuleStore.load(app)) {
-                        if (r.type.equals(found.rule.type)
-                                && r.scopePkg.equals(found.rule.scopePkg)
-                                && r.pattern.equals(found.rule.pattern)) {
-                            exists = true;
-                            break;
-                        }
+                    if (!adviceAlreadyRule(found, FilterRuleStore.load(app))) {
+                        FilterRuleStore.upsert(app, found.rule);
                     }
-                    if (!exists) FilterRuleStore.upsert(app, found.rule);
                 }
                 FilterStatsStore st = null;
                 try {
@@ -672,6 +700,12 @@ public final class HybridBridge {
                     put(en, "packages", e.packages);
                     put(en, "content", text);
                     put(en, "enabled", e.enabled);
+                    // A1: the textarea gets a PREVIEW, never the full private
+                    // file. Say so explicitly so saving can preserve the file.
+                    put(en, "hasFullText", e.hasFullTextFile());
+                    put(en, "fullChars", e.charCount());
+                    put(en, "previewTruncated", e.hasFullTextFile()
+                            && e.charCount() > text.length());
                     put(o, "entry", en);
                     return o;
                 } finally { ks.close(); }
@@ -695,17 +729,32 @@ public final class HybridBridge {
                     // staged text file is authoritative. If the user edited
                     // the textarea, their edit wins and the staged file dies.
                     PendingImport pi = takePendingImport(str(p, "importId", ""));
+                    // A1: when editing an existing big document, an UNCHANGED
+                    // preview must keep the private full-text file. Passing a
+                    // null body to upsert() updates metadata only.
+                    boolean keepFullText = id > 0 && pi == null
+                            && p.optBoolean("contentUnchanged", false)
+                            && p.optBoolean("hasFullText", false)
+                            && e.hasFullTextFile();
                     long newId;
+                    String msg;
                     if (pi != null && pi.file != null && pi.file.isFile()
                             && text.equals(pi.preview)) {
                         newId = ks.upsert(e, pi.file);
                         deleteQuietly(pi.file);
                         if (newId < 0) return result(false, "完整文本写入失败");
+                        msg = id > 0 ? "已更新资料（保留全文）" : "已添加资料（全文已入库）";
+                    } else if (keepFullText) {
+                        if (pi != null) deleteQuietly(pi.file);
+                        newId = ks.upsert(e, (String) null);
+                        msg = "已更新资料（全文 " + e.charCount() + " 字保持不变）";
                     } else {
                         if (pi != null) deleteQuietly(pi.file);
                         newId = ks.upsert(e, text);
+                        msg = (id > 0 ? "已更新资料" : "已添加资料")
+                                + "（正文为编辑框内容，共 " + text.length() + " 字）";
                     }
-                    JSONObject o = result(true, id > 0 ? "已更新资料" : "已添加资料");
+                    JSONObject o = result(true, msg);
                     put(o, "id", newId);
                     return o;
                 } finally { ks.close(); }
@@ -826,6 +875,20 @@ public final class HybridBridge {
         }
     }
 
+    /** C4: ONE definition of "this advice is already a rule", used both when
+        hiding suggestions in state() and when accepting one. Two copies of
+        this predicate used to be able to drift apart. */
+    private static boolean adviceAlreadyRule(ScreenFilter.Advice ad,
+                                             List<FilterRule> rules) {
+        if (ad == null || ad.rule == null || rules == null) return false;
+        for (FilterRule r : rules) {
+            if (r != null && r.type.equals(ad.rule.type)
+                    && r.scopePkg.equals(ad.rule.scopePkg)
+                    && r.pattern.equals(ad.rule.pattern)) return true;
+        }
+        return false;
+    }
+
     /** Real, accumulated "repeated control" suggestions. Purely local. */
     private List<ScreenFilter.Advice> currentAdvices() {
         FilterStatsStore st = null;
@@ -844,6 +907,8 @@ public final class HybridBridge {
         catch (Throwable t) { return 0L; }
     }
 
+    /** A1: an editor preview, NOT the full text. 4x the cap used to silently
+        become "the content" on save -- the tail of a big document vanished. */
     private static String readEntry(KnowledgeStore ks, KnowledgeStore.Entry e) {
         if (!e.hasFullTextFile()) return e.content == null ? "" : e.content;
         StringBuilder sb = new StringBuilder();
@@ -851,8 +916,9 @@ public final class HybridBridge {
             char[] buf = new char[4096];
             int n;
             while ((n = r.read(buf)) > 0) {
-                sb.append(buf, 0, n);
-                if (sb.length() > KnowledgeStore.MAX_CONTENT_CHARS * 4) break;
+                int room = KnowledgeStore.MAX_CONTENT_CHARS - sb.length();
+                sb.append(buf, 0, Math.min(n, room));
+                if (sb.length() >= KnowledgeStore.MAX_CONTENT_CHARS) break;
             }
         } catch (Throwable t) {
             return e.content == null ? "" : e.content;
@@ -892,22 +958,34 @@ public final class HybridBridge {
             }
         }
         if ("kb_import_snapshot".equals(kind)) {
-            byte[] bytes = readUri(cr, uri, 64 * 1024 * 1024);
-            if (bytes.length == 0) return result(false, "文件为空或无法读取");
+            // C5: stage once and stream. The old path held a 64 MB byte[],
+            // a 64 MB String AND a base64 String of the same file in the heap.
+            java.io.File snap = new java.io.File(app.getFilesDir(),
+                    "import_snap_" + System.nanoTime() + ".msk3");
+            long staged = stageUri(cr, uri, snap, MoonseekIndex.MAX_SNAPSHOT_BYTES);
+            if (staged <= 0) {
+                deleteQuietly(snap);
+                return result(false, staged < 0
+                        ? "快照超过 " + (MoonseekIndex.MAX_SNAPSHOT_BYTES / 1024 / 1024)
+                          + " MB 上限"
+                        : "文件为空或无法读取");
+            }
             try {
-                MoonseekIndex.Status st = MoonseekIndex.get(app).loadSnapshot(bytes);
+                MoonseekIndex.Status st = MoonseekIndex.get(app).loadSnapshot(snap);
                 return st.ready
                         ? result(true, "快照已载入：" + st.docs + " 个片段")
                         : result(false, "快照载入失败：" + st.message);
             } catch (Throwable t) {
                 return result(false, "快照载入失败：" + t.getMessage());
+            } finally {
+                deleteQuietly(snap);
             }
         }
         // kb_import_file: v0.12.11 restores the enhanced-parser chain that
         // the HTML migration dropped. Stage the SAF URI once, then try
         //   Rust parseToFile (streaming) -> legacy parse() -> built-in JDK,
         // sanitise the result, and keep the FULL text staged until Save.
-        long maxBytes = EnhancedParser.enabled(app)
+        long maxBytes = EnhancedParser.usable(app)
                 ? 64L * 1024 * 1024 : (long) DocumentParser.MAX_FILE_BYTES;
         long stamp = System.nanoTime();
         java.io.File raw = new java.io.File(app.getFilesDir(),
@@ -952,16 +1030,22 @@ public final class HybridBridge {
     /** Three-tier parse. The plugin is actually USED when installed+enabled. */
     private JSONObject parseImport(String name, java.io.File raw, java.io.File txt) {
         boolean enhanced = false;
-        String detected = "", note = "";
+        String detected = "", note = "", quality = "GOOD";
+        int tables = 0;
+        byte[] pdfBytes = null;
+        // C2: never hardcode the plugin version in user-visible text.
+        String pv = EnhancedParser.installedVersion(app);
+        if (pv == null || pv.isEmpty()) pv = EnhancedParser.DEFAULT_PLUGIN_VERSION;
 
-        if (EnhancedParser.enabled(app)) {
+        if (EnhancedParser.usable(app)) {
             EnhancedParser.FileResult fr =
                     EnhancedParser.parseToFile(app, name, raw, txt);
             if (fr.supported && fr.ok && txt.isFile() && txt.length() > 0) {
                 enhanced = true;
                 detected = "增强解析";
-                note = "增强解析插件（xberg 1.5.5，流式）：完整正文"
-                        + (fr.tables > 0 ? "与 " + fr.tables + " 张表格" : "")
+                tables = fr.tables;
+                note = "增强解析插件（v" + pv + "，流式）：完整正文"
+                        + (tables > 0 ? "与 " + tables + " 张表格" : "")
                         + "；全文未进 Java 内存";
             }
         }
@@ -971,10 +1055,12 @@ public final class HybridBridge {
             // garbage, so refuse loudly instead of silently truncating.
             if (raw.length() > DocumentParser.MAX_FILE_BYTES) {
                 deleteQuietly(txt);
-                return result(false, "增强解析未成功，且文件超过 12 MB 内置上限；"
-                        + "请在「增强解析插件 → 自检」确认插件可用后重试");
+                return result(false, "增强解析未成功，且文件超过 "
+                        + (DocumentParser.MAX_FILE_BYTES / 1024 / 1024)
+                        + " MB 内置上限；请在「增强解析插件 → 自检」确认可用后重试");
             }
             byte[] bytes = readAll(raw, DocumentParser.MAX_FILE_BYTES);
+            pdfBytes = bytes;
             if (bytes.length == 0) {
                 deleteQuietly(txt);
                 return result(false, "文件读取失败，未写入知识库");
@@ -984,7 +1070,7 @@ public final class HybridBridge {
             if (pluginText != null && !pluginText.trim().isEmpty()) {
                 enhanced = true;
                 detected = "增强解析";
-                note = "增强解析插件（xberg 1.5.5）：完整提取正文与表格";
+                note = "增强解析插件（v" + pv + "）：完整提取正文与表格";
                 try { writeUtf8(txt, pluginText); }
                 catch (Throwable t) {
                     deleteQuietly(txt);
@@ -1001,6 +1087,7 @@ public final class HybridBridge {
                         ? parsed.text : parsed.fullText;
                 detected = parsed.detected == null ? "" : parsed.detected;
                 note = parsed.note == null ? "" : parsed.note;
+                quality = parsed.quality == null ? "GOOD" : parsed.quality.name();
                 try { writeUtf8(txt, text); }
                 catch (Throwable t) {
                     deleteQuietly(txt);
@@ -1016,6 +1103,36 @@ public final class HybridBridge {
             return result(false, "文本清洗失败：" + t.getMessage());
         }
         deleteQuietly(txt);
+
+        // A4: the enhanced path used to return quality="GOOD" unconditionally
+        // and never ran ExtractionQuality, so garbled output or a scanned PDF
+        // was stored with a success label. Stream the metrics, add the scan
+        // probe on the BUILT-IN pdf path (the plugin already resolves PDFs),
+        // and REFUSE unusable text instead of putting noise in the KB.
+        ExtractionQuality.Metrics metrics;
+        try (BufferedReader q = utf8Reader(clean)) {
+            metrics = ExtractionQuality.ofReader(q);
+        } catch (Throwable t) {
+            deleteQuietly(clean);
+            return result(false, "质量检查失败：" + t.getMessage());
+        }
+        if (!enhanced && pdfBytes != null && pdfBytes.length >= 5
+                && pdfBytes[0] == '%' && pdfBytes[1] == 'P'
+                && pdfBytes[2] == 'D' && pdfBytes[3] == 'F') {
+            try {
+                PdfScanProbe.Result scan =
+                        PdfScanProbe.probe(app, pdfBytes, metrics.visibleChars);
+                if (scan != null && scan.verdict != PdfScanProbe.Verdict.TEXT_OK) {
+                    metrics.markNoTextLayer();
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (!metrics.usable()) {
+            deleteQuietly(clean);
+            return result(false, "解析质量不合格，未写入知识库："
+                    + metrics.verdictLabel() + " · " + metrics.advice());
+        }
+
         String preview = readPreview(clean, KnowledgeStore.MAX_CONTENT_CHARS);
         if (preview.trim().isEmpty()) {
             deleteQuietly(clean);
@@ -1028,7 +1145,13 @@ public final class HybridBridge {
         put(o, "name", name);
         put(o, "text", preview);
         put(o, "detected", detected);
-        put(o, "quality", "GOOD");
+        put(o, "quality", quality);
+        put(o, "qualityLabel", "GOOD".equals(quality)
+                ? DocumentParser.qualityLabel(DocumentParser.Quality.GOOD)
+                : DocumentParser.qualityLabel(DocumentParser.Quality.BEST_EFFORT));
+        put(o, "metrics", metrics.shortLine());
+        put(o, "verdict", metrics.verdictLabel());
+        put(o, "tables", tables);
         put(o, "note", note);
         put(o, "engine", enhanced ? "enhanced" : "builtin");
         put(o, "importId", importId);
@@ -1064,21 +1187,16 @@ public final class HybridBridge {
         }
     }
 
-    /** Strip BOM / control chars / U+FFFD and the debug tokens the legacy
-        OOXML reader used to leak, line by line, without loading the document. */
+    /** C6: ONE reusable normaliser (pure JDK, unit-tested) instead of a
+        private line loop. Beyond BOM/control chars it removes trailing
+        whitespace, collapses blank runs and drops extractor debug tokens. */
     private java.io.File sanitiseTextFile(java.io.File src) throws Exception {
         java.io.File out = new java.io.File(app.getFilesDir(),
                 "import_clean_" + System.nanoTime() + ".txt");
         try (BufferedReader r = utf8Reader(src);
              java.io.Writer w = new java.io.OutputStreamWriter(
                      new java.io.FileOutputStream(out), StandardCharsets.UTF_8)) {
-            String line;
-            boolean first = true;
-            while ((line = r.readLine()) != null) {
-                if (!first) w.write('\n');
-                w.write(DocumentParser.sanitize(line));
-                first = false;
-            }
+            DocumentParser.normaliseText(r, w);
         }
         return out;
     }
@@ -1117,6 +1235,7 @@ public final class HybridBridge {
                 if (!it.hasNext()) break;
                 java.util.Map.Entry<String, PendingImport> e = it.next();
                 deleteQuietly(e.getValue().file);
+                pendingSp().edit().remove(e.getKey()).apply();
                 it.remove();
             }
             PendingImport pi = new PendingImport();
@@ -1125,12 +1244,45 @@ public final class HybridBridge {
             pi.chars = chars;
             pendingImports.put(id, pi);
         }
+        try {
+            JSONObject j = new JSONObject();
+            put(j, "file", file.getAbsolutePath());
+            put(j, "preview", preview);
+            put(j, "chars", chars);
+            put(j, "ts", System.currentTimeMillis());
+            pendingSp().edit().putString(id, j.toString()).commit();
+        } catch (Throwable t) {
+            Log.w(TAG, "pending import persist failed", t);
+        }
         return id;
     }
 
+    /** A3: memory-first, then recover from the persisted record. Both paths
+        clear the record so a staged file is consumed exactly once. */
     private PendingImport takePendingImport(String id) {
         if (id == null || id.isEmpty()) return null;
-        synchronized (pendingImports) { return pendingImports.remove(id); }
+        PendingImport pi;
+        synchronized (pendingImports) { pi = pendingImports.remove(id); }
+        android.content.SharedPreferences sp = pendingSp();
+        if (pi == null) {
+            String raw = sp.getString(id, "");
+            if (!raw.isEmpty()) {
+                try {
+                    JSONObject j = new JSONObject(raw);
+                    java.io.File f = new java.io.File(j.optString("file", ""));
+                    long ts = j.optLong("ts", 0L);
+                    if (f.isFile() && System.currentTimeMillis() - ts <= PENDING_TTL_MS) {
+                        pi = new PendingImport();
+                        pi.file = f;
+                        pi.preview = j.optString("preview", "");
+                        pi.chars = j.optLong("chars", 0L);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        sp.edit().remove(id).apply();
+        if (pi != null && pi.file != null && !pi.file.isFile()) return null;
+        return pi;
     }
 
     private static void deleteQuietly(java.io.File f) {

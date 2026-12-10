@@ -123,42 +123,18 @@ public class QuizPrefs {
     }
 
     public int profileCount() { return listProfiles().size(); }
-
-    /** Replace all LLM fields of the active profile in one synchronous write. */
-    public void saveActiveLlmFields(LlmProfile src) {
-        LlmProfile a = activeProfile();
-        a.adoptFrom(src.copy().normalise());
-        upsertProfile(a);
-    }
-
     // Legacy single-config setters are kept as thin delegates: every other screen still
     // compiles, and anything that writes them updates the active profile, not a stale root key.
     public String getBaseUrl() { return activeProfile().baseUrl; }
     public void setBaseUrl(String v) { LlmProfile p = activeProfile(); p.baseUrl = v; upsertProfile(p); }
 
     public String getApiKey() { return activeProfile().apiKey; }
-    public void setApiKey(String v) { LlmProfile p = activeProfile(); p.apiKey = v; upsertProfile(p); }
-
     public String getModel() { return activeProfile().model; }
-    public void setModel(String v) { LlmProfile p = activeProfile(); p.model = v; upsertProfile(p); }
-
     public String getSystemPrompt() { return activeProfile().systemPrompt; }
-    public void setSystemPrompt(String v) { LlmProfile p = activeProfile(); p.systemPrompt = v; upsertProfile(p); }
-
     /** When true the typed address is used verbatim instead of appending /v1/chat/completions. */
     public boolean isFullEndpoint() { return activeProfile().fullEndpoint; }
-    public void setFullEndpoint(boolean v) { LlmProfile p = activeProfile(); p.fullEndpoint = v; upsertProfile(p); }
-
     public int getTimeoutSeconds() { return activeProfile().timeoutSeconds; }
-    public void setTimeoutSeconds(int v) {
-        LlmProfile p = activeProfile();
-        p.timeoutSeconds = clamp(v, LlmProfile.TIMEOUT_MIN, LlmProfile.TIMEOUT_MAX);
-        upsertProfile(p);
-    }
-
     public int getMaxChars() { return clamp(sp.getInt("max_chars", TextAggregator.DEFAULT_MAX_CHARS), 500, 20000); }
-    public void setMaxChars(int v) { sp.edit().putInt("max_chars", clamp(v, 500, 20000)).commit(); }
-
     /** 0x60..0xF2, lower = more transparent. */
     public int getOverlayAlpha() { return clamp(sp.getInt("alpha", 0xD9), 0x60, 0xF2); }
     public void setOverlayAlpha(int v) { sp.edit().putInt("alpha", clamp(v, 0x60, 0xF2)).commit(); }
@@ -172,8 +148,6 @@ public class QuizPrefs {
 
     /** Some ROMs swallow VOLUME_DOWN before the accessibility service sees it. */
     public boolean isVolumeUpTrigger() { return sp.getBoolean("volume_up_trigger", false); }
-    public void setVolumeUpTrigger(boolean v) { sp.edit().putBoolean("volume_up_trigger", v).commit(); }
-
     /** Persistent bottom-right "answer now" bubble. On by default: it is the most reliable
      *  trigger on HarmonyOS / MIUI, where hardware key events are often swallowed. */
     public boolean isFloatingTriggerEnabled() { return sp.getBoolean("floating_trigger", true); }
@@ -220,10 +194,6 @@ public class QuizPrefs {
         return clamp(sp.getInt("knowledge_max_chars", KnowledgeMatcher.DEFAULT_BLOCK_CHARS),
                 500, 12000);
     }
-    public void setKnowledgeMaxChars(int v) {
-        sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
-    }
-
     /** How many moonseek-ranked chunks are injected into the prompt.
         v0.12.11: the WebUI offered 12 while this clamped to 10, so picking
         12 silently stored 10. The option array is now the SINGLE SOURCE OF
@@ -254,10 +224,6 @@ public class QuizPrefs {
     public boolean isRagFallbackWholeLibrary() {
         return sp.getBoolean("rag_fallback_whole_library", true);
     }
-    public void setRagFallbackWholeLibrary(boolean v) {
-        sp.edit().putBoolean("rag_fallback_whole_library", v).commit();
-    }
-
     // ---- floating trigger button appearance ------------------------------------
 
     public int getTriggerSizeDp() {
@@ -303,24 +269,11 @@ public class QuizPrefs {
         return clamp(sp.getInt("card_button_text", TriggerStyle.CARD_TEXT_DEFAULT),
                 TriggerStyle.CARD_TEXT_MIN, TriggerStyle.CARD_TEXT_MAX);
     }
-    public void setCardButtonTextSp(int v) {
-        sp.edit().putInt("card_button_text", clamp(v,
-                TriggerStyle.CARD_TEXT_MIN, TriggerStyle.CARD_TEXT_MAX)).commit();
-    }
-
     /** Local-only counters: how often users hit a scan, and how often they ask for OCR.
      *  No network, no analytics SDK -- just a decision signal for shipping an optional
      *  on-device OCR pack later. */
     public int getScanDetections() { return Math.max(0, sp.getInt("scan_detections", 0)); }
-    public void bumpScanDetection() {
-        sp.edit().putInt("scan_detections", getScanDetections() + 1).commit();
-    }
-
     public int getScanDeepTaps() { return Math.max(0, sp.getInt("scan_deep_taps", 0)); }
-    public void bumpScanDeepTap() {
-        sp.edit().putInt("scan_deep_taps", getScanDeepTaps() + 1).commit();
-    }
-
     /** Never prints the full key: only a length + last-4 hint for 401 diagnostics. */
     public String keyFingerprint() {
         String k = getApiKey().trim();
@@ -328,16 +281,6 @@ public class QuizPrefs {
         if (k.length() <= 8) return "已配置，长度仅 " + k.length() + "（疑似不完整）";
         return "已配置 …" + k.substring(k.length() - 4) + "（长度 " + k.length() + "）";
     }
-
-    /** Index of the preset whose URL matches the saved one; -1 means "自定义". */
-    public int presetIndexFor(String savedUrl) {
-        if (savedUrl == null) return PRESETS.length - 1;
-        for (int i = 0; i < PRESETS.length - 1; i++) {
-            if (PRESETS[i][1].equalsIgnoreCase(savedUrl.trim())) return i;
-        }
-        return PRESETS.length - 1;
-    }
-
     /**
      * SharedPreferences throws ClassCastException (which is NOT caught by a
      * normal catch(Exception) here on some ROMs it is fatal at startup) when a

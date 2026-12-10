@@ -259,19 +259,6 @@ public final class OverlayPreview {
         Context c = card.getContext();
         card.setBackground(Ui.answerCardSurface(card.getContext(), alpha));
     }
-
-    // ---------------------------------------------------------------- embedded preview
-
-    /** Embedded card: no permission, no window, just a View for the settings page. */
-    public static LinearLayout buildEmbedded(Context c, int alpha, int seconds,
-                                             boolean longText, int buttonTextSp) {
-        return createCard(c, alpha,
-                OverlayStyle.CARD_TITLE_PREVIEW,
-                OverlayStyle.dismissLabel(seconds),
-                OverlayStyle.sampleAnswer(longText),
-                false, null, null, null, buttonTextSp);
-    }
-
     // ---------------------------------------------------------------- real overlay preview
 
     public void show(int alpha, int seconds, boolean longText, Style style, Runnable onGone) {
@@ -422,39 +409,6 @@ public final class OverlayPreview {
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) scroller.getLayoutParams();
         if (lp.height != h) { lp.height = h; scroller.setLayoutParams(lp); }
     }
-
-    /** Live update from the alpha slider while the real preview is open. */
-    public void updateAlpha(int alpha) {
-        if (card == null) return;
-        applyAlpha(card, alpha);
-    }
-
-    /** Live update from the trigger-style controls while the real preview is open. */
-    public void updateStyle(Style s) {
-        this.style = s;
-        if (trigger instanceof TextView) {
-            int brand = ThemeColors.resolve(ctx).center;
-            applyTriggerStyle((TextView) trigger, s, brand);
-            int px = (int) (TriggerStyle.clampSize(s.sizeDp)
-                    * ctx.getResources().getDisplayMetrics().density);
-            if (triggerParams != null && (triggerParams.width != px || triggerParams.height != px)) {
-                triggerParams.width = px;
-                triggerParams.height = px;
-                try { wm.updateViewLayout(trigger, triggerParams); } catch (Throwable ignored) {}
-            }
-            liftTriggerAboveCard();
-        }
-        // Card action buttons: change text size in place, no window rebuild needed.
-        if (card != null && card.getChildCount() >= 4 && card.getChildAt(3) instanceof LinearLayout) {
-            LinearLayout row = (LinearLayout) card.getChildAt(3);
-            int ts = TriggerStyle.clampCardText(s.cardTextSp);
-            for (int i = 0; i < row.getChildCount(); i++) {
-                View v = row.getChildAt(i);
-                if (v instanceof TextView) ((TextView) v).setTextSize(TypedValue.COMPLEX_UNIT_SP, ts);
-            }
-        }
-    }
-
     private void scheduleDismiss(int seconds) {
         cancelDismiss();
         if (seconds <= 0) return;
