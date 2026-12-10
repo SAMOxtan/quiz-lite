@@ -152,9 +152,16 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            // C1: BuildConfig is generated from build.gradle. A literal here
-            // used to be a SECOND version source that drifted every release.
-            put(o, "version", BuildConfig.VERSION_NAME);
+            // C1: versionName comes from the APK manifest, which AGP derives
+            // from build.gradle. A literal here used to be a SECOND source
+            // that drifted every release. This module does not emit a
+            // generated config class, so read the installed package instead.
+            String versionName = "?";
+            try {
+                versionName = app.getPackageManager()
+                        .getPackageInfo(app.getPackageName(), 0).versionName;
+            } catch (Throwable ignored) {}
+            put(o, "version", versionName == null ? "?" : versionName);
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             // D2: connTested / accent / enabled / volumeTrigger were written

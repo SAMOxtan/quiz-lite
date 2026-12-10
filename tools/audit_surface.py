@@ -228,8 +228,8 @@ def main():
         'id="kbFImportId"' in body and "S.ragTopKOptions" in b)
 
     # -------------------------- v0.12.12 A/C/D sweep
-    rec("STATE", "version from BuildConfig, not a literal",
-        'put(o, "version", BuildConfig.VERSION_NAME)' in h and
+    rec("STATE", "version from APK manifest, not a literal",
+        "getPackageInfo(app.getPackageName(), 0).versionName" in h and
         'put(o, "version", "0.12.11")' not in h)
     rec("STATE", "no unread state fields (D2)",
         all('put(o, "%s",' % f not in h

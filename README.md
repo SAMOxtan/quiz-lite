@@ -7,7 +7,7 @@
 > - **A3 暂存全文在 Activity 重建后失效**：`pendingImports` 改为 SharedPreferences 持久化 + 2h TTL + 孤儿文件回收，旋转 / 切主题后仍能保存全文，不再悄悄退回 8000 字预览。
 > - **A4 增强解析绕过质量门**：`parseImport` 现在流式跑 `ExtractionQuality.ofReader()`，内置 PDF 路径接回 `PdfScanProbe`，质量不合格**拒绝入库**并给出原因；`quality` 不再恒为 GOOD，质量标签 / 引擎 / 指标 / 表格数 / 解析说明全部在导入进度条与表单说明里可见。
 > - **A5 UI 说 64 MB、native 拒 >12 MB**：新增 `EnhancedParser.usable()` 作为唯一判定（已安装 + 已启用 + .so 存在），`state().importMaxMb` 与 `handleFile` 的暂存上限同源；加载失败时 UI 就显示 12 MB，不再撒谎。
-> - **C1/C2**：`state().version` 改读 `BuildConfig.VERSION_NAME`（页面底部会显示），插件版本 / 包大小改为真实值，清掉 `9.0 MB`、`约 9 MB`、`xberg 1.5.5` 等硬编码。
+> - **C1/C2**：`state().version` 改从 APK Manifest 的 `versionName` 读取（由 `build.gradle` 生成，页面底部会显示；本模块不生成 BuildConfig 类），插件版本 / 包大小改为真实值，清掉 `9.0 MB`、`约 9 MB`、`xberg 1.5.5` 等硬编码。
 > - **C3/C4**：规则类型提示移到 `FilterRule.TYPE_HINTS` + 越界安全的 `typeHint()`；建议去重抽成 `adviceAlreadyRule()` 一处。
 > - **C5**：快照导入改为流式暂存文件 + `MoonseekIndex.loadSnapshot(File)`，不再把 64 MB 同时放进 byte[] / String / Base64 三份拷贝；上限 24 MB 并明确提示。
 > - **C6**：文本清洗抽成纯 JDK 的 `DocumentParser.normaliseText()`（去 BOM / 控制符 / 行尾空格 / 连续空行 / 提取器调试串），可单测。

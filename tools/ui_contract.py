@@ -551,11 +551,12 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    # C1: state() must read the AGP-generated BuildConfig, never a literal
-    # that drifts from build.gradle on every release.
-    check('put(o, "version", BuildConfig.VERSION_NAME)' in read(
-          "app/src/main/java/com/samo/quizlite/HybridBridge.java"),
-          "version must come from BuildConfig (one source of truth)")
+    # C1: state() must read the APK manifest versionName (derived from
+    # build.gradle), never a literal that drifts on every release.
+    _hj = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+    check("getPackageInfo(app.getPackageName(), 0).versionName" in _hj
+          and 'put(o, "version", versionName == null ? "?" : versionName)' in _hj,
+          "version must come from the APK manifest (one source of truth)")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
 # v0.12.0 follow-up: an action-name coverage table can look complete while
@@ -1661,10 +1662,11 @@ check('put(o, "importMaxMb", EnhancedParser.usable(app)' in h26
       "A5: one predicate must drive both the UI hint and native stage limit")
 
 # C1 -- version single source + actually displayed
-check('put(o, "version", BuildConfig.VERSION_NAME)' in h26
+check("getPackageInfo(app.getPackageName(), 0).versionName" in h26
       and re.search(r'put\(o, "version", "\d', h26) is None
+      and "BuildConfig" not in h26
       and "S.version" in b26 and 'id="appVersionNote"' in ship26,
-      "C1: version from BuildConfig, displayed in the UI")
+      "C1: version from the APK manifest, displayed in the UI")
 
 # C2 -- no hardcoded plugin version / size
 check("pluginSizeLabel(app)" in h26 and "p.sizeLabel" in b26
