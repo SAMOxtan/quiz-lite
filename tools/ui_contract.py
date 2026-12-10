@@ -1136,6 +1136,16 @@ check("new Intent(app, WebUiActivity.class)" in java_all,
 # "历史" action opens the service tab instead of history.
 check("/[?&]view=([a-z]+)/.exec(location.search)" in j3,
       "ql_view deep link from onHistory must be consumed by the WebUI")
+# Compilation-level guard: JSONObject.put() throws a CHECKED JSONException.
+# Inside dispatch() (which declares no throws) a `new JSONObject().put(...)`
+# chain is syntactically valid Java but fails javac. javalang cannot catch
+# type errors -- only a real compile does. Ban the pattern structurally.
+dispatch_src = hy19.split("private JSONObject dispatch(String name, JSONObject p) {")[1]
+dispatch_src = dispatch_src.split("// ------------------------------------------------------------ async actions")[0]
+check(not re.search(r"new JSONObject\(\)\s*\n?\s*\.put\(", dispatch_src),
+      "dispatch() must not chain JSONObject.put() (checked JSONException)")
+check("JSONObject en = new JSONObject();" in hy19 and 'put(o, "entry", en);' in hy19,
+      "kb_get must build its nested object through the safe put() helper")
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be

@@ -536,10 +536,16 @@ public final class HybridBridge {
                     if (e == null) return result(false, "资料不存在");
                     String text = readEntry(ks, e);
                     JSONObject o = result(true, "");
-                    put(o, "entry", new JSONObject()
-                            .put("id", e.id).put("name", e.name)
-                            .put("packages", e.packages)
-                            .put("content", text).put("enabled", e.enabled));
+                    // JSONObject.put() declares a CHECKED JSONException. The
+                    // chain form only compiles inside a method that throws;
+                    // dispatch() does not. Use the safe helper, which catches.
+                    JSONObject en = new JSONObject();
+                    put(en, "id", e.id);
+                    put(en, "name", e.name);
+                    put(en, "packages", e.packages);
+                    put(en, "content", text);
+                    put(en, "enabled", e.enabled);
+                    put(o, "entry", en);
                     return o;
                 } finally { ks.close(); }
             }
