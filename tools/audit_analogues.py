@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""举一反三：把用户报过的 4 类真机反馈抽象成可复用的根因模式，每次改动后
+自动扫描整个代码库，找出「同一根因换了个地方又出现」的残留。
+
+  M1 关闭/退出路径不统一   <- 下拉栏不能点空白关闭
+  M2 变换加在祖先容器       <- tab 跟着页面移动
+  M3 信任不可信外部输入     <- xlsx 乱码 / 选文件不友善
+  M4 反馈不可见或不诚实     <- 进度挤成竖列 / 假进度
+
+用法:
+    python3 tools/audit_analogues.py            # 打印报告
+    python3 tools/audit_analogues.py --strict   # 有 RISK 时退出码 1
+    python3 tools/audit_analogues.py --markdown # 输出 Markdown（写报告用）
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+        return f.read()
+
+
+J = read("app/src/main/assets/webui/bridge.js")
+D = read("design/ui-v5.html")
+W = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+DP = read("app/src/main/java/com/samo/quizlite/DocumentParser.java")
+OX = read("app/src/main/java/com/samo/quizlite/OoxmlReader.java")
+HB = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+EP = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+
+CSS = re.search(r"<style>(.*?)</style>", D, re.S).group(1)
+BODY = re.search(r"<body[^>]*>(.*?)</body>", D, re.S).group(1)
+
+ROWS = []
+
+
+def chk(mode, name, ok, evidence=""):
+    ROWS.append((mode, name, bool(ok), evidence))
+
+
+def css_rules(exact_selector):
+    """Match a CSS rule by its EXACT selector, ignoring preceding comments.
+    The old `".seg{" in selector` check could never match: the regex delimiter
+    `{` is NOT part of the captured selector group."""
+    out = []
+    for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", CSS):
+        for part in m.group(1).split(","):
+            sel = re.sub(r"/\*.*?\*/", "", part, flags=re.S).strip()
+            if sel == exact_selector:
+                out.append(m.group(2))
+    return out
+
+
+def last_css_value(exact_selector, prop):
+    val = None
+    for body in css_rules(exact_selector):
+        mm = re.search(r"(?:^|;)\s*" + re.escape(prop) + r"\s*:\s*([^;]+)", body)
+        if mm:
+            val = mm.group(1).strip()
+    return val
+
+
+# ============================================================ M1 关闭路径
+back_fn = re.search(r"function dismissOrBack\(\)\s*\{(.*?)\n\s*\}", J, re.S)
+back_src = back_fn.group(1) if back_fn else ""
+chk("M1", "系统返回键先关弹层，且明确消费事件（不会退出 App）",
+    "overlaysOpen()" in back_src and "return '1'" in back_src
+    and "closeOverlays()" in back_src,
+    "__qlBack 必须在 overlay 打开时返回 '1'；Activity 收到 '0' 会 finish()")
+chk("M1", "Esc 与系统返回键走同一个 dismiss 函数",
+    "dismissOrBack()" in J and J.count("dismissOrBack()") >= 3,
+    "避免两条关闭路径逻辑漂移")
+chk("M1", "Activity 明确解析返回值，不用脆弱的 contains('1')",
+    '"1".equals' in W or "equals(\"1\")" in W,
+    "onBackPressed 应解析 JSON 字符串 \"1\" 而非子串匹配")
+chk("M1", "遮罩层是独立 click target 且在 TARGET 里",
+    "scrimEl.addEventListener('click'" in J and "#scrim" in J)
+chk("M1", "表单类弹层走独立保存按钮，校验失败可保持打开不丢内容",
+    "if (ds.kbSave)" in J and "if (ds.ruleAdd)" in J and "return false" in J,
+    "opt3 是「单选立即生效」，无条件关闭是设计意图；表单必须走 data-* 按钮")
+chk("M1", "所有 overlay 打开点都能被 closeOverlays 收起",
+    J.count("show(byId('sheet'), true)") >= 1
+    and J.count("show(byId('dialog'), true)") >= 1
+    and "function closeOverlays()" in J)
+
+# ============================================================ M2 祖先变换
+apply = re.search(r"function applyDrag\(dx\)\s*\{(.*?)\n\s*\}", J, re.S)
+apply_src = apply.group(1) if apply else ""
+chk("M2", "拖动只变换当前 .view，绝不变换 #homeViews",
+    "byId(HOME[view]" in apply_src and "byId('homeViews')" not in apply_src)
+chk("M2", "#homeViews 被 transform:none!important 硬锁",
+    "#homeViews{transform:none!important" in CSS)
+_seg_rules = css_rules(".seg")
+_seg_z = re.search(r"z-index\s*:\s*(\d+)", " ".join(_seg_rules))
+chk("M2", "tab 栏最终 position 仍是 sticky（没有被后续规则覆盖回 relative）",
+    last_css_value(".seg", "position") in ("sticky", "-webkit-sticky"))
+chk("M2", "tab 栏层级低于遮罩层",
+    bool(_seg_z) and int(_seg_z.group(1)) < 20)
+chk("M2", "绝对定位的 toast/scrim/sheet/dialog 都是 .phone 直接子元素",
+    all(k in BODY for k in ['class="toast"', 'class="scrim"', 'class="sheet"',
+                            'class="dialog"'])
+    and BODY.find('class="toast"') > BODY.find('class="phone"'))
+chk("M2", "没有给 scroll 容器加 transform（会破坏 sticky 的滚动基准）",
+    not re.search(r"\.scroll\{[^}]*transform\s*:\s*(?!none)", CSS))
+
+# ============================================================ M3 不可信输入
+chk("M3", "解析分派以 magic bytes 开头，不先看扩展名",
+    DP.find("if (isZip(bytes))") < DP.find("parseDelimited(") - 200
+    and "looksLikeBinary(bytes)" in DP)
+chk("M3", "UTF-16 BOM 文本不会被二进制守卫误杀",
+    "0xFF" in DP and "0xFE" in DP and "return false" in DP)
+chk("M3", "提取文本统一过 sanitize()",
+    "r.text = sanitize(r.text)" in DP)
+chk("M3", "单元格解析不把方括号诊断占位符写进知识库正文",
+    not re.search(r'return\s*"\[', OX),
+    "resolve() 返回 [共享字符串越界] / [公式未缓存] 这类调试串会被模型读到")
+chk("M3", "无扩展名的 CSV/TSV 靠内容嗅探而不是按文件名分派",
+    "sniffDelimiter(" in DP)
+chk("M3", "SAF 显示名做净化 + 长度限制后才当资料名",
+    "sanitizeName(" in HB and "MAX_NAME" in HB)
+chk("M3", "导入 MIME 含 application/octet-stream 兜底",
+    "application/octet-stream" in W.split("kb_import_file").pop(1).split("} else {")[0]
+    if "kb_import_file" in W else False,
+    "OEM 常把 OOXML 报成 octet-stream；缺了它文件在选择器里直接灰掉")
+chk("M3", "快照导入不再用 */* 全量枚举 provider",
+    not re.search(r'putExtra\(Intent\.EXTRA_MIME_TYPES[^;]*"\*/\*"', W, re.S)
+    and 'setType("*/*")' not in W,
+    "注释里提到 */* 不算，只看真实的 Intent 调用")
+chk("M3", "不靠 EXTRA_LOCAL_ONLY 缓解卡顿（会禁止用户选云盘文件）",
+    not re.search(r'putExtra\(Intent\.EXTRA_LOCAL_ONLY', W),
+    "卡顿应靠精确 MIME + Downloads 初始目录解决，而不是砍功能")
+chk("M3", "ZIP 白名单仍拒绝 .. 与绝对路径",
+    'name.contains("..")' in DP and 'name.startsWith("/")' in DP)
+
+# ============================================================ M4 反馈
+chk("M4", "存在跨页面始终可见的全局任务状态面",
+    'id="globalTaskProgress"' in D and "taskProgress('globalTaskProgress'" in J)
+chk("M4", "asyncBegin/asyncEnd 同时镜像到全局状态面",
+    J.count("taskProgress('globalTaskProgress'") >= 2)
+chk("M4", "失败状态不谎报 aria-valuenow=100",
+    "st === 'err'" in J and "removeAttribute('aria-valuenow')" in J
+    and 'aria-valuetext' in J)
+chk("M4", "__progress 事件有安装中状态机 guard（迟到事件不覆盖结果）",
+    "installRunning" in J and "if (id === '__progress')" in J)
+chk("M4", "主源失败切备用源时百分比不回退",
+    "final boolean primary" in EP
+    and 'emit(cb, "正在切换下载源", -1' in EP)
+chk("M4", "进度条具备等宽数字 / 减弱动效 / ARIA 语义",
+    "tabular-nums" in CSS and "prefers-reduced-motion" in CSS
+    and 'role="progressbar"' in D)
+chk("M4", "高风险同步失败也有持久反馈，不只是 2s toast",
+    "persistNotice(" in J and J.count("persistNotice(") >= 4)
+
+
+chk("M4", "知识库页不会同时显示两份相同的状态条",
+    "if (!globalWanted()) { taskProgress('globalTaskProgress', null); }" in J)
+chk("M3", "导入回来的名称在 JS 侧也过 cleanName（双保险）",
+    "cleanName(res.name)" in J and "name: safeName" in J)
+chk("M3", "CSV 嗅探要求 >=2 行且每行列数一致（不误判正文）",
+    "rows.size() < 2" in DP and "row.size() != cols" in DP)
+chk("M3", "导入 MIME 同时覆盖 .doc / .tsv / octet-stream 兜底",
+    all(t in W for t in ["application/msword",
+                         "text/tab-separated-values",
+                         "application/octet-stream"]))
+
+# ============================================================ report
+def render(markdown=False):
+    by = {}
+    for m, n, ok, ev in ROWS:
+        by.setdefault(m, []).append((n, ok, ev))
+    labels = {
+        "M1": "M1 关闭/退出路径不统一（← 下拉栏点空白关不掉）",
+        "M2": "M2 变换作用在祖先容器（← tab 跟着页面移动）",
+        "M3": "M3 信任不可信外部输入（← xlsx 乱码 / 选文件不友善）",
+        "M4": "M4 反馈不可见 / 不一致 / 不诚实（← 进度挤成竖列）",
+    }
+    total = len(ROWS)
+    bad = sum(1 for _, _, ok, _ in ROWS if not ok)
+    if markdown:
+        out = ["# 举一反三根因审计", "",
+               "四类根因模式，共 %d 条不变量；**RISK %d**。" % (total, bad), ""]
+        for m in ("M1", "M2", "M3", "M4"):
+            out += ["## " + labels[m], "", "| 状态 | 不变量 | 证据 / 说明 |",
+                    "|---|---|---|"]
+            for n, ok, ev in by[m]:
+                out.append("| %s | %s | %s |" %
+                           ("PASS" if ok else "**RISK**", n.replace("|", "\\|"),
+                            ev.replace("|", "\\|")))
+            out.append("")
+        return "\n".join(out)
+    out = ["ANALOGUE_AUDIT %d checks | RISK %d" % (total, bad), ""]
+    for m in ("M1", "M2", "M3", "M4"):
+        out.append(labels[m])
+        for n, ok, ev in by[m]:
+            out.append("  %-4s %s%s" % ("PASS" if ok else "RISK", n,
+                                        ("  << " + ev) if not ok and ev else ""))
+        out.append("")
+    out.append("ANALOGUE_AUDIT_%s" % ("FAILED" if bad else "OK"))
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    print(render("--markdown" in sys.argv))
+    if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):
+        sys.exit(1)

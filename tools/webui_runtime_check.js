@@ -19,7 +19,7 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.7', appearance: 'system', effectiveDark: false,
+    version: '0.12.8', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
@@ -432,7 +432,7 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.7', appearance: 'system', effectiveDark: false,
+      version: '0.12.8', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
@@ -1038,28 +1038,33 @@ function ok(name, cond, detail) {
   ok('v0.12.6 #3: paste path opens a form without the system picker',
      pastePath.form === true && pastePath.picker === false, JSON.stringify(pastePath));
 
-  // #4 full-width real progress bar
+  // #4 full-width real progress bar. v0.12.8: __progress is now gated by the
+  // install state machine, so drive it through a REAL install start.
   const progBar = await page.evaluate(() => {
     window.__fresh({});
     document.querySelector('[data-sub="knowledge"]').click();
     const box = document.getElementById('kbPluginProgress');
-    const track = box.querySelector('.tp-track');
+    // A stray event outside an install must be ignored (no state overwrite).
+    window.__ql_cb('__progress', JSON.stringify({
+      stage: '乱入事件', pct: 77, detail: 'should be ignored' }));
+    const ignored = window.__txt('kbPluginProgressPct') !== '77%';
+    document.getElementById('kbPluginMain').click();   // installRunning = true
     window.__ql_cb('__progress', JSON.stringify({
       stage: '正在下载增强解析插件', pct: 42, detail: '3.8 MB / 9.0 MB' }));
-    const fill = box.querySelector('.tp-fill');
+    const track = box.querySelector('.tp-track');
     const r = track.getBoundingClientRect();
     return {
+      ignored,
       width: r.width, card: box.parentElement.getBoundingClientRect().width,
       pct: window.__txt('kbPluginProgressPct'), label: window.__txt('kbPluginProgressText'),
       detail: window.__txt('kbPluginProgressDetail'),
       aria: box.getAttribute('aria-valuenow'),
-      fillTf: getComputedStyle(fill).transform,
-      inRow: !!box.closest('.plugin-row'),
-      flexRow: getComputedStyle(box).display
+      inRow: !!box.closest('.plugin-row')
     };
   });
   ok('v0.12.6 #4: a full-width horizontal determinate bar shows 42%',
-     progBar.inRow === false && progBar.width > 260 && progBar.width >= progBar.card - 60 &&
+     progBar.ignored === true && progBar.inRow === false &&
+     progBar.width > 260 && progBar.width >= progBar.card - 60 &&
      progBar.pct === '42%' && progBar.aria === '42' && /3.8 MB/.test(progBar.detail) &&
      /正在下载/.test(progBar.label), JSON.stringify(progBar));
   const barDone = await page.evaluate(() => {
@@ -1141,6 +1146,101 @@ function ok(name, cond, detail) {
   ok('v0.12.7 #2: picking a mirror persists it through the native action',
      !!src27.act && src27.act.p.value === 'https://gh-proxy.com/',
      JSON.stringify(src27.act));
+
+  // ---- 4h. v0.12.8 ANALOGUE SWEEP --------------------------------------
+  await page.evaluate(() => window.__fresh({}));
+
+  // M1: BACK with an open overlay is consumed, and BACK/Esc share one path.
+  const backPath = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.getElementById('kbRag').click();
+    const wasOpen = document.getElementById('sheet').classList.contains('show');
+    const ret = window.__qlBack();
+    const closed = !document.getElementById('sheet').classList.contains('show');
+    // Escape must use the same dismissal path.
+    document.getElementById('kbRag').click();
+    document.dispatchEvent(new KeyboardEvent('keydown',
+      { key: 'Escape', bubbles: true, cancelable: true }));
+    const escClosed = !document.getElementById('sheet').classList.contains('show');
+    // detail page -> back; HOME with no overlay -> let the Activity finish.
+    document.getElementById('openConn').click();
+    const retDetail = window.__qlBack();
+    const retHome = window.__qlBack();
+    return { wasOpen, ret, closed, escClosed, retDetail, retHome };
+  });
+  ok('v0.12.8 M1: BACK closes the overlay and is CONSUMED (never exits the app)',
+     backPath.wasOpen && backPath.ret === '1' && backPath.closed
+     && backPath.escClosed && backPath.retDetail === '1'
+     && backPath.retHome === '0', JSON.stringify(backPath));
+
+  // M4: status must be visible on a page WITHOUT the knowledge progress bar.
+  const surf = await page.evaluate(async () => {
+    window.__fresh({});
+    document.getElementById('openConn').click();      // detail page
+    const saved = window.QL.actAsync;
+    window.QL.actAsync = (n, p, id) => setTimeout(() => window.__ql_cb(id,
+      JSON.stringify({ ok: false, msg: 'HTTP 401' })), 20);
+    document.getElementById('testConn').click();
+    const during = window.__visible('globalTaskProgress');
+    await new Promise(r => setTimeout(r, 90));
+    window.QL.actAsync = saved;
+    const g = document.getElementById('globalTaskProgress');
+    return {
+      during, after: window.__visible('globalTaskProgress'),
+      text: window.__txt('globalTaskProgressText'),
+      ariaNow: g.getAttribute('aria-valuenow'),
+      ariaText: g.getAttribute('aria-valuetext'),
+      localVisible: window.__visible('kbPluginProgress')
+    };
+  });
+  ok('v0.12.8 M4: detail-page status is VISIBLE and a failure never claims 100%',
+     surf.during === true && surf.after === true && /HTTP 401/.test(surf.text)
+     && surf.ariaNow === null && /失败/.test(surf.ariaText || '')
+     && surf.localVisible === false, JSON.stringify(surf));
+
+  // M4: synchronous high-risk failures get a persistent surface, not a toast.
+  const notice = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    const saved = window.QL.act;
+    window.QL.act = (n, p) => n === 'rag_topk'
+      ? JSON.stringify({ ok: false, msg: '模拟同步失败' }) : saved(n, p);
+    document.getElementById('kbRag').click();
+    document.querySelector('#sheetOpts .opt3').click();
+    window.QL.act = saved;
+    return { visible: window.__visible('globalTaskProgress'),
+             text: window.__txt('globalTaskProgressText') };
+  });
+  ok('v0.12.8 M4: a synchronous failure persists on screen',
+     notice.visible === true && /模拟同步失败/.test(notice.text),
+     JSON.stringify(notice));
+
+  // M3: an OEM display name with BOM / control / replacement chars is cleaned.
+  const cleanNm = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    const saved = window.QL.act;
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      if (n === 'kb_pick') {
+        window.__ql_cb(pl.cbId, JSON.stringify({
+          ok: true, name: '\uFEFF\u0001题库\uFFFD.xlsx', text: '题目: 1+1=?' }));
+        return JSON.stringify({ ok: true });
+      }
+      return saved(n, p);
+    };
+    document.getElementById('kbImport').click();
+    Array.from(document.querySelectorAll('#sheetOpts .opt3'))
+      .find(o => /从手机选择文件/.test(o.textContent)).click();
+    window.QL.act = saved;
+    const v = (document.getElementById('kbFName') || {}).value || '';
+    return { value: v, hasBom: /\uFEFF/.test(v), hasCtl: /\u0001/.test(v),
+             hasRepl: /\uFFFD/.test(v) };
+  });
+  ok('v0.12.8 M3: imported title is cleaned of BOM / control / U+FFFD',
+     cleanNm.value === '题库.xlsx' && !cleanNm.hasBom
+     && !cleanNm.hasCtl && !cleanNm.hasRepl, JSON.stringify(cleanNm));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

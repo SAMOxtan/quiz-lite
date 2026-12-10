@@ -551,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.7'" in read("app/build.gradle"),
+    check("versionName '0.12.8'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -966,9 +966,11 @@ check(".seg{position:sticky;top:0" in d26
 check("if (isZip(bytes))" in dp26 and "looksLikeBinary(bytes)" in dp26
       and "r.text = sanitize(r.text)" in dp26,
       "format must be detected by magic bytes; binary head refused; text sanitized")
-check("EXTRA_LOCAL_ONLY" in w26 and "EXTRA_MIME_TYPES" in w26
-      and "getContentUri(" in w26,
-      "system picker must be narrowed, local-only and land in Downloads")
+check("EXTRA_MIME_TYPES" in w26 and "getContentUri(" in w26
+      and "application/octet-stream" in w26
+      and "putExtra(Intent.EXTRA_LOCAL_ONLY" not in w26,
+      "picker must be narrowed + octet-stream fallback + Downloads, WITHOUT "
+      "EXTRA_LOCAL_ONLY (that forbids cloud-drive files)")
 check("value: 'paste'" in j26 and "value: 'file'" in j26
       and "value: 'snapshot'" in j26 and "导入资料', opts(" in j26,
       "import must offer an in-app friendly chooser, not just a raw picker")
@@ -993,6 +995,79 @@ check("@media (prefers-reduced-motion:reduce)" in d26
       and ".tp-fill,.task-progress.indeterminate .tp-fill" in d26,
       "progress animation must degrade under reduced motion")
 
+
+# ------------------------------- 22. v0.12.8 ANALOGUE SWEEP
+# The four user-reported regressions were SYMPTOMS of four reusable root-cause
+# patterns. tools/audit_analogues.py scans all of them on every run; this
+# section makes the concrete fixes non-removable.
+j28 = read("app/src/main/assets/webui/bridge.js")
+d28 = read("design/ui-v5.html")
+w28 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+dp28 = read("app/src/main/java/com/samo/quizlite/DocumentParser.java")
+ox28 = read("app/src/main/java/com/samo/quizlite/OoxmlReader.java")
+hb28 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+aud28 = "tools/audit_analogues.py"
+import re as _re28
+
+check(os.path.isfile(os.path.join(ROOT, aud28)),
+      "the reusable analogue audit must exist as a checked-in tool")
+
+# M1: one dismissal path for back key AND Escape; overlay has priority.
+check("function dismissOrBack()" in j28
+      and "if (overlaysOpen()) { closeOverlays(); return '1'; }" in j28
+      and "window.__qlBack = function () { return dismissOrBack(); }" in j28,
+      "BACK with an open overlay must be CONSUMED ('1'), not finish the Activity")
+check("if (e.key === 'Escape') { dismissOrBack(); }" in j28,
+      "Escape and BACK must share one dismissal path")
+check('!"1".equals(v)' in w28 and 'value.contains("1")' not in w28,
+      "native back must parse the returned JSON string exactly")
+
+# M2: unchanged from v0.12.6, re-asserted so a future patch cannot regress it.
+check("byId(HOME[view] || 'view-answer')" in j28
+      and "#homeViews{transform:none!important" in d28
+      and ".seg{position:sticky;top:0" in d28,
+      "tab bar stays fixed; only the active .view is transformed")
+check(d28.rfind(".seg{position:sticky") > d28.rfind(".seg{position:relative"),
+      "the LAST .seg position rule must be sticky, not relative")
+
+# M3: untrusted input, end to end.
+check("static char sniffDelimiter(String raw)" in dp28
+      and "rows.size() < 2" in dp28 and "row.size() != cols" in dp28,
+      "extension-less CSV/TSV must be detected by CONTENT, strictly")
+check(not _re28.search(r'return\s*"\[', ox28),
+      "cell resolver must not inject bracketed debug strings into KB text")
+check("private static String sanitizeName(" in hb28
+      and "DocumentParser.sanitize(n)" in hb28 and "MAX_NAME" in hb28,
+      "SAF display name must be sanitized + capped before becoming a title")
+check("cleanName(res.name)" in j28 and "name: safeName" in j28,
+      "JS side also cleans the imported name (defence in depth)")
+check(all(t in w28 for t in ["application/msword",
+                             "text/tab-separated-values",
+                             "application/octet-stream"]),
+      "import MIMEs must cover .doc / .tsv and the octet-stream OEM fallback")
+check('new String[]{"application/octet-stream"}' in w28
+      and 'setType("*/*")' not in w28,
+      "snapshot picker must not fall back to */* provider enumeration")
+check("putExtra(Intent.EXTRA_LOCAL_ONLY" not in w28,
+      "never trade cloud-drive access for a faster picker")
+
+# M4: visible, honest, stateful feedback.
+check('id="globalTaskProgress"' in d28 and "global-task" in d28
+      and "taskProgress('globalTaskProgress'" in j28,
+      "an always-visible task surface must exist for non-knowledge pages")
+check("function mirrorTask(opt)" in j28 and "function surfaceVisible(id)" in j28
+      and "if (!globalWanted()) { taskProgress('globalTaskProgress', null); }" in j28,
+      "status must be mirrored to the visible surface, never shown twice")
+check("box.removeAttribute('aria-valuenow')" in j28
+      and "aria-valuetext', '失败：" in j28,
+      "a FAILED task must not claim aria-valuenow=100")
+check("installRunning" in j28 and "if (!installRunning) { return; }" in j28
+      and "installRunning = false;   // close the gate" in j28,
+      "late __progress events must not overwrite a finished install result")
+check(j28.count("persistNotice(false, m)") >= 4,
+      "high-risk synchronous failures need persistent feedback, not only a toast")
+check(".task-progress[hidden]{display:none!important}" in d28,
+      "[hidden] must beat .task-progress{display:block}")
 
 # ------------------------------- 21. v0.12.7 DOM INTEGRITY + MIRRORS
 # POST-MORTEM: v0.12.6 inserted one `</div>` and swallowed another while

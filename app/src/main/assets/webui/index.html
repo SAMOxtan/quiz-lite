@@ -561,6 +561,25 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     transition-duration:.01ms!important;animation:none!important}
 }
 
+
+/* ==========================================================================
+   v0.12.8 — analogue sweep M4: ONE always-visible task surface.
+   Absolute (not a flex child) so showing/hiding it never reflows the page;
+   pointer-events:none so it never steals a tap from the back bar underneath.
+   ========================================================================== */
+.global-task{position:absolute;left:0;right:0;top:38px;z-index:19;
+  margin:0;padding:9px 20px 10px;background:var(--surface);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 6px 16px rgba(22,27,46,.09);pointer-events:none}
+/* detail / sub pages show the back bar too: drop below it, never cover it. */
+#backbar.show ~ .global-task{top:76px}
+.global-task .tp-head{margin:0 0 6px}
+.global-task .tp-track{height:5px}
+.global-task .tp-detail{margin:4px 0 0;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+/* [hidden] must beat the component's display:block (UA hidden style loses). */
+.task-progress[hidden]{display:none!important}
+
 </style>
 <style>
 :root{
@@ -1119,6 +1138,25 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     transition-duration:.01ms!important;animation:none!important}
 }
 
+
+/* ==========================================================================
+   v0.12.8 — analogue sweep M4: ONE always-visible task surface.
+   Absolute (not a flex child) so showing/hiding it never reflows the page;
+   pointer-events:none so it never steals a tap from the back bar underneath.
+   ========================================================================== */
+.global-task{position:absolute;left:0;right:0;top:38px;z-index:19;
+  margin:0;padding:9px 20px 10px;background:var(--surface);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 6px 16px rgba(22,27,46,.09);pointer-events:none}
+/* detail / sub pages show the back bar too: drop below it, never cover it. */
+#backbar.show ~ .global-task{top:76px}
+.global-task .tp-head{margin:0 0 6px}
+.global-task .tp-track{height:5px}
+.global-task .tp-detail{margin:4px 0 0;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+/* [hidden] must beat the component's display:block (UA hidden style loses). */
+.task-progress[hidden]{display:none!important}
+
 </style>
 <link rel="stylesheet" href="host.css">
 </head>
@@ -1230,7 +1268,8 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <button id="backBtn">‹ 返回</button><div class="title" id="detailTitle">连接设置</div>
     </div>
 
-    <div class="scroll" id="scroll">
+    <div class="task-progress global-task" id="globalTaskProgress" hidden role="progressbar" aria-label="后台任务状态" aria-valuemin="0" aria-valuemax="100"><div class="tp-head"><span class="tp-label" id="globalTaskProgressText">准备中…</span><span class="tp-pct" id="globalTaskProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="globalTaskProgressFill"></div></div><div class="tp-detail" id="globalTaskProgressDetail"></div></div>
+          <div class="scroll" id="scroll">
 
       <!-- ---------- HOME VIEWS ---------- -->
       <div id="homeViews">

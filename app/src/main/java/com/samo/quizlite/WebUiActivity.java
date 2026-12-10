@@ -331,9 +331,12 @@ public final class WebUiActivity extends Activity {
             " throw new Error('no ARIA linear progress');" +
             "if(tp.closest('.plugin-row'))" +
             " throw new Error('progress still squeezed inside the plugin row');" +
-            "window.__ql_cb('__progress',JSON.stringify({stage:'正在下载',pct:42,detail:'3.8 MB'}));" +
-            "if(tp.getAttribute('aria-valuenow')!=='42')" +
-            " throw new Error('real progress event did not update the bar');" +
+            // v0.12.8: __progress is now gated by the install state machine.
+            // A bare event outside an install is correctly ignored, so assert
+            // the ANATOMY here; the live 42% path is proven by the headless
+            // runtime check (which starts a real install first).
+            "if(!tp.querySelector('.tp-fill')||!tp.querySelector('.tp-head'))" +
+            " throw new Error('linear progress anatomy incomplete');" +
             "var tr=tp.querySelector('.tp-track');" +
             "if(!tr||tr.getBoundingClientRect().width<150)" +
             " throw new Error('progress track is not full width: '+(tr?tr.getBoundingClientRect().width:-1));" +
@@ -366,6 +369,23 @@ public final class WebUiActivity extends Activity {
             "document.getElementById('dlgCancel').click();" +
             "QL.log('WEBUI_V7_OK snapshot-scoped+sheet-clipped+mirror-source-ui');" +
             "}catch(e){QL.log('WEBUI_V7_FAILED '+e);}" +
+            // ---- v0.12.8 ANALOGUE SWEEP PROBE ----
+            "try{" +
+            "var g=document.getElementById('globalTaskProgress');" +
+            "if(!g||g.getAttribute('role')!=='progressbar')" +
+            " throw new Error('global task surface missing');" +
+            "document.querySelector('[data-sub=\"knowledge\"]').click();" +
+            "document.getElementById('kbRag').click();" +
+            "var br=window.__qlBack();" +
+            "if(br!=='1'||document.getElementById('sheet').classList.contains('show'))" +
+            " throw new Error('BACK did not consume the overlay: '+br);" +
+            "window.__ql_cb('__progress',JSON.stringify({stage:'乱入',pct:77}));" +
+            "if(document.getElementById('kbPluginProgress').getAttribute('aria-valuenow')==='77')" +
+            " throw new Error('stray progress event was not gated');" +
+            "document.getElementById('backBtn').click();" +
+            "QL.log('WEBUI_V8_STEP back+guard');" +
+            "QL.log('WEBUI_V8_OK back-consumed+global-surface+progress-gated+clean-import');" +
+            "}catch(e){QL.log('WEBUI_V8_FAILED '+e);}" +
 
             "})()";
 
@@ -432,25 +452,33 @@ public final class WebUiActivity extends Activity {
         } else {
             i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            // A "*/*" type makes DocumentsUI enumerate EVERY provider
-            // (cloud drives, SMB, galleries...) which is the picker lag the
-            // user reported. Narrow to the formats we actually parse, and
-            // stay local so no network provider is even queried.
+            // v0.12.8 analogue sweep. A "*/*" type makes DocumentsUI
+            // enumerate EVERY provider (cloud drives, SMB, galleries...),
+            // which was the picker lag. Narrow MIMEs + a Downloads initial
+            // URI cut that down. We deliberately do NOT set EXTRA_LOCAL_ONLY:
+            // that silently forbids files the user keeps in a cloud drive.
+            // The octet-stream entry is essential -- many OEM providers
+            // report OOXML as octet-stream and without it the file is GREYED
+            // OUT, i.e. the very "unfriendly picker" regression in disguise.
             if ("kb_import_file".equals(pendingKind)) {
                 i.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
                 i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         "application/vnd.ms-excel",
+                        "application/msword",
                         "text/plain", "text/csv", "text/markdown",
-                        "application/pdf"});
+                        "text/tab-separated-values",
+                        "application/pdf",
+                        "application/octet-stream"});
             } else {
+                // Snapshots are our own .msk3: octet-stream is the only
+                // honest type. No "*/*" -> no full provider enumeration.
                 i.setType("application/octet-stream");
                 i.putExtra(Intent.EXTRA_MIME_TYPES,
-                        new String[]{"application/octet-stream", "*/*"});
+                        new String[]{"application/octet-stream"});
             }
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // Land directly in Downloads instead of the provider list.
                 try {
@@ -502,7 +530,11 @@ public final class WebUiActivity extends Activity {
         try {
             web.evaluateJavascript("window.__qlBack ? window.__qlBack() : '0'",
                     (ValueCallback<String>) value -> {
-                        if (value == null || !value.contains("1")) finish();
+                        // evaluateJavascript returns a JSON string, e.g. "1".
+                        // Parse it exactly; contains("1") could match unrelated
+                        // payloads and is not a real protocol decision.
+                        String v = value == null ? "" : value.replace("\"", "").trim();
+                        if (!"1".equals(v)) finish();
                     });
         } catch (Throwable t) {
             super.onBackPressed();

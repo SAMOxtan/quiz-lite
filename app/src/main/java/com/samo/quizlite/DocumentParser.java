@@ -135,9 +135,21 @@ public final class DocumentParser {
                         + "也可以直接用「粘贴文字」录入。";
                 return r;
             } else {
+                // The SAF display name is untrusted and often has NO extension
+                // at all. A .csv that arrived as "表格" used to be imported as
+                // raw text -- not mojibake, but the "表头: 值" structure was
+                // silently lost. Sniff the CONTENT instead of the name.
+                String raw = decode(bytes);
                 String k = ("csv".equals(ext) || "tsv".equals(ext) || "csx".equals(ext))
                         ? ext : "txt";
-                parseDelimited(k, bytes, r);
+                char sep = "txt".equals(k) ? sniffDelimiter(raw) : 0;
+                if (sep != 0) {
+                    k = (sep == '\t') ? "tsv" : "csv";
+                    parseDelimitedText(k, raw, r);
+                    r.note += "\n（文件名未带扩展名，按内容识别为表格）";
+                } else {
+                    parseDelimitedText(k, raw, r);
+                }
             }
         } catch (Throwable t) {
             r.quality = Quality.FAILED;
@@ -188,7 +200,11 @@ public final class DocumentParser {
     // ------------------------------------------------------------------ plain text / csv
 
     private static void parseDelimited(String ext, byte[] bytes, Result r) {
-        String raw = decode(bytes);
+        parseDelimitedText(ext, decode(bytes), r);
+    }
+
+    /** Same parsing, but the caller already decoded once (no double decode). */
+    private static void parseDelimitedText(String ext, String raw, Result r) {
         if (ext.equals("csv") || ext.equals("tsv") || ext.equals("csx")) {
             char sep = ext.equals("tsv") ? '\t' : ',';
             r.text = csvToText(raw, sep);
@@ -206,6 +222,26 @@ public final class DocumentParser {
             r.note = ext.equals("md") || ext.equals("markdown")
                     ? "Markdown 原文已导入（保留标记）。" : "纯文本原文已导入。";
         }
+    }
+
+    /** Content-based table detection for files whose extension was lost by an
+        OEM document provider. Strict: >=2 non-empty rows, >=2 columns, and
+        EVERY row has the same column count, so ordinary prose is never
+        mistaken for a spreadsheet. Returns 0 when it is not a table. */
+    static char sniffDelimiter(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > 200_000) return 0;
+        for (char sep : new char[]{',', '\t'}) {
+            List<List<String>> rows = parseCsvRows(raw, sep);
+            if (rows.size() < 2) continue;
+            int cols = rows.get(0).size();
+            if (cols < 2) continue;
+            boolean uniform = true;
+            for (List<String> row : rows) {
+                if (row.size() != cols) { uniform = false; break; }
+            }
+            if (uniform) return sep;
+        }
+        return 0;
     }
 
     /** Encoding sniff: BOM -> strict UTF-8 -> GB18030 (Chinese Windows exports). */

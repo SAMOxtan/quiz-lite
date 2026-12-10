@@ -26,6 +26,9 @@
   var view = 'answer', sub = 'knowledge', lastHome = 'answer';
   var kbFilter = 'all', ruleFilter = 'all', histFilter = 'all';
   var seq = 0, pending = {}, dlgOk = null, sheetPick = null, editingId = null;
+  // v0.12.8 analogue sweep: a late "__progress" event must never overwrite
+  // the final ok/err result of an install that has already finished.
+  var installRunning = false;
 
   // ---------------------------------------------------------------- helpers
   function esc(s) {
@@ -81,6 +84,7 @@
     // "__progress" events on the SAME bridge channel. pct<0 means the
     // server did not send Content-Length -> indeterminate bar.
     if (id === '__progress') {
+      if (!installRunning) { return; }
       var q = parse(json, {});
       taskProgress('kbPluginProgress', {
         label: q.stage || '正在安装增强解析插件',
@@ -98,12 +102,46 @@
     if (S) { S.effectiveDark = !!dark; }
   };
   window.__qlRefresh = function (json) { S = parse(json, S); render(); };
-  window.__qlBack = function () {
+  /* ONE dismissal path for the system back key AND the Escape key.
+     Priority: an open overlay > a detail/sub page > "let the Activity finish".
+     The old code closed the overlay but returned '0', so pressing BACK with a
+     dropdown open EXITED THE APP instead of just dismissing it -- the same
+     "close path not unified" root cause as the scrim bug. */
+  function dismissOrBack() {
+    if (overlaysOpen()) { closeOverlays(); return '1'; }
     if (view === 'detail' || view === 'sub') { goBack(); return '1'; }
-    closeOverlays();
     return '0';
-  };
+  }
+  window.__qlBack = function () { return dismissOrBack(); };
   function refresh() { if (window.QL) { S = parse(QL.state(), S); render(); } }
+  /* The knowledge subpage already has its own in-card progress surfaces.
+     Everywhere else the ONLY visible status surface is the global bar, so an
+     async result must never be written into a DOM node the user cannot see. */
+  function globalWanted() {
+    if (view === 'sub' && sub === 'knowledge') return false;
+    // Even on other pages, never duplicate a surface that is already on screen.
+    return !surfaceVisible('kbPluginProgress');
+  }
+  function mirrorTask(opt) {
+    taskProgress('kbPluginProgress', opt);
+    taskProgress('globalTaskProgress', globalWanted() ? opt : null);
+  }
+  function persistNotice(ok, msg) {
+    taskProgress('globalTaskProgress', {
+      state: ok ? 'ok' : 'err',
+      label: msg || (ok ? '操作完成' : '操作失败'),
+      detail: ok ? '' : '操作未完成，请检查后重试'
+    });
+  }
+  function cleanName(x) {
+    var t = String(x == null ? '' : x)
+      .replace(/[\u0000-\u001F\u007F-\u009F\uFFFD\uFEFF]/g, '').trim();
+    return t.slice(0, 120) || '导入的资料';
+  }
+  function surfaceVisible(id) {
+    var e = byId(id);
+    return !!e && !e.hidden && e.getBoundingClientRect().width > 0;
+  }
 
   // ---------------------------------------------------------------- views
   var HOME = { answer: 'view-answer', data: 'view-data', appearance: 'view-appearance' };
@@ -136,6 +174,8 @@
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
     updateSegIndicator(v);
     if (HOME[v]) { animateViewTransition(byId(HOME[v]), swipeDir || 0); }
+    // Never show the SAME status twice on the knowledge page.
+    if (!globalWanted()) { taskProgress('globalTaskProgress', null); }
   }
   function openSub(name) { sub = name; showView('sub'); render(); }
   function openDetail(id) {
@@ -502,7 +542,8 @@
   // ---------------------------------------------------------------- actions
   function setActive(id) {
     var r = act('config_active', { id: id });
-    if (r.ok) { refresh(); toast('已切换生效配置'); } else { toast(r.msg || '切换失败'); }
+    if (r.ok) { refresh(); toast('已切换生效配置'); }
+    else { var m = r.msg || '切换失败'; toast(m); persistNotice(false, m); }
   }
   function saveForm() {
     var payload = { id: editingId };
@@ -515,7 +556,7 @@
     if (typedKey) { payload.apiKey = typedKey; }
     var r = act('config_save', payload);
     if (r.ok) { refresh(); toast('已保存并启用'); showView('answer'); }
-    else { toast(r.msg || '保存失败'); }
+    else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
   }
   function testConnection() {
     var box = byId('connResult'), t = byId('connResultT'), d = byId('connResultD');
@@ -555,12 +596,21 @@
     var st = opt.state || 'active';
     if (st === 'ok' || st === 'err') {
       box.classList.add(st);
-      box.setAttribute('aria-valuenow', '100');
+      // A FAILED task must not claim 100%. Indeterminate/active states keep
+      // a live value; the error state exposes a text description instead.
+      if (st === 'ok') {
+        box.setAttribute('aria-valuenow', '100');
+        box.removeAttribute('aria-valuetext');
+      } else {
+        box.removeAttribute('aria-valuenow');
+        box.setAttribute('aria-valuetext', '失败：' + (opt.label || '未知原因'));
+      }
       if (lab) { lab.textContent = (st === 'ok' ? '完成 · ' : '失败 · ') + (opt.label || ''); }
       if (fill) { fill.style.transform = 'scaleX(1)'; }
       if (det) { det.textContent = opt.detail || (st === 'err' ? '请检查后重试' : ''); }
       return;
     }
+    box.removeAttribute('aria-valuetext');
     var pct = opt.pct == null ? null : Math.max(0, Math.min(100, Math.round(opt.pct)));
     if (pct == null) {
       box.classList.add('indeterminate');
@@ -576,9 +626,9 @@
   }
   // v0.12.6 task progress: keep the original signatures the surface audit
   // asserts, but route them through the single component above.
-  function asyncBegin(text) { taskProgress('kbPluginProgress', { label: text, pct: null }); }
+  function asyncBegin(text) { mirrorTask({ label: text, pct: null }); }
   function asyncEnd(ok, msg) {
-    taskProgress('kbPluginProgress', {
+    mirrorTask({
       state: ok ? 'ok' : 'err', label: msg || '未知原因',
       detail: ok ? '' : '操作未完成，请检查后重试'
     });
@@ -598,6 +648,7 @@
     }
     var main = byId('kbPluginMain'), en = byId('kbPluginEnable');
     if (installing) {
+      installRunning = true;
       if (main) { main.dataset.busy = '1'; main.disabled = true; main.textContent = '安装中…'; }
       if (en) { en.disabled = true; }
       taskProgress('kbPluginProgress', {
@@ -607,6 +658,7 @@
     }
     actAsync(name, {}, function (r) {
       if (installing) {
+        installRunning = false;   // close the gate BEFORE writing the result
         if (main) { delete main.dataset.busy; main.disabled = false; }
         if (en) { en.disabled = false; }
         // Result stays on screen, with NO percentage in the final state.
@@ -795,13 +847,14 @@
           });
           return;
         }
+        var safeName = cleanName(res.name);
         taskProgress('kbImportProgress', {
-          state: 'ok', label: '已解析 ' + (res.name || '文件'),
+          state: 'ok', label: '已解析 ' + safeName,
           detail: '请在下方核对内容后保存；不会自动写入知识库'
         });
         kbForm('确认导入', {
-          name: res.name || '导入的资料', packages: '', content: res.text || ''
-        }, null, '来自 ' + (res.name || '文件') + ' · 可改名后再保存');
+          name: safeName, packages: '', content: res.text || ''
+        }, null, '来自 ' + safeName + ' · 可改名后再保存');
       });
     }, '选一种方式，内容确认后才会写入知识库');
   }
@@ -811,7 +864,7 @@
     }), String(S.ragTopK || 5)), function (v) {
       var r = act('rag_topk', { value: parseInt(v, 10) });
       if (r.ok) { refresh(); toast('已设为 ' + v + ' 个片段'); }
-      else { toast(r.msg || '设置失败'); }
+      else { var m = r.msg || '设置失败'; toast(m); persistNotice(false, m); }
     }, '单选，立即生效');
   }
   function kbClear() {
@@ -820,7 +873,7 @@
       '清空', function () {
         var r = act('kb_clear', {});
         if (r.ok) { refresh(); toast('知识库与索引已清空'); }
-        else { toast(r.msg || '清空失败'); }
+        else { var m = r.msg || '清空失败'; toast(m); persistNotice(false, m); }
       });
   }
 
@@ -868,7 +921,8 @@
   function clearHistory() {
     openDialog('清空历史？', '本机 ' + S.history.count + ' 条问答记录将被删除，不可恢复。', '清空', function () {
       var r = act('history_clear', {});
-      if (r.ok) { refresh(); toast('已清空'); } else { toast(r.msg || '清空失败'); }
+      if (r.ok) { refresh(); toast('已清空'); }
+      else { var m = r.msg || '清空失败'; toast(m); persistNotice(false, m); }
     });
   }
   function markChips(sel, val) {
@@ -1345,7 +1399,7 @@
       });
     }
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeOverlays(); }
+      if (e.key === 'Escape') { dismissOrBack(); }
     });
     setupTabSwipe();
   }

@@ -1,3 +1,14 @@
+> **v0.12.8（2026-12-10）· 同类问题举一反三排查**
+>
+> 把前面四条真机反馈抽象成 **4 个可复用的根因模式**，写了 `tools/audit_analogues.py` 全库扫描 33 条不变量：修复前 **15 条 RISK**，修复后 **0 条**。详见 [排查报告](docs/analogue-sweep-v0.12.8.md)。
+>
+> - **M1 关闭路径**：发现 `__qlBack()` 在弹层打开时返回 `'0'` → Activity 直接 `finish()`，**打开下拉后按系统返回键会退出 App**。统一 `dismissOrBack()`（弹层 > 子页 > 退出），Esc 走同一路径，native 端改成精确解析 `"1"`。
+> - **M2 祖先变换**：复核 v0.12.6 的修复没有被 v0.12.7 覆盖：`.seg` 最后一条 position 仍是 `sticky`、`z-index:6 < scrim:20`、只有当前 `.view` 被 transform。加断言锁死。
+> - **M3 不可信输入**：`resolve()` 不再把 `[共享字符串越界]`／`[公式未缓存]` 这类调试串写进知识库正文；无扩展名的 CSV/TSV 改为**按内容嗅探**（≥2 行、每行列数一致）；SAF 显示名净化 + 120 字限长。**并修掉我上一轮自己引入的三个回归**：导入 MIME 漏了 `application/octet-stream`（OEM 把 OOXML 报成它时文件灰掉不可选）、快照分支还留着 `*/*` 全量枚举、`EXTRA_LOCAL_ONLY=true` 禁止用户选云盘文件。
+> - **M4 反馈**：新增跨页面始终可见的 `globalTaskProgress`（原来 `asyncBegin/asyncEnd` 一律写进只有知识库子页才有的 `kbPluginProgress`，在「连接设置」里测试连接时状态等于写在看不见的地方）；失败状态不再谎报 `aria-valuenow=100`；`__progress` 加安装中状态机 guard；高风险同步失败给持久反馈而非 2 秒 toast。
+> - **验证**：preflight 176 / 契约 **750** / 表面审计 **43/43** / 举一反三审计 **33/33** / Chromium **102/102**（新增 4 条）/ JVM 单测 +6 / 真 WebView 新增 `WEBUI_V8_OK` 硬闸门。
+> - `versionCode 40 / versionName 0.12.8`。main 仍为 v0.11.9，未改动。
+>
 > **v0.12.7（2026-12-10）· 修复 v0.12.6 DOM 破损 + 插件下载换镜像源**
 >
 > **先认错**：v0.12.6 把插件进度条搬出 `.plugin-row` 时，字符串替换多插了一个 `</div>`、又吞掉了一个 —— `#subView` 被提前闭合，导致「快照 / 清空」块掉出资料子页、出现在**每个 tab 底部**；同时多出的 `</div>` 把 `.sheet/.scrim/.dialog` 挤出了 `.phone`，`overflow:hidden` 不再裁剪隐藏的底部选择器，所以**从底部往上拉能看见选择器**，整体 HTML 也错乱了。这次从干净的 v0.12.5 DOM 基线重建，并加了四条结构性防线。

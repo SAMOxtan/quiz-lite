@@ -323,12 +323,15 @@ public class QuizLogicTest {
         assertEquals("题目", OoxmlReader.resolve("s", "0", "", shared));
         assertEquals("TRUE", OoxmlReader.resolve("b", "1", "", shared));
         assertEquals("FALSE", OoxmlReader.resolve("b", "0", "", shared));
-        assertTrue(OoxmlReader.resolve("e", "#DIV/0!", "", shared).contains("错误"));
-        assertTrue(OoxmlReader.resolve("d", "2026-12-07", "", shared).contains("ISO8601"));
+        // v0.12.8: real sheet values pass through, bracketed debug placeholders
+        // must NEVER be written into knowledge-base text.
+        assertEquals("#DIV/0!", OoxmlReader.resolve("e", "#DIV/0!", "", shared));
+        assertEquals("2026-12-07", OoxmlReader.resolve("d", "2026-12-07", "", shared));
         assertEquals("42", OoxmlReader.resolve("n", "42", "", shared)); // never a guessed date
-        assertTrue(OoxmlReader.resolve("str", "", "SUM(A1:A2)", shared)
-                .contains("公式未缓存"));
+        assertEquals("", OoxmlReader.resolve("str", "", "SUM(A1:A2)", shared));
+        assertEquals("", OoxmlReader.resolve("s", "999", "", shared)); // out of range
         assertEquals("结果文本", OoxmlReader.resolve("str", "结果文本", "", shared));
+        assertEquals("[错误: x]", OoxmlReader.resolve("inlineStr", "[错误: x]", "", shared));
     }
 
     @Test
@@ -538,6 +541,74 @@ public class QuizLogicTest {
         assertEquals("镜像 · ghproxy.net", PluginSources.sourceLabel("https://ghproxy.net/"));
         assertTrue(PluginSources.validSource("https://ghproxy.net/"));
         assertFalse(PluginSources.validSource("javascript:alert(1)"));
+    }
+
+    // ---------------------------------------------------------- v0.12.8
+    @Test
+    public void noBracketedDiagnosticsLeakIntoImportedText() throws Exception {
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("xl/workbook.xml", "<workbook/>");
+        parts.put("xl/sharedStrings.xml", "<sst><si><t>题目</t></si></sst>");
+        parts.put("xl/worksheets/sheet1.xml", "<worksheet><sheetData>"
+                + "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>"
+                + "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>999</v></c></row>"
+                + "<row r=\"3\"><c r=\"A3\" t=\"e\"><v>#DIV/0!</v></c></row>"
+                + "<row r=\"4\"><c r=\"A4\" t=\"str\"><f>SUM(A1:A2)</f><v/></c></row>"
+                + "</sheetData></worksheet>");
+        DocumentParser.Result r = DocumentParser.parse("题库.xlsx", zip(parts),
+                TestXmlEvents.FACTORY);
+        assertEquals("note=" + r.note, DocumentParser.Quality.GOOD, r.quality);
+        assertFalse("debug placeholder leaked: " + r.text, r.text.contains("[共享字符串"));
+        assertFalse("debug placeholder leaked: " + r.text, r.text.contains("[公式未缓存"));
+        assertFalse("debug placeholder leaked: " + r.text, r.text.contains("[错误:"));
+        assertFalse("debug placeholder leaked: " + r.text, r.text.contains("[日期"));
+        assertTrue(r.text.contains("#DIV/0!"));       // real content still kept
+    }
+
+    @Test
+    public void extensionLessCsvIsDetectedByContent() {
+        // OEM providers strip the extension: a real table must still become
+        // "表头: 值" text instead of being dumped as raw prose.
+        DocumentParser.Result r = DocumentParser.parse("表格",
+                utf8("题目,答案\n1+1=?,2\n3*3,9"));
+        assertEquals(DocumentParser.Quality.GOOD, r.quality);
+        assertTrue("note=" + r.note, r.note.contains("按内容识别为表格"));
+        assertTrue(r.text.contains("题目: 1+1=?"));
+    }
+
+    @Test
+    public void extensionLessTsvIsDetectedByContent() {
+        DocumentParser.Result r = DocumentParser.parse("表格",
+                utf8("题目\t答案\n1+1=?\t2"));
+        assertTrue(r.note.contains("按内容识别为表格"));
+        assertTrue(r.text.contains("答案: 2"));
+    }
+
+    @Test
+    public void plainProseIsNeverMistakenForASpreadsheet() {
+        DocumentParser.Result r = DocumentParser.parse("notes",
+                utf8("第一行\n第二行\n第三行"));
+        assertEquals(DocumentParser.Quality.GOOD, r.quality);
+        assertFalse("prose misdetected as CSV: " + r.note,
+                r.note.contains("按内容识别为表格"));
+        assertTrue(r.text.contains("第一行"));
+    }
+
+    @Test
+    public void sniffDelimiterIsStrict() {
+        assertEquals(0, DocumentParser.sniffDelimiter("只有一行,两列"));
+        assertEquals(0, DocumentParser.sniffDelimiter("a,b\n1\n2,3"));   // ragged
+        assertEquals(0, DocumentParser.sniffDelimiter("中文，句子\n另一句，在这里"));
+        assertEquals(',', DocumentParser.sniffDelimiter("a,b\n1,2"));
+        assertEquals('\t', DocumentParser.sniffDelimiter("a\tb\n1\t2"));
+    }
+
+    @Test
+    public void sanitizeAlsoCleansDisplayNameMaterial() {
+        // HybridBridge.sanitizeName() delegates here before capping to 120 chars.
+        assertEquals("题库.xlsx",
+                DocumentParser.sanitize("\uFEFF\u0001题库\uFFFD.xlsx"));
+        assertEquals("", DocumentParser.sanitize("\u0000\u0007\uFFFD"));
     }
 
     @Test

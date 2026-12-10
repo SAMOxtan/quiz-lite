@@ -167,27 +167,31 @@ public final class OoxmlReader {
         return rows;
     }
 
-    /** ECMA-376 ST_CellType: never guess a number is a date, never recompute a formula. */
+    /** ECMA-376 ST_CellType: never guess a number is a date, never recompute a formula.
+        v0.12.8: NEVER emit bracketed debug placeholders. Those strings used to
+        land in the knowledge base and were read back by the model -- the same
+        "junk characters at the head of an import" class as the xlsx mojibake.
+        Unresolvable cells become empty cells, real error/date values pass through. */
     static String resolve(String type, String raw, String formula, List<String> shared) {
         String v = raw == null ? "" : raw.trim();
         if ("s".equals(type)) {
-            try { return shared.get(Integer.parseInt(v)); }
-            catch (Exception e) { return "[共享字符串越界: " + v + "]"; }
+            try {
+                String cell = shared.get(Integer.parseInt(v));
+                return cell == null ? "" : cell;
+            } catch (Exception e) { return ""; }   // out-of-range index -> empty cell
         }
         if ("inlineStr".equals(type)) return raw == null ? "" : raw;
         if ("b".equals(type)) {
             if ("1".equals(v) || "true".equalsIgnoreCase(v)) return "TRUE";
             if ("0".equals(v) || "false".equalsIgnoreCase(v)) return "FALSE";
-            return "[布尔: " + v + "]";
+            return v;                              // keep the raw token, no brackets
         }
-        if ("e".equals(type)) return "[错误: " + v + "]";
-        if ("d".equals(type)) return "[日期(ISO8601): " + v + "]";
+        if ("e".equals(type)) return v;             // e.g. #DIV/0! is real sheet content
+        if ("d".equals(type)) return v;             // ISO-8601 date as plain text
         // "str" with an empty cached value still needs the "formula not cached" branch below.
         if ("str".equals(type) && !v.isEmpty()) return v;
         // "n" or absent: plain number. A cached formula result is NOT a recomputation.
-        if (v.isEmpty() && formula != null && !formula.trim().isEmpty()) {
-            return "[公式未缓存: =" + formula.trim() + "]";
-        }
+        // A formula with no cached value has NO displayable content -> empty cell.
         if (v.isEmpty() && formula != null) return "";
         return v;
     }

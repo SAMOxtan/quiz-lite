@@ -173,6 +173,18 @@ def main():
     rec("ASYNC", "drag never moves the tab container",
         "byId(HOME[view] || 'view-answer')" in b)
 
+    # ------------------------------------------- 5c v0.12.8 analogue sweep
+    rec("ANALOGUE", "one dismissal path for BACK + Escape",
+        "function dismissOrBack()" in b and "dismissOrBack(); }" in b)
+    rec("ANALOGUE", "cross-page visible task surface",
+        "function mirrorTask(opt)" in b and "taskProgress('globalTaskProgress'" in b)
+    rec("ANALOGUE", "failed task does not claim 100%",
+        "aria-valuetext', '失败：" in b and "box.removeAttribute('aria-valuenow')" in b)
+    rec("ANALOGUE", "progress events gated by install state",
+        "if (!installRunning) { return; }" in b)
+    rec("ANALOGUE", "sync failures persist, not just a toast",
+        b.count("persistNotice(false, m)") >= 4)
+
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
     rec("TRUST", "ONE render path uses the SAME source",
         'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)

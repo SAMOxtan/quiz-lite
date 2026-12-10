@@ -75,6 +75,9 @@ jobs:
       - name: Cross-cutting surface audit (actions / state / controls / initial state / async / trust)
         run: python3 tools/audit_surface.py --strict
 
+      - name: Analogue root-cause sweep (M1 dismissal / M2 ancestor transform / M3 untrusted input / M4 feedback)
+        run: python3 tools/audit_analogues.py --strict
+
       - name: UI contract (prototype HTML == XML tokens == Java mirror == component layer)
         run: python3 tools/ui_contract.py
 
@@ -1096,6 +1099,13 @@ jobs:
               echo "::error::WebUI v0.12.7 DOM integrity / mirror source probe did not pass"; exit 1
             fi
             echo "WEBUI_V7_OK snapshot-scoped+sheet-clipped+mirror-source-ui" | tee -a "$DIAG"
+            if grep -q "WEBUI_V8_FAILED" "$DIAG"; then
+              echo "::error::WebUI v0.12.8 analogue probe threw:"; grep -a "WEBUI_V8_FAILED" "$DIAG" | tail -3; exit 1
+            fi
+            if ! grep -q "WEBUI_V8_OK" "$DIAG"; then
+              echo "::error::WebUI v0.12.8 analogue-sweep probe did not pass"; exit 1
+            fi
+            echo "WEBUI_V8_OK back-consumed+global-surface+progress-gated" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

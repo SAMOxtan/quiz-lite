@@ -94,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.7");
+            put(o, "version", "0.12.8");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -781,6 +781,20 @@ public final class HybridBridge {
         }
     }
 
+    private static final int MAX_NAME = 120;
+
+    /** SAF DISPLAY_NAME comes from an untrusted OEM provider: it may contain
+        BOM / control / replacement characters or be absurdly long. Same
+        "untrusted filename" root cause as the xlsx mojibake -- clean it
+        before it becomes a knowledge-base title. */
+    private static String sanitizeName(String n) {
+        String t = DocumentParser.sanitize(n);
+        if (t == null) t = "";
+        t = t.trim();
+        if (t.length() > MAX_NAME) t = t.substring(0, MAX_NAME);
+        return t.isEmpty() ? "导入的资料" : t;
+    }
+
     private static String displayName(android.content.ContentResolver cr,
                                       android.net.Uri uri) {
         try (Cursor c = cr.query(uri, null, null, null, null)) {
@@ -788,11 +802,11 @@ public final class HybridBridge {
                 int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
                 if (i >= 0) {
                     String n = c.getString(i);
-                    if (n != null && !n.isEmpty()) return n;
+                    if (n != null && !n.isEmpty()) return sanitizeName(n);
                 }
             }
         } catch (Throwable ignored) {}
-        return "导入的资料";
+        return sanitizeName("导入的资料");
     }
 
     private JSONObject testConnection() {
