@@ -171,6 +171,7 @@ public final class WebUiActivity extends Activity {
                 String msg = (st.message == null ? "" : st.message)
                         .replace('\n', ' ').replace('\r', ' ');
                 Log.i(TAG, "MS_ENGINE_BOOT ready=" + st.ready + " ms=" + ms
+                        + " backend=" + (st.backend == null ? "" : st.backend)
                         + " msg=" + msg);
             } catch (Throwable t) {
                 Log.e(TAG, "MS_ENGINE_BOOT_FAILED " + t);

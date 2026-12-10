@@ -185,6 +185,25 @@ def main():
     rec("ANALOGUE", "sync failures persist, not just a toast",
         b.count("persistNotice(false, m)") >= 4)
 
+    rec("ENGINE", "snapshot kind by content (export can be re-imported)",
+        'public static String snapshotKind(byte[] fileBytes)' in
+        open(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/MoonseekIndex.java"),
+             encoding="utf-8").read())
+
+    # ------------------------------------------- 5d v0.12.10 engine + version
+    eng_html = open(os.path.join(ROOT, "app/src/main/assets/moonseek/bridge.html"),
+                    encoding="utf-8").read()
+    eng_js = os.path.join(ROOT, "app/src/main/assets/moonseek/moonseek_js.js")
+    ep_java = open(os.path.join(JAVA, "EnhancedParser.java"), encoding="utf-8").read()
+    rec("ENGINE", "two engine backends behind one ABI",
+        "loadJs: function (why)" in eng_html and os.path.isfile(eng_js))
+    rec("ENGINE", "update checks the version BEFORE downloading",
+        "VERSION GATE" in ep_java
+        and ep_java.index("VERSION GATE")
+        < ep_java.index("installFrom(c, base, p, version)"))
+    rec("ENGINE", "alreadyLatest wording reaches the UI",
+        "alreadyLatest" in b)
+
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
     rec("TRUST", "ONE render path uses the SAME source",
         'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)

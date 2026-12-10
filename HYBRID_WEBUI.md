@@ -371,3 +371,33 @@ JavaBridge 线程 —— 被同一把锁饿死 25 秒。`onReady` / `onFatal` �
 `MS_ENGINE_BOOT` 探针 + `tools/check_engine_boot.py` 硬闸门，把「真实启动耗时」
 变成每次构建都必须回答的问题；再加 2 个纯 JDK 单测复现锁饥饿，让这类错误
 不依赖真机就能被挡住。抽象为 M5 模式进 `audit_analogues.py`。
+
+
+## v0.12.10 · 更新版本门与 WasmGC-free 引擎降级
+
+### 为什么不能「让安卓支持 WasmGC」
+
+| 路径 | 查证结论 |
+|---|---|
+| `WebSettings` 开关 | 不存在。Android Developers 文档只有 `setJavaScriptEnabled` 等，没有 Wasm 提案开关 |
+| `--js-flags=--experimental-wasm-gc` | WebView 的标志文件是 `/data/local/tmp/webview-command-line`，需要 adb / DevTools 或非 root 命令行支持；普通 App 写不进去 |
+| 等用户升级 WebView | WasmGC 要 Chromium 119+，JS String Builtins 要 **130+**；国内主流机型实测 123–127，HarmonyOS 兼容层更旧 |
+| 打包独立 runtime（Wasmtime 47 / WAMR 2.0 支持 WasmGC） | 当前 wasm 还依赖 `wasm:js-string` 的 6 个 JS 宿主函数与 217 个字符串常量，独立 runtime 里没有 JS String，必须自己实现；体积与工程量都远大于收益 |
+| 换 X5/TBS 内核 | 引入第三方 SDK + 独立内核 so，且 X5 的 Chromium 版本同样不保证 ≥130 |
+
+**结论**：App 无法修改系统 WebView 的能力基线。正确做法是把「必须支持 WasmGC」从架构前提里去掉。
+
+### 做了什么
+
+`assets/moonseek/bridge.html` 保持 `dispatch` 与全部 `ms_*` 调用不变，只替换 `boot()`：
+
+1. 先 `WebAssembly.instantiate(bytes, {}, {builtins:['js-string'], importedStringConstants:'_'})` —— **用真实尝试做特性检测**，不猜版本号。
+2. 成功 → `backend="wasm"`，用原 wasm exports。
+3. 任何 reject / 抛错 / 根本没有 `WebAssembly` → `onWarn` 说明原因，动态加载 `moonseek_js.js`，`backend="js"`。
+4. 两条路都失败才 `onFatal`（不再把「WasmGC 实例化失败」当致命错误）。
+
+`moonseek_js.js` 实现同一 ABI，语义对齐 pinned 源码：CJK 重叠 bigram、拉丁词小写去停用词、title×3/body×1、BM25 k1=1.2 b=0.75、`idf=ln(1+(n-df+0.5)/(df+0.5))`、OR 累加、facet 前置过滤、JSON 错误协议。未覆盖的高级语法（模糊搜索、suggest、向量、分布式）在本 App 的调用路径里从不使用，以明确返回空结果的函数占位，不假装支持。
+
+### M6：宿主能力基线假设
+
+举一反三新增第 6 个根因模式：把「宿主一定支持某个能力」写进架构，失败时只会报错，没有等效降级。7 条不变量现在进 `tools/audit_analogues.py --strict` 与 CI：能力检测靠尝试、必须有可执行降级、降级不是 fatal、持久化按 backend 隔离、不兼容输入明确拒绝、大文件下载前先比版本、版本比较是纯函数。

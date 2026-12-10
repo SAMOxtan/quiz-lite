@@ -167,7 +167,12 @@ jobs:
           set -o pipefail
           node moonbit/smoke.mjs "$WASM_ASSET" \
             app/src/main/assets/moonseek/bridge.html 2>&1 | tee "$RUNNER_TEMP/engine-smoke.log"
-          tail -6 "$RUNNER_TEMP/engine-smoke.log" >> "$GITHUB_STEP_SUMMARY"
+          # v0.12.10: the WasmGC-free fallback must satisfy the SAME behavioural
+          # contract (ABI symbols, Chinese BM25, facet filter, snapshot, OR syntax).
+          node moonbit/smoke_js.mjs \
+            app/src/main/assets/moonseek/moonseek_js.js \
+            app/src/main/assets/moonseek/bridge.html 2>&1 | tee "$RUNNER_TEMP/engine-js-smoke.log"
+          tail -8 "$RUNNER_TEMP/engine-js-smoke.log" >> "$GITHUB_STEP_SUMMARY"
 
       # ---------------------------------------------------------------- opt-in rebuild
       #
@@ -611,6 +616,9 @@ jobs:
           if [ -z "$SRC" ]; then echo "::error::未产出插件 APK"; exit 1; fi
           cp "$SRC" QuizLite-enhanced-parser.apk
           sha256sum QuizLite-enhanced-parser.apk > QuizLite-enhanced-parser.apk.sha256
+          # v0.12.10: a tiny manifest lets the app answer "已是最新版" WITHOUT
+          # downloading the 9 MB plugin. Keep it in lockstep with the xberg pin.
+          printf '1.5.5\n' > QuizLite-enhanced-parser.version
           echo "built=true" >> "$GITHUB_OUTPUT"
           echo "plugin apk: $(stat -c%s QuizLite-enhanced-parser.apk) bytes  ($(cat QuizLite-enhanced-parser.apk.sha256))"
 
@@ -706,6 +714,7 @@ jobs:
             app/build/outputs/apk/release/*.apk
             QuizLite-enhanced-parser.apk
             QuizLite-enhanced-parser.apk.sha256
+            QuizLite-enhanced-parser.version
           retention-days: 14
           if-no-files-found: error
 
@@ -753,7 +762,7 @@ jobs:
           # rebuild replaces it, so the locked sha256 is not necessarily it.
           ENGINE_SHA=$(sha256sum "$WASM_ASSET" | awk '{print $1}')
 
-          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，本次 sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 需要支持 WasmGC + js-string-builtins 的系统 WebView（Chromium 119+ 等价版本）。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。%b\n' \
+          NOTES=$(printf '自动编译自 `%s`。\n\n- CI 运行：%s\n- 源码：%s\n- 检索引擎：moonseek WasmGC（pinned `%s`，本次 sha256 `%s`，源码重编=%s），中文 BM25 + 按 App facet 过滤 + 本地 MSK3 快照，全程离线、无需 RAG 服务端。\n- 配置任意 OpenAI 兼容 Base URL 即可用；知识库页可重建索引或导入预建快照。\n- 检索引擎双后端：支持 WasmGC+js-string 的系统 WebView 走原生 wasm；其余设备自动降级为等价 JS 引擎，无需用户操作。\n- 安装后需开启「系统设置 → 无障碍 → 轻答 · 屏幕读取」与「显示在其他应用上层」。\n- 用法见仓库 README.md。%b\n' \
             "$COMMIT_SHA" "$RUN_URL" "$REPO_URL" "$MOONSEEK_REF" "$ENGINE_SHA" "$ENGINE_REBUILT" "$SIGNED_NOTE")
 
           if [ "$REF_TYPE" = "tag" ]; then
@@ -797,7 +806,8 @@ jobs:
           PLUGIN_UPLOADED=false
           if [ -s QuizLite-enhanced-parser.apk ] && [ -s QuizLite-enhanced-parser.apk.sha256 ]; then
             gh release upload "$TAG" \
-              QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256 --clobber
+              QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256 \
+              QuizLite-enhanced-parser.version --clobber
             PLUGIN_UPLOADED=true
             echo "插件包已发布：$(stat -c%s QuizLite-enhanced-parser.apk) bytes"
             NOTES=$(printf '%s\n\n- 可选增强解析插件：`QuizLite-enhanced-parser.apk`（xberg 1.5.5）+ `.sha256`，在知识库页点击下载，主 APK 不受影响。' "$NOTES")
@@ -1113,8 +1123,8 @@ jobs:
             fi
             echo "WEBUI_V8_OK back-consumed+global-surface+progress-gated" | tee -a "$DIAG"
           fi
-          # v0.12.9 HARD GATE: ensureReady() must boot (or report the REAL
-          # WasmGC error) in well under the old 25s fake timeout.
+          # v0.12.10 HARD GATE: ensureReady() must actually BOOT. With the JS
+          # fallback, ready=false is no longer an acceptable outcome.
           set -o pipefail
           python3 tools/check_engine_boot.py "$DIAG" | tee -a "$DIAG" || {
             echo "::error::engine boot gate failed (fake 25s timeout / no real cause / probe missing)"; exit 1

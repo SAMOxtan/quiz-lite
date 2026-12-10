@@ -50,6 +50,9 @@ public final class MoonseekIndex {
     private static final String PAGE = "file:///android_asset/moonseek/bridge.html";
     private static final String WASM_ASSET = "moonseek/web.wasm";
     private static final String SNAPSHOT = "moonseek_index.msk";
+    /** The JS fallback engine uses QLJS1, NOT MSK3. Keep them in separate
+        files so switching backends never feeds one format to the other. */
+    private static final String SNAPSHOT_JS = "moonseek_index.js.msk";
     private static final int INIT_TIMEOUT_S = 25;
     private static final int BATCH = 100;          // add chunks per bridge call
     private static final int DELETE_BATCH = 400;   // ids per delete_many call
@@ -80,6 +83,7 @@ public final class MoonseekIndex {
     private volatile int docCount;
     private volatile int termCount;
     private volatile boolean restored;
+    private volatile String backend = "";
     private volatile String wasmB64;
 
     public static MoonseekIndex get(Context context) {
@@ -103,6 +107,8 @@ public final class MoonseekIndex {
         public int terms;
         public boolean restored;
         public String message = "";
+        /** "wasm" (WasmGC + js-string) or "js" (WasmGC-free fallback). */
+        public String backend = "";
     }
 
     public Status status() {
@@ -111,6 +117,7 @@ public final class MoonseekIndex {
         s.docs = docCount;
         s.terms = termCount;
         s.restored = restored;
+        s.backend = backend;
         // A real failure always wins over a speculative timeout note.
         s.message = ready ? ""
                 : (!fatal.isEmpty() ? fatal
@@ -215,8 +222,9 @@ public final class MoonseekIndex {
             }
         }
 
+        /** Called from bridge.html AFTER the backend is known. */
         @JavascriptInterface
-        public String snapshotBase64() { return readSnapshot(); }
+        public String snapshotBase64(String which) { return readSnapshot(which); }
 
         @JavascriptInterface
         public void onReady(String json) {
@@ -225,7 +233,9 @@ public final class MoonseekIndex {
                 docCount = o.optInt("count");
                 termCount = o.optInt("terms");
                 restored = o.optBoolean("restored");
+                backend = o.optString("backend", "wasm");
             } catch (Throwable ignored) {}
+            if (backend == null || backend.isEmpty()) backend = "wasm";
             ready = true;
             note = "";                       // clear any soft "not ready" note
             CountDownLatch l = initLatch;
@@ -542,9 +552,41 @@ public final class MoonseekIndex {
      * Local metadata is dropped: it cannot describe an externally built index,
      * so the next rebuild starts clean rather than deleting unknown chunks.
      */
+    /** Which engine produced a snapshot? QLJS1 is our JSON format; anything
+        else is the PC-built MSK3 binary. Pure JDK so it is unit-testable. */
+    public static String snapshotKind(byte[] fileBytes) {
+        if (fileBytes == null || fileBytes.length == 0) return "empty";
+        String candidate = new String(fileBytes, StandardCharsets.UTF_8).trim();
+        boolean looksB64 = candidate.length() > 32
+                && candidate.matches("^[A-Za-z0-9+/=\\r\\n]+$");
+        String b64 = looksB64 ? candidate.replaceAll("\\s", "")
+                : java.util.Base64.getEncoder().encodeToString(fileBytes);
+        try {
+            String json = new String(java.util.Base64.getMimeDecoder().decode(b64),
+                    StandardCharsets.UTF_8);
+            if (json.contains("\"magic\":\"QLJS1\"")
+                    || json.contains("\"magic\": \"QLJS1\"")) return "js";
+        } catch (Throwable ignored) {}
+        return "wasm";
+    }
+
     public Status loadSnapshot(byte[] fileBytes) throws Exception {
         if (fileBytes == null || fileBytes.length == 0) {
             throw new IllegalArgumentException("快照文件为空");
+        }
+        // v0.12.10: decide by CONTENT, not just by the active backend. A user
+        // who exports a QLJS1 snapshot on this device must be able to import
+        // it again. Only a genuine cross-engine import gets an explicit error.
+        String kind = snapshotKind(fileBytes);
+        if ("js".equals(backend) && !"js".equals(kind)) {
+            throw new IllegalStateException(
+                "当前设备使用 JS 兼容引擎（QLJS1），无法导入 PC 构建的 MSK3 快照；"
+                + "请直接在本设备「重建索引」，或在支持 WasmGC 的设备导入");
+        }
+        if (!"js".equals(backend) && "js".equals(kind)) {
+            throw new IllegalStateException(
+                "该快照来自 JS 兼容引擎（QLJS1），当前设备使用 WasmGC 引擎；"
+                + "请在本机「重建索引」，或导入 MSK3 格式快照");
         }
         String candidate = new String(fileBytes, StandardCharsets.UTF_8).trim();
         boolean looksB64 = candidate.length() > 32
@@ -563,6 +605,13 @@ public final class MoonseekIndex {
 
     public File snapshotFile() { return new File(app.getFilesDir(), SNAPSHOT); }
 
+    /** The file the ACTIVE backend reads/writes. Export uses this one. */
+    public File currentSnapshotFile() { return snapshotFileFor(backend); }
+
+    private File snapshotFileFor(String which) {
+        return new File(app.getFilesDir(), "js".equals(which) ? SNAPSHOT_JS : SNAPSHOT);
+    }
+
     // ------------------------------------------------------------------ storage
 
     private byte[] readAsset(String name) throws Exception {
@@ -575,8 +624,8 @@ public final class MoonseekIndex {
         }
     }
 
-    private String readSnapshot() {
-        File f = snapshotFile();
+    private String readSnapshot(String which) {
+        File f = snapshotFileFor(which);
         if (!f.isFile()) return "";
         try (FileInputStream in = new FileInputStream(f);
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -593,8 +642,8 @@ public final class MoonseekIndex {
     /** Atomic replace: a torn write must never leave a half-written index. */
     private void writeSnapshot(String b64) {
         if (b64 == null || b64.isEmpty()) return;
-        File f = snapshotFile();
-        File tmp = new File(app.getFilesDir(), SNAPSHOT + ".tmp");
+        File f = snapshotFileFor(backend);
+        File tmp = new File(app.getFilesDir(), f.getName() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(b64.getBytes(StandardCharsets.UTF_8));
             out.flush();
@@ -608,8 +657,10 @@ public final class MoonseekIndex {
 
     public void clear() {
         try { exec("init", new JSONObject(), 30); } catch (Throwable ignored) {}
-        File f = snapshotFile();
+        File f = snapshotFileFor(backend);
         if (f.isFile()) { if (!f.delete()) Log.w(TAG, "snapshot delete failed"); }
+        File other = snapshotFileFor("js".equals(backend) ? "wasm" : "js");
+        if (other.isFile() && !other.delete()) Log.w(TAG, "other snapshot delete failed");
         deleteMeta();
         docCount = 0;
         termCount = 0;

@@ -19,7 +19,7 @@ const HTML = path.join(ROOT, 'app/src/main/assets/webui/index.html');
 
 function state(overrides) {
   const base = {
-    version: '0.12.9', appearance: 'system', effectiveDark: false,
+    version: '0.12.10', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
@@ -432,7 +432,7 @@ function ok(name, cond, detail) {
   await page.evaluate(() => {
     window.__acts = window.__acts || [];
     window.__fresh = (o) => { window.__STATE = Object.assign({
-      version: '0.12.9', appearance: 'system', effectiveDark: false,
+      version: '0.12.10', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
@@ -679,7 +679,8 @@ function ok(name, cond, detail) {
     };
   });
   ok('install shows an immediate "安装中…" progress state',
-     plug.during.progressVisible && /正在下载/.test(plug.during.text) &&
+     plug.during.progressVisible && /检查版本|正在下载/.test(plug.during.text) &&
+     !/正在下载/.test(plug.during.text) &&
      /安装中/.test(plug.during.button) && plug.during.disabled === true,
      JSON.stringify(plug.during));
   ok('install result stays ON SCREEN and re-enables the button',
@@ -1176,6 +1177,10 @@ function ok(name, cond, detail) {
 
   // M4: status must be visible on a page WITHOUT the knowledge progress bar.
   const surf = await page.evaluate(async () => {
+    // The earlier install case schedules a 120ms plugin_install callback.
+    // Drain it before measuring the global status surface, otherwise a late
+    // result overwrites the connection-test failure we are asserting here.
+    await new Promise(r => setTimeout(r, 200));
     window.__fresh({});
     document.getElementById('openConn').click();      // detail page
     const saved = window.QL.actAsync;
@@ -1241,6 +1246,43 @@ function ok(name, cond, detail) {
   ok('v0.12.8 M3: imported title is cleaned of BOM / control / U+FFFD',
      cleanNm.value === '题库.xlsx' && !cleanNm.hasBom
      && !cleanNm.hasCtl && !cleanNm.hasRepl, JSON.stringify(cleanNm));
+
+  // ---- 4i. v0.12.10 VERSION GATE + ENGINE BACKEND ------------------------
+  const latest = await page.evaluate(() => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    const saved = window.QL.actAsync;
+    window.QL.actAsync = (n, p, id) => setTimeout(() => window.__ql_cb(id,
+      JSON.stringify({ ok: true, alreadyLatest: true,
+        msg: '已是最新版 v1.5.5，无需更新' })), 15);
+    document.getElementById('kbPluginMain').click();
+    // Mocked actAsync replies on a timer, so this read is genuinely IN-FLIGHT.
+    const during = { label: window.__txt('kbPluginProgressText'),
+                     pct: window.__txt('kbPluginProgressPct'),
+                     detail: window.__txt('kbPluginProgressDetail') };
+    return new Promise(r => setTimeout(() => {
+      window.QL.actAsync = saved;
+      r({ during: during, label: window.__txt('kbPluginProgressText'),
+          detail: window.__txt('kbPluginProgressDetail') });
+    }, 90));
+  });
+  ok('v0.12.10: version check never fakes a download in-flight',
+     /检查版本/.test(latest.during.label)
+     && !/正在下载/.test(latest.during.label)
+     && latest.during.pct === '…', JSON.stringify(latest.during));
+  ok('v0.12.10: identical version says 已是最新版 without faking a download',
+     /已是最新版/.test(latest.label) && /未下载任何文件/.test(latest.detail),
+     JSON.stringify(latest));
+
+  const engUi = await page.evaluate(() => {
+    window.__fresh({ engine: { ready: true, backend: 'js', restored: false,
+                              docs: 2, terms: 9, message: '' },
+                     kb: { count: 1, enabled: 1, chunks: 2 } });
+    return { desc: window.__txt('kbOverviewDesc'), pill: window.__txt('kbOverviewPill') };
+  });
+  ok('v0.12.10: the knowledge page names the active engine backend',
+     /JS 兼容引擎/.test(engUi.desc) && engUi.pill === '就绪',
+     JSON.stringify(engUi));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

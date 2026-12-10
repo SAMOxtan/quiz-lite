@@ -94,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.9");
+            put(o, "version", "0.12.10");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -150,6 +150,7 @@ public final class HybridBridge {
                 put(engine, "docs", s.docs);
                 put(engine, "terms", s.terms);
                 put(engine, "restored", s.restored);
+                put(engine, "backend", s.backend);
                 put(engine, "message", s.message);
             } catch (Throwable t) {
                 put(engine, "ready", false);
@@ -660,9 +661,14 @@ public final class HybridBridge {
                                     callback.deliver("__progress", o.toString());
                                 } catch (Throwable ignored) {}
                             });
-                    return result(r.ok, r.ok
+                    JSONObject out = result(r.ok, r.ok
                             ? ("已安装并校验 v" + EnhancedParser.installedVersion(app))
                             : r.message);
+                    if (r.alreadyLatest) {
+                        out = result(true, r.message);
+                        try { out.put("alreadyLatest", true); } catch (Throwable ignored) {}
+                    }
+                    return out;
                 } catch (Throwable t) {
                     return result(false, "安装失败：" +
                             (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
@@ -721,7 +727,7 @@ public final class HybridBridge {
         android.content.ContentResolver cr = app.getContentResolver();
         String name = displayName(cr, uri);
         if ("kb_export_snapshot".equals(kind)) {
-            java.io.File src = MoonseekIndex.get(app).snapshotFile();
+            java.io.File src = MoonseekIndex.get(app).currentSnapshotFile();
             if (!src.isFile()) return result(false, "还没有可导出的索引，先重建一次");
             try (java.io.InputStream in = new java.io.FileInputStream(src);
                  java.io.OutputStream out = cr.openOutputStream(uri)) {
@@ -889,8 +895,12 @@ public final class HybridBridge {
                     (n, name) -> { /* progress is not surfaced to the WebUI */ });
             return result(true, "索引重建完成，共 " + chunks + " 个片段");
         } catch (Throwable t) {
-            return result(false, "重建失败：" + (t.getMessage() == null
-                    ? t.getClass().getSimpleName() : t.getMessage()));
+            String why = t.getMessage() == null
+                    ? t.getClass().getSimpleName() : t.getMessage();
+            // v0.12.10: this is no longer the expected WasmGC failure. Give an
+            // actionable reason rather than a raw engine exception.
+            return result(false, "重建失败：" + why
+                    + "（可在知识库页重试；若持续失败请清空知识库后重新导入）");
         } finally {
             for (BufferedReader r : readers) {
                 try { r.close(); } catch (Throwable ignored) {}

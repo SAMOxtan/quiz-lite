@@ -676,6 +676,53 @@ public class QuizLogicTest {
         js.join(2000);
     }
 
+    // ---------------------------------------------------------- v0.12.10
+    @Test
+    public void pluginVersionGateIsPureAndStrict() {
+        assertTrue(EnhancedParser.isSameVersion("1.5.5", "1.5.5"));
+        assertTrue(EnhancedParser.isSameVersion(" 1.5.5 ", "1.5.5"));
+        assertFalse(EnhancedParser.isSameVersion("1.5.5", "1.5.6"));
+        assertFalse(EnhancedParser.isSameVersion("", "1.5.5"));
+        assertFalse(EnhancedParser.isSameVersion(null, "1.5.5"));
+        assertFalse(EnhancedParser.isSameVersion("1.5.5", null));
+    }
+
+    @Test
+    public void pluginVersionManifestHasAStableName() throws Exception {
+        // The manifest name is what CI publishes and remoteVersion() fetches.
+        java.lang.reflect.Field f = EnhancedParser.class.getDeclaredField("VERSION_NAME");
+        f.setAccessible(true);
+        assertEquals("QuizLite-enhanced-parser.version", f.get(null));
+        assertEquals("1.5.5", EnhancedParser.DEFAULT_PLUGIN_VERSION);
+    }
+
+    // ---------------------------------------------------------- v0.12.10
+    @Test
+    public void snapshotKindDetectsQljs1ByContent() {
+        String json = "{\"magic\":\"QLJS1\",\"docs\":[]}";
+        String b64 = java.util.Base64.getEncoder()
+                .encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("js", MoonseekIndex.snapshotKind(
+                b64.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        // Compact JSON with a space after the colon is also accepted.
+        String b64sp = java.util.Base64.getEncoder().encodeToString(
+                "{\"magic\": \"QLJS1\",\"docs\":[]}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("js", MoonseekIndex.snapshotKind(
+                b64sp.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    public void snapshotKindRejectsMsk3AndEmpty() {
+        assertEquals("empty", MoonseekIndex.snapshotKind(new byte[0]));
+        assertEquals("empty", MoonseekIndex.snapshotKind(null));
+        // MSK3 is a binary snapshot, not a QLJS1 JSON document.
+        byte[] msk3 = new byte[]{0x4D, 0x53, 0x4B, 0x33, 0, 1, 2, 3, 9, 8, 7};
+        assertEquals("wasm", MoonseekIndex.snapshotKind(msk3));
+        assertEquals("wasm", MoonseekIndex.snapshotKind("随便一段文字".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
     @Test
     public void unsupportedOrEmptyFileFailsGracefully() {
         DocumentParser.Result e = DocumentParser.parse("a.txt", new byte[0]);

@@ -551,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.9'" in read("app/build.gradle"),
+    check("versionName '0.12.10'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -1407,6 +1407,87 @@ check("JSONObject en = new JSONObject();" in hy19 and 'put(o, "entry", en);' in 
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
 # reported as if it proved the UI was correct. It does not: most checks are
 # plain string containment against source files. Report the PROOF LEVEL of the
+# ------------------------------- 24b. v0.12.10 FINALIZATION (CI-caught)
+m30f = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+import re as _r24b
+
+def _java24(src):
+    src = _r24b.sub(r"/\*.*?\*/", "", src, flags=_r24b.S)
+    return _r24b.sub(r"(?m)^\s*//[^\n]*", "", src)
+
+m30fc = _java24(m30f)
+# Two @JavascriptInterface annotations on one method is a javac ERROR that
+# javalang (syntax-only) cannot see. Strip comments, then count annotations
+# within a small window before snapshotBase64.
+_i = m30fc.index("public String snapshotBase64(String which)")
+check(m30fc[max(0, _i - 120):_i].count("@JavascriptInterface") == 1,
+      "snapshotBase64 must have EXACTLY ONE @JavascriptInterface annotation")
+check("public static String snapshotKind(byte[] fileBytes)" in m30fc
+      and '\\"magic\\":\\"QLJS1\\"' in m30fc,
+      "snapshot import must detect QLJS1 by content, not by backend alone")
+check('if ("js".equals(backend) && !"js".equals(kind))' in m30fc
+      and 'if (!"js".equals(backend) && "js".equals(kind))' in m30fc,
+      "both cross-engine directions must give an explicit actionable error")
+check("MoonseekIndex.snapshotKind" in read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java"),
+      "snapshot format detection must have JVM tests")
+
+# ------------------------------- 24. v0.12.10 ENGINE FALLBACK + VERSION GATE
+# POST-MORTEM: the committed web.wasm is a MoonBit wasm-gc build linked with
+# use-js-builtin-string:true. It needs WasmGC (Chromium 119+) AND JS String
+# Builtins (Chromium 130+, 2024-10-15). Most Android WebViews are 123-127, so
+# "重建索引" failed on real devices. An app CANNOT enable WasmGC in the system
+# WebView. Fix = two engines behind one ABI, detect by attempting, fall back.
+b30 = read("app/src/main/assets/moonseek/bridge.html")
+j30 = read("app/src/main/assets/moonseek/moonseek_js.js")
+m30 = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+e30 = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
+h30 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+y30 = read(".github/workflows/build.yml")
+cb30 = read("tools/check_engine_boot.py")
+
+check(os.path.isfile(os.path.join(ROOT, "moonbit/smoke_js.mjs")),
+      "the JS fallback must have its own behavioural smoke test")
+check("loadJs: function (why)" in b30 and "window.MS.finish(window.MSJS, 'js')" in b30
+      and "WebAssembly.instantiate(bytes, {}, {" in b30,
+      "boot must ATTEMPT wasm, then fall back to the JS engine on any rejection")
+check("backend: backend" in b30 and "snapshotBase64(backend)" in b30
+      and "host().onWarn('WasmGC 引擎不可用" in b30,
+      "the chosen backend must be reported, not guessed, and snapshots isolated")
+check("两种检索引擎都不可用" in b30,
+      "onFatal is only allowed when BOTH engines fail")
+check("function analyze(text)" in j30 and "K1 = 1.2" in j30 and "B = 0.75" in j30
+      and "idf * (tf * (K1 + 1))" in j30,
+      "JS engine must mirror MoonBit token.mbt / index.mbt BM25 semantics")
+check("window.MSJS = api" in j30 or "root.MSJS = api" in j30,
+      "JS engine must expose the same ms_* ABI object")
+check("QLJS1" in j30 and "不兼容的快照" in j30,
+      "JS snapshots must be tagged and foreign MSK3 snapshots rejected clearly")
+check('SNAPSHOT_JS = "moonseek_index.js.msk"' in m30
+      and "snapshotFileFor(backend)" in m30
+      and "currentSnapshotFile()" in m30,
+      "wasm MSK3 and js QLJS1 snapshots must live in SEPARATE files")
+check('public String snapshotBase64(String which)' in m30
+      and 'public String backend = ""' in m30,
+      "Java host must accept the backend parameter and expose it in status")
+check('throw new IllegalStateException(' in m30 and "MSK3 快照" in m30,
+      "external MSK3 import must be explicitly refused on the js backend")
+check('private static final String VERSION_NAME = "QuizLite-enhanced-parser.version"' in e30
+      and "public static String remoteVersion(String base)" in e30
+      and "public boolean alreadyLatest;" in e30,
+      "plugin update must read a tiny version manifest and expose alreadyLatest")
+check(e30.index("VERSION GATE") < e30.index("installFrom(c, base, p, version)"),
+      "the version comparison MUST happen BEFORE the 9 MB download")
+check("isSameVersion(installedVersion(c), primaryVersion)" in e30,
+      "version comparison must go through the pure, unit-testable helper")
+check('put(engine, "backend", s.backend)' in h30
+      and 'out.put("alreadyLatest", true)' in h30,
+      "state() must expose the engine backend; update result must expose alreadyLatest")
+check('node moonbit/smoke_js.mjs' in y30
+      and "QuizLite-enhanced-parser.version" in y30,
+      "CI must run the JS engine smoke and publish the version manifest")
+check("ready=true AND backend in" in cb30 and 'if not is_ready:' in cb30,
+      "the device gate must now REQUIRE a booted engine with a known backend")
+
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():
     # Reuse the same expression capture as the audit above; it covers every

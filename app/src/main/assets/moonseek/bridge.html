@@ -4,12 +4,27 @@
 <body style="margin:0;background:transparent">
 <script>
 /*
- * QuizLite <-> moonseek WasmGC bridge.
+ * QuizLite <-> moonseek engine bridge (v0.12.10).
  *
- * The wasm bytes are NOT fetched: file:// pages cannot fetch() sibling assets
- * under modern WebView CORS rules. Instead MSHost.wasmBase64() hands the exact
- * bytes over the JavascriptInterface boundary once, we decode them here and
- * instantiate with the JS String Builtins proposal.
+ * TWO ENGINE BACKENDS, ONE ABI
+ * ----------------------------
+ * 1. "wasm"  : the committed MoonBit WasmGC build, linked with
+ *              use-js-builtin-string:true. Needs BOTH WasmGC (Chromium 119+)
+ *              and WebAssembly JS String Builtins (Chromium 130+).
+ * 2. "js"    : moonseek_js.js -- a pure-JS implementation of the SAME ms_*
+ *              ABI, translated from the pinned MoonBit source. Works on ANY
+ *              WebView with JavaScript, including the Android 31 emulator and
+ *              HarmonyOS compatibility layers.
+ *
+ * An app cannot turn WasmGC on inside the system WebView (that component is
+ * updated by the OS / Play Store; WebSettings exposes no such switch, and
+ * --js-flags requires an adb-written /data/local/tmp flag file). So instead
+ * of failing, we DETECT BY ATTEMPTING: try the real instantiate; on ANY
+ * rejection fall back to the JS engine. No speculative "可能不支持" message,
+ * no 25s wait, no dead index.
+ *
+ * Both backends keep SEPARATE snapshot files on the Java side (MSK3 for wasm,
+ * QLJS1 for js), so switching backends never feeds one format to the other.
  *
  * Frozen upstream ABI (moonseek web/api.mbt):
  *   ms_init ms_add ms_set_facets ms_search_faceted_fields ms_get
@@ -22,9 +37,11 @@
   var api = null;
   var ready = false;
   var fatal = '';
-  var seq = 0;
+  var backend = '';
+  var bootTries = 0;
 
   function host() { return window.MSHost; }
+  function hasHost() { return !!host() && typeof host().onReady === 'function'; }
 
   function decodeB64(b64) {
     var bin = atob(b64);
@@ -88,11 +105,11 @@
 
   function dispatch(cmd, args) {
     switch (cmd) {
-      case 'ping':   return ok({ ready: ready, count: need().ms_count(), terms: need().ms_terms() });
+      case 'ping':   return ok({ ready: ready, count: need().ms_count(), terms: need().ms_terms(), backend: backend });
       case 'init':   need().ms_init(); return ok({ count: 0 });
       case 'add':    return addBatch(args.docs || []);
       case 'search': return searchFaceted(args.query || '', args.label || '*', args.limit || 5);
-      case 'save':   return ok({ b64: need().ms_save_b64(), count: need().ms_count() });
+      case 'save':   return ok({ b64: need().ms_save_b64(), count: need().ms_count(), backend: backend });
       case 'load': {
         var e = need().ms_load_b64(args.b64 || '');
         if (e) return bad(e);
@@ -104,9 +121,9 @@
       // ONE bridge call instead of thousands of evaluateJavascript round-trips.
       case 'delete_many': {
         var ids = args.ids || [];
-        var ex2 = need();
-        for (var k = 0; k < ids.length; k++) ex2.ms_delete(ids[k]);
-        return ok({ removed: ids.length, count: ex2.ms_count() });
+        var ex2 = need(), removed = 0;
+        for (var k = 0; k < ids.length; k++) removed += ex2.ms_delete(ids[k]) ? 1 : 0;
+        return ok({ removed: removed, count: ex2.ms_count() });
       }
       default:       return bad('unknown command: ' + cmd);
     }
@@ -114,6 +131,7 @@
 
   window.MS = {
     isReady: function () { return ready; },
+    backend: function () { return backend; },
     fatal: function () { return fatal; },
 
     // Called by Java through WebView.evaluateJavascript. All arguments are
@@ -129,38 +147,97 @@
       }, 0);
     },
 
-    boot: function () {
+    // ---------------------------------------------------------- boot
+    finish: function (engine, which) {
+      api = engine;
+      backend = which;
+      var snap = '';
+      try { snap = host().snapshotBase64(backend) || ''; } catch (e) { snap = ''; }
+      if (snap) {
+        var e = api.ms_load_b64(snap);
+        if (e) {
+          host().onWarn('快照加载失败，已重建空索引：' + e
+            + '（不同引擎的快照格式互不兼容，重建一次索引即可）');
+          api.ms_init();
+        }
+      } else {
+        api.ms_init();
+      }
+      ready = true;
       try {
-        var bytes = decodeB64(host().wasmBase64());
+        var info = { count: api.ms_count(), terms: api.ms_terms(),
+                     restored: !!snap, backend: backend };
+        host().onReady(JSON.stringify(info));
+      } catch (t) {
+        // A snapshot/ABI hiccup must not leave the latch un-counted-down.
+        api.ms_init();
+        host().onReady(JSON.stringify({ count: 0, terms: 0, restored: false, backend: backend }));
+      }
+    },
+
+    loadJs: function (why) {
+      try { host().onWarn('WasmGC 引擎不可用，改用 JS 兼容引擎：' + why); }
+      catch (e) {}
+      var s = document.createElement('script');
+      s.src = 'moonseek_js.js';
+      s.onload = function () {
+        if (!window.MSJS) {
+          fatal = 'JS 兼容引擎加载后未暴露 MSJS 接口';
+          host().onFatal(fatal);
+          return;
+        }
+        window.MS.finish(window.MSJS, 'js');
+      };
+      s.onerror = function () {
+        fatal = '两种检索引擎都不可用：WasmGC 实例化失败，且 JS 兼容引擎加载失败（' + why + '）';
+        host().onFatal(fatal);
+      };
+      document.head.appendChild(s);
+    },
+
+    boot: function () {
+      // addJavascriptInterface is injected before page scripts in a real
+      // WebView, but retry a few times for embedded / instrumented hosts.
+      if (!hasHost()) {
+        if (++bootTries < 20) { setTimeout(function () { window.MS.boot(); }, 50); }
+        else if (window.console) console.log('MSHost not available');
+        return;
+      }
+      if (ready || fatal) return;
+      var bytes;
+      try {
+        bytes = decodeB64(host().wasmBase64());
+      } catch (e) {
+        window.MS.loadJs('wasm 资源读取失败：' + err(e));
+        return;
+      }
+      var tried = false;
+      function fallback(reason) {
+        if (tried) return;
+        tried = true;
+        window.MS.loadJs(reason);
+      }
+      try {
+        if (typeof WebAssembly === 'undefined' ||
+            typeof WebAssembly.instantiate !== 'function') {
+          fallback('当前 WebView 没有 WebAssembly');
+          return;
+        }
+        // DETECT BY ATTEMPTING, not by guessing a Chromium version. A WebView
+        // that ignores the 3rd compileOptions argument still rejects with a
+        // LinkError because wasm:js-string imports are then unresolved.
         WebAssembly.instantiate(bytes, {}, {
           builtins: ['js-string'],
           importedStringConstants: '_'
         }).then(function (mod) {
-          api = mod.instance.exports;
-          var snap = host().snapshotBase64();
-          if (snap) {
-            var e = api.ms_load_b64(snap);
-            if (e) {
-              host().onWarn('快照加载失败，已重建空索引：' + e);
-              api.ms_init();
-            }
-          } else {
-            api.ms_init();
-          }
-          ready = true;
-          host().onReady(JSON.stringify({
-            count: api.ms_count(),
-            terms: api.ms_terms(),
-            restored: !!snap
-          }));
+          if (tried) return;
+          tried = true;
+          window.MS.finish(mod.instance.exports, 'wasm');
         }).catch(function (e) {
-          fatal = 'WasmGC 实例化失败：' + err(e)
-            + '（当前系统 WebView 可能不支持 WasmGC / js-string-builtins，请升级 Android System WebView）';
-          host().onFatal(fatal);
+          fallback(err(e));
         });
       } catch (e) {
-        fatal = '引擎启动失败：' + err(e);
-        host().onFatal(fatal);
+        fallback(err(e));
       }
     }
   };

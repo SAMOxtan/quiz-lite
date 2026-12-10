@@ -93,6 +93,7 @@ jobs:
             echo "MAIN_APK $APK -> $OUT ($(stat -c%s "$OUT") bytes)"
             PLUGIN=$(find dist -type f -name 'QuizLite-enhanced-parser.apk' -print -quit)
             HASH=$(find dist -type f -name 'QuizLite-enhanced-parser.apk.sha256' -print -quit)
+            PVER=$(find dist -type f -name 'QuizLite-enhanced-parser.version' -print -quit)
             # Read the version from the checked-out source so release notes can
             # never claim a stale versionCode again.
             VC=$(grep -oP 'versionCode\s+\K\d+' app/build.gradle | head -1)
@@ -120,7 +121,9 @@ jobs:
               gh release create "$TAG" "$OUT" --title "轻答 QuizLite $TAG" --notes-file "$NOTES_FILE"
             fi
             if [ -n "$PLUGIN" ] && [ -n "$HASH" ] && [ -s "$PLUGIN" ] && [ -s "$HASH" ]; then
-              gh release upload "$TAG" "$PLUGIN" "$HASH" --clobber
+              EXTRA_FILES=()
+              if [ -n "$PVER" ] && [ -s "$PVER" ]; then EXTRA_FILES+=("$PVER"); fi
+              gh release upload "$TAG" "$PLUGIN" "$HASH" ${EXTRA_FILES[@]+"${EXTRA_FILES[@]}"} --clobber
             else
               echo "WARN: 插件资产未找到，跳过上传"
             fi

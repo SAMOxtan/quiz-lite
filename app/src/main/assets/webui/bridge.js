@@ -433,8 +433,13 @@
     setText('ruleNavDesc', rc ? (ren + ' 条启用 · 共 ' + rc + ' 条') : '暂无规则');
     setText('histNavDesc', hc ? ('共 ' + hc + ' 条记录') : '暂无记录');
     setText('kbOverviewCount', kc + ' 个库 · ' + chunks + ' 片段');
+    var engineMode = eng.backend === 'js' ? 'JS 兼容引擎'
+      : (eng.backend === 'wasm' ? 'WasmGC 引擎' : '');
+    var engineWhy = eng.message ? String(eng.message).slice(0, 40) : '';
     setText('kbOverviewDesc', !kc ? '尚未导入资料'
-      : (eng.ready ? ('索引已就绪' + (eng.restored ? ' · 已从快照恢复' : '')) : '尚未重建索引'));
+      : (eng.ready ? ('索引已就绪' + (engineMode ? ' · ' + engineMode : '')
+          + (eng.restored ? ' · 已从快照恢复' : ''))
+        : ('索引未就绪' + (engineWhy ? ' · ' + engineWhy : ''))));
     var kp = byId('kbOverviewPill');
     if (kp) {
       kp.textContent = !kc ? '待导入' : (eng.ready ? '就绪' : '待重建');
@@ -628,9 +633,12 @@
   // asserts, but route them through the single component above.
   function asyncBegin(text) { mirrorTask({ label: text, pct: null }); }
   function asyncEnd(ok, msg) {
+    // Optional 3rd argument via `arguments` keeps the shared 2-arg contract
+    // intact while letting one caller supply a precise result detail.
+    var detail = arguments.length > 2 ? arguments[2] : null;
     mirrorTask({
       state: ok ? 'ok' : 'err', label: msg || '未知原因',
-      detail: ok ? '' : '操作未完成，请检查后重试'
+      detail: detail || (ok ? '' : '操作未完成，请检查后重试')
     });
   }
 
@@ -638,39 +646,52 @@
     // v0.12.7 plugin source: a settings sub-sheet, NOT an async install.
     if (name === 'plugin_source') { openPluginSource(); return; }
     var installing = name === 'plugin_install' || name === 'plugin_update';
-    if (!installing) {
-      var LABELS = {
-        plugin_toggle: '正在切换插件启用状态…',
-        plugin_uninstall: '正在卸载插件…',
-        plugin_probe: '正在自检插件与 native 库…'
-      };
-      asyncBegin(LABELS[name] || '正在处理…');
-    }
+    var LABELS = {
+      plugin_toggle: '正在切换插件启用状态…',
+      plugin_uninstall: '正在卸载插件…',
+      plugin_probe: '正在自检插件与 native 库…'
+    };
+    // v0.12.10: installing uses the SAME in-flight/result state machine as
+    // every other async action, instead of writing a result to a surface that
+    // never showed an in-flight state.
+    asyncBegin(installing ? '正在检查版本并准备增强解析插件…'
+      : (LABELS[name] || '正在处理…'));
     var main = byId('kbPluginMain'), en = byId('kbPluginEnable');
     if (installing) {
       installRunning = true;
       if (main) { main.dataset.busy = '1'; main.disabled = true; main.textContent = '安装中…'; }
       if (en) { en.disabled = true; }
+      // The version gate runs BEFORE the 9 MB download. Do not claim a
+      // download (or paint a fake 0% determinate bar) until native actually
+      // emits a __progress event; an identical version never downloads.
       taskProgress('kbPluginProgress', {
-        label: '正在下载增强解析插件', pct: 0,
-        detail: '约 9 MB · 准备连接…'
+        label: '正在检查版本并准备增强解析插件…', pct: null,
+        detail: '先比对服务器版本，相同则不下载'
       });
     }
     actAsync(name, {}, function (r) {
+      // Declare BEFORE the branch: `var` hoisting would otherwise leave this
+      // undefined on the non-install path and rely on implicit coercion.
+      var latest = !!r.alreadyLatest;
       if (installing) {
         installRunning = false;   // close the gate BEFORE writing the result
         if (main) { delete main.dataset.busy; main.disabled = false; }
         if (en) { en.disabled = false; }
-        // Result stays on screen, with NO percentage in the final state.
+        // v0.12.10: a version check that found no update is NOT a download.
+        // Show the exact "已是最新版" wording instead of faking a 100% install.
         taskProgress('kbPluginProgress', {
           state: r.ok ? 'ok' : 'err',
           label: r.msg || (r.ok ? '插件已安装' : '未知原因，请检查网络后重试'),
-          detail: r.ok ? '已校验 SHA256 并解包 native 库' : '下载或校验未完成，插件未改动'
+          detail: latest ? '版本号与服务器一致，未下载任何文件'
+            : (r.ok ? '已校验 SHA256 并解包 native 库' : '下载或校验未完成，插件未改动')
         });
       }
-      if (!installing) { asyncEnd(r.ok, r.msg || (r.ok ? '操作完成' : '操作失败')); }
+      var msg = r.msg || (r.ok ? '操作完成' : '操作失败');
+      asyncEnd(r.ok, msg, latest ? '版本号与服务器一致，未下载任何文件'
+        : (r.ok ? (installing ? '已校验 SHA256 并解包 native 库' : '')
+          : '下载或校验未完成，插件未改动'));
       refresh();
-      if (!installing) { toast(r.msg || (r.ok ? '完成' : '失败')); }
+      if (!installing) { toast(msg); }
     });
   }
   /* Self-contained colour panel: no <input type=color> (its WebView popup is

@@ -32,6 +32,9 @@ OX = read("app/src/main/java/com/samo/quizlite/OoxmlReader.java")
 HB = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
 EP = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
 MI = read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java")
+BH = read("app/src/main/assets/moonseek/bridge.html")
+JS30 = read("app/src/main/assets/moonseek/moonseek_js.js")
+EP = read("app/src/main/java/com/samo/quizlite/EnhancedParser.java")
 WU = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 
 CSS = re.search(r"<style>(.*?)</style>", D, re.S).group(1)
@@ -219,6 +222,26 @@ chk("M5", "全仓没有别的 @JavascriptInterface 取实例锁",
     "synchronized (this)" not in MIC and "synchronized (this)" not in
     read("app/src/main/java/com/samo/quizlite/HybridBridge.java"))
 
+
+# ============================================================ M6 宿主能力基线
+chk("M6", "不根据 Chromium 版本号猜测能力，而是真实例化后按结果分支",
+    "DETECT BY ATTEMPTING" in BH and "WebAssembly.instantiate(bytes, {}, {" in BH)
+chk("M6", "存在一个不依赖该能力的、可执行降级引擎",
+    "loadJs: function (why)" in BH and "root.MSJS = api" in JS30
+    and os.path.isfile(os.path.join(ROOT, "moonbit/smoke_js.mjs")))
+chk("M6", "降级路径不是 fatal，且两条路都失败才报错",
+    "host().onWarn('WasmGC 引擎不可用" in BH and "两种检索引擎都不可用" in BH)
+chk("M6", "两种引擎的持久化格式互相隔离",
+    'SNAPSHOT_JS = "moonseek_index.js.msk"' in MI
+    and "snapshotFileFor(backend)" in MI)
+chk("M6", "不兼容的外部输入在降级引擎上有明确拒绝文案",
+    "不兼容的快照" in JS30 and "MSK3 快照" in MI)
+chk("M6", "有版本号的前置检查，且检查在大文件下载之前",
+    "VERSION GATE" in EP and EP.index("VERSION GATE")
+    < EP.index("installFrom(c, base, p, version)"))
+chk("M6", "版本比较是纯函数、可单测",
+    "public static boolean isSameVersion(" in EP)
+
 # ============================================================ report
 def render(markdown=False):
     by = {}
@@ -229,6 +252,8 @@ def render(markdown=False):
         "M2": "M2 变换作用在祖先容器（← tab 跟着页面移动）",
         "M3": "M3 信任不可信外部输入（← xlsx 乱码 / 选文件不友善）",
         "M4": "M4 反馈不可见 / 不一致 / 不诚实（← 进度挤成竖列）",
+        "M5": "M5 持锁等待饿死跨线程回调（← 假 25s 启动超时）",
+        "M6": "M6 宿主能力基线假设（← WasmGC 实例化失败 / 更新不判版本）",
     "M5": "M5 持锁等待饿死跨线程回调（← 先假超时25s、再报真因）",
     }
     total = len(ROWS)
@@ -236,7 +261,7 @@ def render(markdown=False):
     if markdown:
         out = ["# 举一反三根因审计", "",
                "四类根因模式，共 %d 条不变量；**RISK %d**。" % (total, bad), ""]
-        for m in ("M1", "M2", "M3", "M4", "M5"):
+        for m in ("M1", "M2", "M3", "M4", "M5", "M6"):
             out += ["## " + labels[m], "", "| 状态 | 不变量 | 证据 / 说明 |",
                     "|---|---|---|"]
             for n, ok, ev in by[m]:
@@ -246,7 +271,7 @@ def render(markdown=False):
             out.append("")
         return "\n".join(out)
     out = ["ANALOGUE_AUDIT %d checks | RISK %d" % (total, bad), ""]
-    for m in ("M1", "M2", "M3", "M4", "M5"):
+    for m in ("M1", "M2", "M3", "M4", "M5", "M6"):
         out.append(labels[m])
         for n, ok, ev in by[m]:
             out.append("  %-4s %s%s" % ("PASS" if ok else "RISK", n,

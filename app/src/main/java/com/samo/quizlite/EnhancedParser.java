@@ -31,6 +31,7 @@ import dalvik.system.DexClassLoader;
  * That is the entire reason for the small plugin APK -- no DFM, no Play Core,
  * no plugin framework, no Activity proxy.
  */
+/* v0.12.10: version gate + manifest */
 public final class EnhancedParser {
     private static final String TAG = "QuizLite.Enhanced";
     /** Pure-JDK policy is the single source of truth (unit-testable). */
@@ -41,6 +42,10 @@ public final class EnhancedParser {
     public static final String SOURCE_OFFICIAL = PluginSources.SOURCE_OFFICIAL;
     private static final String APK_NAME = "QuizLite-enhanced-parser.apk";
     private static final String HASH_NAME = "QuizLite-enhanced-parser.apk.sha256";
+    /** Lightweight version manifest published next to the plugin APK. */
+    private static final String VERSION_NAME = "QuizLite-enhanced-parser.version";
+    /** Fallback when a mirror has not published the manifest yet. */
+    public static final String DEFAULT_PLUGIN_VERSION = "1.5.5";
     private static final String ENTRY = "com.samo.quizlite.enhanced.Entry";
     private static final int CONNECT_MS = 15000;
     private static final int READ_MS = 60000;
@@ -129,6 +134,8 @@ public final class EnhancedParser {
         public boolean ok;
         public String message = "";
         public long bytes;
+        /** v0.12.10: remote version == local version, nothing was downloaded. */
+        public boolean alreadyLatest;
     }
 
     /** Streamed, real download progress. pct < 0 means "unknown total". */
@@ -160,8 +167,22 @@ public final class EnhancedParser {
         List<String> bases = candidateBases(c);
         InstallResult r = new InstallResult();
         StringBuilder failures = new StringBuilder();
+        // v0.12.10 VERSION GATE: check the tiny manifest BEFORE touching the
+        // 9 MB APK. If the published version equals the installed one, tell
+        // the user "已是最新版" and return without any download / sha256 work.
+        String primaryVersion = bases.isEmpty() ? null : remoteVersion(bases.get(0));
+        if (installed(c) && isSameVersion(installedVersion(c), primaryVersion)) {
+            InstallResult same = new InstallResult();
+            same.ok = true;
+            same.alreadyLatest = true;
+            same.message = "已是最新版 v" + primaryVersion + "，无需更新";
+            emit(cb, "版本检查完成", 100, "本地与服务器同为 v" + primaryVersion);
+            return same;
+        }
         for (int i = 0; i < bases.size(); i++) {
             String base = bases.get(i);
+            String version = i == 0 ? primaryVersion : remoteVersion(base);
+            if (version == null) version = DEFAULT_PLUGIN_VERSION;
             // M3 determinate progress must never decrease. Only the first
             // candidate reports percentages; failovers use an indeterminate
             // bar with an explanatory detail instead of rewinding 60% -> 10%.
@@ -174,7 +195,7 @@ public final class EnhancedParser {
                         "上一个源不可用，改用 " + hostOf(base));
             }
             try {
-                InstallResult one = installFrom(c, base, p);
+                InstallResult one = installFrom(c, base, p, version);
                 if (one.ok) {
                     one.message += "（源：" + hostOf(base) + "）";
                     return one;
@@ -193,8 +214,8 @@ public final class EnhancedParser {
         return r;
     }
 
-    private static InstallResult installFrom(Context c, String base, Progress cb)
-            throws Exception {
+    private static InstallResult installFrom(Context c, String base, Progress cb,
+                                             String version) throws Exception {
         InstallResult r = new InstallResult();
         if (!base.endsWith("/")) base += "/";
 
@@ -235,7 +256,7 @@ public final class EnhancedParser {
         unpackNativeLibs(c, dst);
         emit(cb, "安装完成", 100, human(size));
 
-        sp(c).edit().putString("version", "1.5.5")
+        sp(c).edit().putString("version", version == null ? DEFAULT_PLUGIN_VERSION : version)
                 .putString("sha256", actual).commit();
         r.ok = true;
         r.bytes = size;
@@ -378,6 +399,43 @@ public final class EnhancedParser {
     }
 
     // ------------------------------------------------------------------ io
+
+    /** Read the tiny version manifest with SHORT timeouts. A mirror that has
+        not published it must never stall the install for 60 seconds. */
+    public static String remoteVersion(String base) {
+        if (base == null || base.isEmpty()) return null;
+        try {
+            String url = base.endsWith("/") ? base + VERSION_NAME : base + "/" + VERSION_NAME;
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(6000);
+            conn.setRequestMethod("GET");
+            try {
+                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) return null;
+                try (InputStream in = conn.getInputStream();
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[256];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        bos.write(buf, 0, n);
+                        if (bos.size() > 256) return null;
+                    }
+                    String v = new String(bos.toByteArray(), StandardCharsets.UTF_8).trim();
+                    return v.matches("^[0-9]+(\\.[0-9]+)+([-A-Za-z0-9.]*)?$") ? v : null;
+                }
+            } finally { conn.disconnect(); }
+        } catch (Throwable t) {
+            Log.w(TAG, "version manifest unavailable: " + t);
+            return null;
+        }
+    }
+
+    /** Pure version comparison, unit-testable without Android/network. */
+    public static boolean isSameVersion(String local, String remote) {
+        return local != null && remote != null && !local.trim().isEmpty()
+                && local.trim().equals(remote.trim());
+    }
 
     private static byte[] fetch(URL url, int max) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();

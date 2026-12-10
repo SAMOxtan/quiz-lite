@@ -1,3 +1,16 @@
+> **v0.12.10（2026-12-10）· 更新先判版本 + 让索引在任意 WebView 上跑起来**
+>
+> 联网查证后的硬事实：仓库里的 `web.wasm` 是 MoonBit `wasm-gc` 构建且开启 `use-js-builtin-string`，**同时**需要 WasmGC（Chromium 119+）和 WebAssembly JS String Builtins（**Chromium 130+，2024-10-15**）。国内主流机型 WebView 为 Chromium 123–127，HarmonyOS 兼容层更旧；`WebSettings` 没有任何开关能让 App 给系统 WebView 加上这两个提案，`--js-flags` 需要 adb 写 `/data/local/tmp` 标志文件。所以「让这台设备的 WebView 原生支持 WasmGC」App 做不到，**但让索引功能在所有 Android 上可用，做得到**。
+>
+> - **双引擎、同一套 ABI**：`bridge.html` 先尝试真实 `WebAssembly.instantiate`，任何失败立刻降级到 `moonseek_js.js`（按 pinned MoonBit 源码 `857aeaf` 翻译的纯 JS 实现：CJK 重叠 bigram 分词、字段权重 3:1、BM25 k1=1.2/b=0.75、idf 公式、facet 前置过滤、QLJS1 快照）。`dispatch` 与 Java 侧一行不改；支持 WasmGC 的设备仍走原生 wasm，未来 WebView 升级自动切回。
+> - **快照按 backend 隔离**：wasm 用 `moonseek_index.msk`（MSK3），js 用 `moonseek_index.js.msk`（QLJS1），互不误读；在 js 后端导入 PC 构建的 MSK3 会明确报错并给出可操作提示，不再静默失败。
+> - **重建索引不再报 WasmGC 实例化失败**：模拟器 WebView 同样不支持 WasmGC；CI 引擎启动闸门已从「允许 `ready=false`」升级为「必须 `ready=True` 且 `backend=wasm|js`」，知识库页直接显示当前引擎（JS 兼容引擎 / WasmGC 引擎）。
+> - **更新先判版本**：CI 发布 `QuizLite-enhanced-parser.version` 轻量清单，`EnhancedParser.install()` 在碰 9 MB APK 之前先比对；一致就返回「已是最新版 v1.5.5，无需更新」，UI 明确显示且标注「未下载任何文件」。镜像没有清单时短超时回退正常安装，不阻塞。
+> - **验证**：wasm 与 js 两套引擎各跑一套 ABI/中文 BM25/facet/快照/OR 查询冒烟；真实 Chromium 端到端把 `WebAssembly.instantiate` 打桩成 LinkError，实测 `READY backend=js` 且 ping/add/search/save 全 ok；preflight 176 / 契约 **782** / 表面审计 **47/47** / 举一反三审计 **50/50 零 RISK** / Chromium 运行时 **105/105** / JVM 单测 +4。举一反三新增 **M6 宿主能力基线假设**。
+> - `versionCode 42 / versionName 0.12.10`。main 仍为 v0.11.9，未改动。完整查证与方案取舍见 [Wasm/Android 兼容性报告](docs/wasm-android-compatibility.md)。
+>
+> ⚠️ **边界**：`moonseek_js.js` 是**同源语义的等价实现**，不是 MoonBit `--target js` 的官方编译产物（沙盒出口挡住了 `cli.moonbitlang.com`，CI 可装工具链但 js 后端构建未验证）。若后续用官方 JS 产物替换，ABI 不用改。QLJS1 与 MSK3 快照互不兼容，切换 backend 后各自读自己的文件；PC 构建的 MSK3 只能在 wasm 后端导入。
+>
 > **v0.12.9（2026-12-10）· 修复「先超时 25 秒、再报 WasmGC 失败」**
 >
 > **那 25 秒不是 WebView 慢，是我们自己的锁制造的假超时。** `ensureReady()` 是
