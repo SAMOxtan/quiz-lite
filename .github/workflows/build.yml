@@ -1009,6 +1009,15 @@ jobs:
             fi
           fi
 
+          # Inflate the NATIVE fallback screens too: activity_main.xml carries
+          # four UiSwitch rows with Lucide VectorDrawables. A bad pathData or a
+          # missing style/dimen is only parsed at RUNTIME, so start it here and
+          # let the FATAL EXCEPTION assertion below catch it.
+          echo "=== inflate native fallback (vector icons) ===" | tee -a "$DIAG"
+          adb shell am start -n com.samo.quizlite/.MainActivity >> "$DIAG" 2>&1 || true
+          sleep 3
+          echo "NATIVE_INFLATE_ATTEMPTED" | tee -a "$DIAG"
+
           echo "=== collect logcat ===" | tee -a "$DIAG"
           adb logcat -d -b crash -b main -v threadtime >> "$DIAG" 2>&1 || true
           cp "$DIAG" "$GITHUB_WORKSPACE/logcat.txt" || true

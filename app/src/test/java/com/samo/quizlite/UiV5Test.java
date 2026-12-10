@@ -273,8 +273,11 @@ public class UiV5Test {
     public void deepAuditFixesAreLocked() throws Exception {
         String x = read(LAYOUT + "activity_main.xml");
         String strings = read("app/src/main/res/values/strings.xml");
-        assertTrue("rich rows carry icon and summary",
-                x.contains("app:iconGlyph") && x.contains("app:summary"));
+        assertTrue("rich rows carry OFFICIAL Lucide drawables and summary",
+                x.contains("app:iconDrawable") && x.contains("@drawable/ic_lucide_")
+                        && x.contains("app:summary"));
+        assertFalse("no unicode glyph icon attribute remains",
+                x.contains("app:iconGlyph"));
         assertTrue("full .row anatomy",
                 x.contains("@style/RowIcon") && x.contains("@style/Chevron"));
         assertTrue("manage button is a real full-width button",
