@@ -226,7 +226,7 @@
     if (!S) { return; }
     window.__qlApplyTheme(S.effectiveDark);
     renderPerm(); renderModel(); renderAppearance(); renderPlugin();
-    renderCounts(); renderLists(); renderDetailStatus();
+    renderCounts(); renderLists(); renderDetailStatus(); renderSuggestions();
   }
   function renderPerm() {
     var granted = (S.a11y ? 1 : 0) + (S.overlay ? 1 : 0);
@@ -423,6 +423,22 @@
     // Do not stomp on the "安装中…" state while an install is in flight.
     if (main && !main.dataset.busy) { main.textContent = p.installed ? '更新' : '安装'; }
   }
+  /* v0.12.11: the "推荐/建议屏蔽" card is data-driven. Previously it was
+     the prototype's hardcoded demo copy and "添加规则" created a fake
+     "底部广告条" rule regardless of what the user actually saw. */
+  function renderSuggestions() {
+    var card = byId('suggestCard');
+    if (!card) { return; }
+    var list = (S && S.suggestions) || [];
+    show(card, list.length > 0);
+    if (!list.length) { return; }
+    var a = list[0] || {};
+    setText('suggestTitle', a.pattern ? ('建议屏蔽「' + a.pattern + '」') : '建议屏蔽重复内容');
+    setText('suggestDesc', a.reason || '该内容在多次读屏里重复出现且不变');
+    setText('suggestMore', a.typeLabel
+      ? (a.typeLabel + (list.length > 1 ? ' · 还有 ' + (list.length - 1) + ' 条建议' : ''))
+      : '');
+  }
   function renderCounts() {
     // Every number the prototype used to hardcode is derived from state().
     // A fresh install must read "暂无资料 / 0 条 / 暂无记录", never "4 个库".
@@ -476,7 +492,8 @@
         return '<div class="row"><span class="rule-scope' + (r.scopePkg ? ' app' : '') + '">' +
           esc(r.scopePkg || '全部 App') + '</span>' +
           '<div class="body"><div class="t">' + esc(r.label || r.pattern) + '</div>' +
-          '<div class="d">' + esc(r.typeLabel || r.type) + '</div></div>' +
+          '<div class="d">' + esc(r.typeLabel || r.type) + ' · ' +
+          esc(r.pattern) + '</div></div>' +
           '<button class="sw' + (r.enabled ? ' on' : '') + '" data-sw="rule:' + esc(r.id) + '"></button>' +
           '<button class="mini" data-rule-del="' + esc(r.id) + '">删除</button></div>';
       }).join('') : row('暂无规则', '点「＋ 新建规则」添加', '', 'rules');
@@ -794,6 +811,12 @@
   /* Knowledge base is now 100% HTML. No native page is ever opened. */
   function kbForm(title, e, onSave, cap) {
     var id = e && e.id ? e.id : '';
+    var importId = e && e.importId ? e.importId : '';
+    // A STATIC hidden node (in the shipped DOM), so the contract can prove
+    // the id resolves. Always reset it: editing an existing library must not
+    // inherit a stale staged import from a previous file.
+    var hidden = byId('kbFImportId');
+    if (hidden) { hidden.value = importId; }
     openSheet(title,
       '<div class="field"><label>名称</label><input class="input" id="kbFName" ' +
         'value="' + esc(e ? e.name : '') + '" placeholder="例如：产品术语表"></div>' +
@@ -809,9 +832,11 @@
         var text = (byId('kbFText') || {}).value || '';
         if (!name.trim()) { toast('请填写名称'); return false; }
         if (!text.trim()) { toast('资料内容不能为空'); return false; }
+        // importId lets native persist the FULL staged document when the
+        // preview was not edited. Editing the textarea wins over the file.
         var r = act(id ? 'kb_update' : 'kb_add', {
           id: id, name: name.trim(), packages: pkg.trim(), content: text,
-          enabled: true
+          enabled: true, importId: (byId('kbFImportId') || {}).value || ''
         });
         if (!r.ok) { toast(r.msg || '保存失败'); return false; }
         closeOverlays(); refresh();
@@ -829,9 +854,13 @@
      in-app choice first: a guided file pick, a no-picker paste path, or a
      snapshot restore. All three show the same full-width progress state. */
   function openKbImport() {
+    // With the enhanced plugin enabled the native stage limit is 64 MB, not
+    // 12 MB. Same "UI says one bound, native uses another" class as the topK
+    // bug -- derive the number from state instead of hardcoding it.
+    var maxMb = (S.plugin && S.plugin.enabled) ? 64 : 12;
     openSheet('导入资料', opts([
       { value: 'file', label: '从手机选择文件',
-        note: 'xlsx / docx / csv / txt / md / pdf · 单个 ≤ 12 MB' },
+        note: 'xlsx / docx / csv / txt / md / pdf · 单个 ≤ ' + maxMb + ' MB' },
       { value: 'paste', label: '直接粘贴文字',
         note: '不打开系统文件管理器，适合小段内容' },
       { value: 'snapshot', label: '导入索引快照',
@@ -873,14 +902,28 @@
           state: 'ok', label: '已解析 ' + safeName,
           detail: '请在下方核对内容后保存；不会自动写入知识库'
         });
+        var cap = '来自 ' + safeName + ' · 可改名后再保存';
+        if (res.importId && res.truncated) {
+          cap = '来自 ' + safeName + ' · 全文 ' + (res.fullChars || 0) +
+            ' 字，下方为预览；不改内容则保存完整文本';
+        }
+        if (res.engine === 'enhanced') {
+          cap += ' · 已使用增强解析插件';
+        }
         kbForm('确认导入', {
-          name: safeName, packages: '', content: res.text || ''
-        }, null, '来自 ' + safeName + ' · 可改名后再保存');
+          name: safeName, packages: '', content: res.text || '',
+          importId: res.importId || ''
+        }, null, cap);
       });
     }, '选一种方式，内容确认后才会写入知识库');
   }
   function openRagOptions() {
-    openSheet('检索片段数', opts([3, 5, 8, 12].map(function (v) {
+    // v0.12.11: options come from state().ragTopKOptions (QuizPrefs is the
+    // single source of truth). A hardcoded [3,5,8,12] here used to disagree
+    // with the native clamp of 1..10, so picking 12 silently stored 10.
+    var list = (S && S.ragTopKOptions && S.ragTopKOptions.length)
+      ? S.ragTopKOptions : [S.ragTopK || 5];
+    openSheet('检索片段数', opts(list.map(function (v) {
       return { value: String(v), label: v + ' 个片段', note: '每次答题参考的资料片段上限' };
     }), String(S.ragTopK || 5)), function (v) {
       var r = act('rag_topk', { value: parseInt(v, 10) });
@@ -932,12 +975,32 @@
     }, '单选 · 下次安装 / 更新时生效 · 下载后仍校验 SHA256');
   }
   function openRuleForm() {
+    // v0.12.11: all five rule types + group + note are back. Types come from
+    // state().ruleTypes (the same enum FilterRule.matches uses), so the editor
+    // can never offer a type the engine does not understand.
+    var types = (S && S.ruleTypes && S.ruleTypes.length) ? S.ruleTypes : [];
+    var typeRows = types.map(function (t, i) {
+      return '<button class="opt3' + (i === 0 ? ' on' : '') +
+        '" data-ruletype="' + esc(t.value) + '">' +
+        '<span class="opt3-radio"></span>' +
+        '<span class="opt3-body"><span class="t">' + esc(t.label) + '</span>' +
+        '<span class="d">' + esc(t.hint || '') + '</span></span></button>';
+    }).join('');
     openSheet('新建读屏过滤规则',
-      '<div class="field"><label>匹配文字</label><input class="input" id="qlRuleText" placeholder="例如 底部广告条"></div>' +
-      '<div class="field"><label>按 App 包名（留空=全部 App）</label>' +
-      '<input class="input" id="qlRulePkg" placeholder="例如 com.tencent.mm"></div>' +
+      '<div class="inner-title">匹配类型</div>' + typeRows +
+      '<div class="inner-title" style="margin-top:14px">作用范围</div>' +
+      '<div class="chips" style="margin-bottom:10px">' +
+        '<button class="chip on" data-rulegroup="all">全部 App</button>' +
+        '<button class="chip" data-rulegroup="app">按 App</button></div>' +
+      '<div class="field" id="qlRulePkgField" hidden>' +
+        '<label>App 包名</label><input class="input" id="qlRulePkg" ' +
+        'placeholder="例如 com.tencent.mm"></div>' +
+      '<div class="field"><label>匹配内容</label>' +
+        '<input class="input" id="qlRuleText" placeholder="例如 ^广告.*$ 或 com.foo:id/btn_ad"></div>' +
+      '<div class="field"><label>备注（可选）</label>' +
+        '<input class="input" id="qlRuleLabel" placeholder="例如 底部广告条"></div>' +
       '<button class="btn primary full" data-rule-add="1">添加规则</button>',
-      null);
+      null, '正则会在保存前校验；写错的规则不会误删内容');
   }
   function clearHistory() {
     openDialog('清空历史？', '本机 ' + S.history.count + ' 条问答记录将被删除，不可恢复。', '清空', function () {
@@ -987,7 +1050,8 @@
   var TARGET = 'button, [data-view], [data-sub], [data-activate], [data-copy], ' +
     '[data-plugin], [data-kbgroup], [data-profile], [data-perm], [data-swp], ' +
     '[data-sheet], [data-chip], [data-kbfilter], [data-rulefilter], [data-hfilter], ' +
-    '[data-rule-del], [data-rule-add], [data-theme], [data-val], [data-kbid], ' +
+    '[data-rule-del], [data-rule-add], [data-ruletype], [data-rulegroup], ' +
+    '[data-theme], [data-val], [data-kbid], ' +
     // Clickable .row DIVs (not <button>) need explicit id selectors;
     // otherwise e.target.closest(TARGET) returns null and the
     // switch(el.id) cases below are unreachable dead code.
@@ -1203,12 +1267,36 @@
         var pick = sheetPick; closeOverlays(); if (pick) { pick(ds.val); } return;
       }
       if (ds.ruleAdd) {
-        var text = (byId('qlRuleText') || {}).value || '';
-        var pkg = (byId('qlRulePkg') || {}).value || '';
-        if (!text.trim()) { toast('请填写匹配文字'); return; }
-        var ra = act('rule_add', { scopePkg: pkg.trim(), pattern: text.trim() });
-        closeOverlays();
-        if (ra.ok) { refresh(); toast('已添加规则'); } else { toast(ra.msg || '添加失败'); }
+        var pattern = (byId('qlRuleText') || {}).value || '';
+        var label = (byId('qlRuleLabel') || {}).value || '';
+        var typeEl = document.querySelector('[data-ruletype].on');
+        var groupEl = document.querySelector('[data-rulegroup].on');
+        var appScoped = !!groupEl && groupEl.dataset.rulegroup === 'app';
+        var pkg = appScoped ? ((byId('qlRulePkg') || {}).value || '') : '';
+        var type = typeEl ? typeEl.dataset.ruletype : 'text_regex';
+        if (!pattern.trim()) { toast('请填写匹配内容'); return; }
+        if (appScoped && !pkg.trim()) { toast('请填写 App 包名'); return; }
+        var ra = act('rule_add', {
+          type: type, scopePkg: pkg.trim(),
+          pattern: pattern.trim(), label: label.trim()
+        });
+        // Keep the sheet open on a validation error so the bad regex can be
+        // fixed instead of silently discarded.
+        if (!ra.ok) { toast(ra.msg || '添加失败'); return; }
+        closeOverlays(); refresh(); toast('已添加规则');
+        return;
+      }
+      if (ds.ruletype) {
+        $$('[data-ruletype]').forEach(function (b) {
+          b.classList.toggle('on', b === el);
+        });
+        return;
+      }
+      if (ds.rulegroup) {
+        $$('[data-rulegroup]').forEach(function (b) {
+          b.classList.toggle('on', b === el);
+        });
+        show(byId('qlRulePkgField'), ds.rulegroup === 'app');
         return;
       }
       if (ds.view) {
@@ -1329,7 +1417,7 @@
       if (ds.plugin !== undefined) { openPluginPanel(); return; }
       if (ds.kbgroup) { openRagOptions(); return; }
       if (ds.profile) { openDetail(ds.profile); return; }
-      if (ds.ruletype || ds.rulegroup || ds.rulegroupNew || ds.ruleon !== undefined) {
+      if (ds.rulegroupNew || ds.ruleon !== undefined) {
         el.classList.toggle('on'); return;
       }
 
@@ -1374,12 +1462,20 @@
         case 'kbPluginEnable': pluginAction('plugin_toggle'); break;
         case 'kbPluginMain': pluginAction(S.plugin && S.plugin.installed ? 'plugin_update' : 'plugin_install'); break;
         case 'newRule': case 'saveRule': openRuleForm(); break;
-        case 'acceptSuggest':
-          var ar = act('rule_add', { scopePkg: '', pattern: '底部广告条' });
+        case 'acceptSuggest': {
+          var sugA = (S.suggestions || [])[0] || {};
+          var ar = act('rule_accept', { id: sugA.id || '' });
           if (ar.ok) { refresh(); toast('已添加规则'); }
-          show(byId('suggestCard'), false);
+          else { toast(ar.msg || '添加失败'); }
           break;
-        case 'ignoreSuggest': show(byId('suggestCard'), false); break;
+        }
+        case 'ignoreSuggest': {
+          var sugI = (S.suggestions || [])[0] || {};
+          var ig = act('rule_ignore', { id: sugI.id || '' });
+          if (ig.ok) { refresh(); toast('已忽略建议'); }
+          else { toast(ig.msg || '忽略失败'); }
+          break;
+        }
         case 'clearHist': clearHistory(); break;
         case 'dlgOk': var ok = dlgOk; closeOverlays(); if (ok) { ok(); } break;
         case 'dlgCancel': closeOverlays(); break;

@@ -224,10 +224,25 @@ public class QuizPrefs {
         sp.edit().putInt("knowledge_max_chars", clamp(v, 500, 12000)).commit();
     }
 
-    /** How many moonseek-ranked chunks are injected into the prompt. */
-    public int getRagTopK() { return clamp(sp.getInt("rag_top_k", 5), 1, 10); }
+    /** How many moonseek-ranked chunks are injected into the prompt.
+        v0.12.11: the WebUI offered 12 while this clamped to 10, so picking
+        12 silently stored 10. The option array is now the SINGLE SOURCE OF
+        TRUTH: state().ragTopKOptions renders exactly these values and the
+        clamp accepts all of them. Pure helper -> JVM-testable. */
+    public static final int[] RAG_TOP_K_OPTIONS = {3, 5, 8, 12};
+    public static final int RAG_TOP_K_MIN = 1;
+    public static final int RAG_TOP_K_MAX =
+            RAG_TOP_K_OPTIONS[RAG_TOP_K_OPTIONS.length - 1];
+
+    public static int clampRagTopK(int v) {
+        return Math.max(RAG_TOP_K_MIN, Math.min(RAG_TOP_K_MAX, v));
+    }
+
+    public int getRagTopK() {
+        return clampRagTopK(sp.getInt("rag_top_k", 5));
+    }
     public void setRagTopK(int v) {
-        sp.edit().putInt("rag_top_k", clamp(v, 1, 10)).commit();
+        sp.edit().putInt("rag_top_k", clampRagTopK(v)).commit();
     }
 
     /**

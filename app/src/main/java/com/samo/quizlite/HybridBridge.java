@@ -51,10 +51,35 @@ public final class HybridBridge {
     private final Callback callback;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
+    /** A parsed document waiting for the HTML form's Save. `preview` is what
+        the user saw; if they leave it unchanged we persist the FULL staged
+        file (streaming) instead of the 8000-char preview. */
+    private static final class PendingImport {
+        java.io.File file;
+        String preview = "";
+        long chars;
+    }
+    private final java.util.Map<String, PendingImport> pendingImports =
+            java.util.Collections.synchronizedMap(
+                    new java.util.LinkedHashMap<String, PendingImport>());
+
     public HybridBridge(Activity activity, Callback callback) {
         this.activity = activity;
         this.app = activity.getApplicationContext();
         this.callback = callback;
+        cleanupStaleImportFiles();
+    }
+
+    /** PendingImport lives only in memory; anything left on disk from a
+        killed process is an orphan, never a document waiting for Save. */
+    private void cleanupStaleImportFiles() {
+        java.io.File[] fs = app.getFilesDir().listFiles();
+        if (fs == null) return;
+        for (java.io.File f : fs) {
+            String n = f.getName();
+            if (n.startsWith("import_raw_") || n.startsWith("import_text_")
+                    || n.startsWith("import_clean_")) deleteQuietly(f);
+        }
     }
 
     private static JSONObject result(boolean ok, String msg) {
@@ -94,7 +119,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.10");
+            put(o, "version", "0.12.11");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -110,6 +135,9 @@ public final class HybridBridge {
                     TriggerStyle.COLOR_CUSTOM.equals(p.getTriggerColorMode()));
             put(o, "accentCustom", TriggerStyle.customHex(p.getTriggerCustomRgb()));
             put(o, "ragTopK", p.getRagTopK());
+            JSONArray topKOpts = new JSONArray();
+            for (int v : QuizPrefs.RAG_TOP_K_OPTIONS) topKOpts.put(v);
+            put(o, "ragTopKOptions", topKOpts);
             put(o, "shapeLabel", TriggerStyle.shapeLabel(p.getTriggerShape()));
             put(o, "alpha", p.getOverlayAlpha());
             put(o, "autoDismiss", p.getAutoDismissSeconds());
@@ -196,6 +224,45 @@ public final class HybridBridge {
             }
             put(o, "rules", new JSONObject().put("count", rules.size()).put("enabled", ren));
             put(o, "rulesList", rl);
+
+            // v0.12.11: the editor's type list comes from the SAME enum the
+            // engine matches on. No second hardcoded list in JS.
+            String[] typeHints = {
+                "匹配界面文字，支持正则表达式",
+                "文字完全相同才跳过",
+                "按控件资源 ID 匹配（正则）",
+                "按控件类名匹配（正则）",
+                "按 App 包名匹配（正则）"};
+            JSONArray types = new JSONArray();
+            for (int i = 0; i < FilterRule.TYPES.length; i++) {
+                JSONObject t = new JSONObject();
+                put(t, "value", FilterRule.TYPES[i]);
+                put(t, "label", FilterRule.TYPE_LABELS[i]);
+                put(t, "hint", typeHints[i]);
+                types.put(t);
+            }
+            put(o, "ruleTypes", types);
+
+            // The "推荐/建议屏蔽" card is driven by REAL accumulated stats,
+            // not by the prototype's fake "底部广告条" copy.
+            JSONArray sug = new JSONArray();
+            for (ScreenFilter.Advice a : currentAdvices()) {
+                if (a == null || a.rule == null || a.seen == null) continue;
+                boolean dup = false;
+                for (FilterRule r : rules) {
+                    if (r.type.equals(a.rule.type)
+                            && r.scopePkg.equals(a.rule.scopePkg)
+                            && r.pattern.equals(a.rule.pattern)) { dup = true; break; }
+                }
+                if (dup) continue;
+                JSONObject so = new JSONObject();
+                put(so, "id", ScreenFilter.ignoredKey(a.seen.pkg, a.seen.key));
+                put(so, "pattern", a.rule.pattern);
+                put(so, "typeLabel", FilterRule.typeLabel(a.rule.type));
+                put(so, "reason", a.reason == null ? "" : a.reason);
+                sug.put(so);
+            }
+            put(o, "suggestions", sug);
 
             HistoryStore hs = new HistoryStore(app);
             try {
@@ -517,12 +584,58 @@ public final class HybridBridge {
                 }
             }
             case "rule_add": {
+                // v0.12.11: all five rule types, a note and regex validation
+                // are back. The HTML migration had reduced every rule to a
+                // hardcoded TEXT_REGEX with pattern == label.
+                String type = str(p, "type", FilterRule.TEXT_REGEX);
                 String pkg = str(p, "scopePkg", "");
                 String pattern = str(p, "pattern", "");
-                if (pattern.trim().isEmpty()) return result(false, "匹配文字不能为空");
-                FilterRule r = FilterRule.create(FilterRule.TEXT_REGEX, pkg, pattern, pattern);
+                String label = str(p, "label", "");
+                if (pattern.trim().isEmpty()) return result(false, "匹配内容不能为空");
+                if (pkg.trim().length() > 256) return result(false, "App 包名过长");
+                FilterRule r = FilterRule.create(type, pkg, pattern,
+                        label.trim().isEmpty() ? pattern : label);
+                String err = r.validate();
+                if (err != null) return result(false, err);
                 FilterRuleStore.upsert(app, r);
-                return result(true, "已添加");
+                return result(true, "已添加规则");
+            }
+            case "rule_accept": case "rule_ignore": {
+                String id = str(p, "id", "");
+                ScreenFilter.Advice found = null;
+                for (ScreenFilter.Advice a : currentAdvices()) {
+                    if (a != null && a.seen != null
+                            && ScreenFilter.ignoredKey(a.seen.pkg, a.seen.key).equals(id)) {
+                        found = a;
+                        break;
+                    }
+                }
+                if (found == null) return result(false, "建议已失效，请刷新后重试");
+                if ("rule_accept".equals(name)) {
+                    String err = found.rule.validate();
+                    if (err != null) return result(false, err);
+                    boolean exists = false;
+                    for (FilterRule r : FilterRuleStore.load(app)) {
+                        if (r.type.equals(found.rule.type)
+                                && r.scopePkg.equals(found.rule.scopePkg)
+                                && r.pattern.equals(found.rule.pattern)) {
+                            exists = true;
+                            break;
+                        }
+                    }
+                    if (!exists) FilterRuleStore.upsert(app, found.rule);
+                }
+                FilterStatsStore st = null;
+                try {
+                    st = new FilterStatsStore(app);
+                    st.ignore(found.seen.pkg, found.seen.key);
+                } catch (Throwable t) {
+                    return result(false, "忽略记录写入失败：" + t.getMessage());
+                } finally {
+                    if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
+                }
+                return result(true, "rule_accept".equals(name)
+                        ? "已添加规则" : "已忽略建议");
             }
             case "rule_delete": {
                 FilterRuleStore.remove(app, str(p, "id", ""));
@@ -576,7 +689,20 @@ public final class HybridBridge {
                     if (ks.count() >= KnowledgeStore.MAX_LIBS && id <= 0) {
                         return result(false, "资料已达 " + KnowledgeStore.MAX_LIBS + " 条上限");
                     }
-                    long newId = ks.upsert(e, text);
+                    // v0.12.11: an unedited import preview means the FULL
+                    // staged text file is authoritative. If the user edited
+                    // the textarea, their edit wins and the staged file dies.
+                    PendingImport pi = takePendingImport(str(p, "importId", ""));
+                    long newId;
+                    if (pi != null && pi.file != null && pi.file.isFile()
+                            && text.equals(pi.preview)) {
+                        newId = ks.upsert(e, pi.file);
+                        deleteQuietly(pi.file);
+                        if (newId < 0) return result(false, "完整文本写入失败");
+                    } else {
+                        if (pi != null) deleteQuietly(pi.file);
+                        newId = ks.upsert(e, text);
+                    }
                     JSONObject o = result(true, id > 0 ? "已更新资料" : "已添加资料");
                     put(o, "id", newId);
                     return o;
@@ -647,6 +773,11 @@ public final class HybridBridge {
             case "test_connection": return testConnection();
             case "rebuild": return rebuildIndex();
             case "plugin_install": case "plugin_update": {
+                // A freshly installed plugin must be usable immediately: the
+                // old code left `enabled=false`, so the very next import
+                // silently fell back to the built-in parser. Never re-enable
+                // on an UPDATE -- that would override an explicit user choice.
+                final boolean wasInstalled = EnhancedParser.installed(app);
                 try {
                     Log.i(TAG, "plugin install start (download + sha256 verify)");
                     // Real byte-level progress on the SAME bridge channel.
@@ -661,6 +792,10 @@ public final class HybridBridge {
                                     callback.deliver("__progress", o.toString());
                                 } catch (Throwable ignored) {}
                             });
+                    if (r.ok && !wasInstalled && !r.alreadyLatest) {
+                        EnhancedParser.setEnabled(app, true);
+                        Log.i(TAG, "first plugin install -> auto-enabled");
+                    }
                     JSONObject out = result(r.ok, r.ok
                             ? ("已安装并校验 v" + EnhancedParser.installedVersion(app))
                             : r.message);
@@ -686,6 +821,19 @@ public final class HybridBridge {
                 return result(true, EnhancedParser.probe(app));
             }
             default: return result(false, "未知异步动作：" + name);
+        }
+    }
+
+    /** Real, accumulated "repeated control" suggestions. Purely local. */
+    private List<ScreenFilter.Advice> currentAdvices() {
+        FilterStatsStore st = null;
+        try {
+            st = new FilterStatsStore(app);
+            return ScreenFilter.advice(st.candidates(), st.ignoredKeys());
+        } catch (Throwable t) {
+            return new ArrayList<>();
+        } finally {
+            if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
         }
     }
 
@@ -729,7 +877,7 @@ public final class HybridBridge {
         if ("kb_export_snapshot".equals(kind)) {
             java.io.File src = MoonseekIndex.get(app).currentSnapshotFile();
             if (!src.isFile()) return result(false, "还没有可导出的索引，先重建一次");
-            try (java.io.InputStream in = new java.io.FileInputStream(src);
+            try (InputStream in = new java.io.FileInputStream(src);
                  java.io.OutputStream out = cr.openOutputStream(uri)) {
                 if (out == null) throw new java.io.IOException("no output stream");
                 byte[] buf = new byte[8192];
@@ -741,10 +889,9 @@ public final class HybridBridge {
                 return result(false, "导出失败：" + t.getMessage());
             }
         }
-        byte[] bytes = readUri(cr, uri, "kb_import_snapshot".equals(kind)
-                ? 64 * 1024 * 1024 : DocumentParser.MAX_FILE_BYTES);
-        if (bytes.length == 0) return result(false, "文件为空或无法读取");
         if ("kb_import_snapshot".equals(kind)) {
+            byte[] bytes = readUri(cr, uri, 64 * 1024 * 1024);
+            if (bytes.length == 0) return result(false, "文件为空或无法读取");
             try {
                 MoonseekIndex.Status st = MoonseekIndex.get(app).loadSnapshot(bytes);
                 return st.ready
@@ -754,20 +901,240 @@ public final class HybridBridge {
                 return result(false, "快照载入失败：" + t.getMessage());
             }
         }
-        // kb_import_file: parse, then let the HTML form review before saving.
-        DocumentParser.Result parsed = DocumentParser.parse(name, bytes);
-        if (!parsed.usable()) {
-            return result(false, "无法提取文字：" + (parsed.note == null
-                    ? "不支持的格式或扫描件" : parsed.note));
+        // kb_import_file: v0.12.11 restores the enhanced-parser chain that
+        // the HTML migration dropped. Stage the SAF URI once, then try
+        //   Rust parseToFile (streaming) -> legacy parse() -> built-in JDK,
+        // sanitise the result, and keep the FULL text staged until Save.
+        long maxBytes = EnhancedParser.enabled(app)
+                ? 64L * 1024 * 1024 : (long) DocumentParser.MAX_FILE_BYTES;
+        long stamp = System.nanoTime();
+        java.io.File raw = new java.io.File(app.getFilesDir(),
+                "import_raw_" + stamp + ".bin");
+        java.io.File txt = new java.io.File(app.getFilesDir(),
+                "import_text_" + stamp + ".txt");
+        long staged = stageUri(cr, uri, raw, maxBytes);
+        if (staged <= 0) {
+            deleteQuietly(raw);
+            return result(false, staged < 0
+                    ? "文件超过 " + (maxBytes / 1024 / 1024) + " MB 上限"
+                    : "文件为空或无法读取");
         }
-        String text = parsed.fullText == null || parsed.fullText.isEmpty()
-                ? parsed.text : parsed.fullText;
+        try {
+            return parseImport(name, raw, txt);
+        } finally {
+            deleteQuietly(raw);
+        }
+    }
+
+    /** Stream a content:// URI to a private file. Never builds a giant byte[]. */
+    private long stageUri(android.content.ContentResolver cr, android.net.Uri uri,
+                          java.io.File dst, long maxBytes) {
+        try (InputStream in = cr.openInputStream(uri);
+             java.io.FileOutputStream out = new java.io.FileOutputStream(dst)) {
+            if (in == null) return 0;
+            byte[] buf = new byte[32768];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > maxBytes) { out.flush(); return -1; }
+            }
+            out.flush();
+            return total;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** Three-tier parse. The plugin is actually USED when installed+enabled. */
+    private JSONObject parseImport(String name, java.io.File raw, java.io.File txt) {
+        boolean enhanced = false;
+        String detected = "", note = "";
+
+        if (EnhancedParser.enabled(app)) {
+            EnhancedParser.FileResult fr =
+                    EnhancedParser.parseToFile(app, name, raw, txt);
+            if (fr.supported && fr.ok && txt.isFile() && txt.length() > 0) {
+                enhanced = true;
+                detected = "增强解析";
+                note = "增强解析插件（xberg 1.5.5，流式）：完整正文"
+                        + (fr.tables > 0 ? "与 " + fr.tables + " 张表格" : "")
+                        + "；全文未进 Java 内存";
+            }
+        }
+        if (!enhanced) {
+            // parseToFile may have been handed a 64 MB file. Feeding the
+            // first 12 MB of a broken ZIP to the built-in parser produces
+            // garbage, so refuse loudly instead of silently truncating.
+            if (raw.length() > DocumentParser.MAX_FILE_BYTES) {
+                deleteQuietly(txt);
+                return result(false, "增强解析未成功，且文件超过 12 MB 内置上限；"
+                        + "请在「增强解析插件 → 自检」确认插件可用后重试");
+            }
+            byte[] bytes = readAll(raw, DocumentParser.MAX_FILE_BYTES);
+            if (bytes.length == 0) {
+                deleteQuietly(txt);
+                return result(false, "文件读取失败，未写入知识库");
+            }
+            String pluginText = EnhancedParser.enabled(app)
+                    ? EnhancedParser.parse(app, name, bytes) : null;
+            if (pluginText != null && !pluginText.trim().isEmpty()) {
+                enhanced = true;
+                detected = "增强解析";
+                note = "增强解析插件（xberg 1.5.5）：完整提取正文与表格";
+                try { writeUtf8(txt, pluginText); }
+                catch (Throwable t) {
+                    deleteQuietly(txt);
+                    return result(false, "解析结果写入失败：" + t.getMessage());
+                }
+            } else {
+                DocumentParser.Result parsed = DocumentParser.parse(name, bytes);
+                if (!parsed.usable()) {
+                    deleteQuietly(txt);
+                    return result(false, "无法提取文字：" + (parsed.note == null
+                            ? "不支持的格式或扫描件" : parsed.note));
+                }
+                String text = parsed.fullText == null || parsed.fullText.isEmpty()
+                        ? parsed.text : parsed.fullText;
+                detected = parsed.detected == null ? "" : parsed.detected;
+                note = parsed.note == null ? "" : parsed.note;
+                try { writeUtf8(txt, text); }
+                catch (Throwable t) {
+                    deleteQuietly(txt);
+                    return result(false, "解析结果写入失败：" + t.getMessage());
+                }
+            }
+        }
+
+        java.io.File clean;
+        try { clean = sanitiseTextFile(txt); }
+        catch (Throwable t) {
+            deleteQuietly(txt);
+            return result(false, "文本清洗失败：" + t.getMessage());
+        }
+        deleteQuietly(txt);
+        String preview = readPreview(clean, KnowledgeStore.MAX_CONTENT_CHARS);
+        if (preview.trim().isEmpty()) {
+            deleteQuietly(clean);
+            return result(false, "解析结果为空，未写入知识库");
+        }
+        long chars = countChars(clean);
+        String importId = registerPendingImport(clean, preview, chars);
+
         JSONObject o = result(true, "已解析：" + name);
         put(o, "name", name);
-        put(o, "text", text == null ? "" : text);
-        put(o, "detected", parsed.detected == null ? "" : parsed.detected);
-        put(o, "quality", parsed.quality.name());
+        put(o, "text", preview);
+        put(o, "detected", detected);
+        put(o, "quality", "GOOD");
+        put(o, "note", note);
+        put(o, "engine", enhanced ? "enhanced" : "builtin");
+        put(o, "importId", importId);
+        put(o, "fullChars", chars);
+        put(o, "truncated", chars > preview.length());
         return o;
+    }
+
+    private static BufferedReader utf8Reader(java.io.File f) throws Exception {
+        return new BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(f), StandardCharsets.UTF_8));
+    }
+
+    private byte[] readAll(java.io.File f, int max) {
+        try (InputStream in = new java.io.FileInputStream(f);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > max) break;
+            }
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            return new byte[0];
+        }
+    }
+
+    private static void writeUtf8(java.io.File f, String text) throws Exception {
+        try (java.io.Writer w = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(f), StandardCharsets.UTF_8)) {
+            w.write(text == null ? "" : text);
+        }
+    }
+
+    /** Strip BOM / control chars / U+FFFD and the debug tokens the legacy
+        OOXML reader used to leak, line by line, without loading the document. */
+    private java.io.File sanitiseTextFile(java.io.File src) throws Exception {
+        java.io.File out = new java.io.File(app.getFilesDir(),
+                "import_clean_" + System.nanoTime() + ".txt");
+        try (BufferedReader r = utf8Reader(src);
+             java.io.Writer w = new java.io.OutputStreamWriter(
+                     new java.io.FileOutputStream(out), StandardCharsets.UTF_8)) {
+            String line;
+            boolean first = true;
+            while ((line = r.readLine()) != null) {
+                if (!first) w.write('\n');
+                w.write(DocumentParser.sanitize(line));
+                first = false;
+            }
+        }
+        return out;
+    }
+
+    private String readPreview(java.io.File f, int limit) {
+        StringBuilder b = new StringBuilder();
+        try (BufferedReader r = utf8Reader(f)) {
+            String line;
+            boolean first = true;
+            while ((line = r.readLine()) != null && b.length() < limit) {
+                if (!first) b.append('\n');
+                int room = limit - b.length();
+                b.append(line, 0, Math.min(line.length(), room));
+                first = false;
+            }
+        } catch (Throwable ignored) {}
+        return b.toString();
+    }
+
+    private long countChars(java.io.File f) {
+        long n = 0;
+        try (BufferedReader r = utf8Reader(f)) {
+            char[] buf = new char[4096];
+            int k;
+            while ((k = r.read(buf)) > 0) n += k;
+        } catch (Throwable ignored) {}
+        return n;
+    }
+
+    private String registerPendingImport(java.io.File file, String preview, long chars) {
+        String id = "imp" + System.nanoTime();
+        synchronized (pendingImports) {
+            while (pendingImports.size() >= 3) {
+                java.util.Iterator<java.util.Map.Entry<String, PendingImport>> it =
+                        pendingImports.entrySet().iterator();
+                if (!it.hasNext()) break;
+                java.util.Map.Entry<String, PendingImport> e = it.next();
+                deleteQuietly(e.getValue().file);
+                it.remove();
+            }
+            PendingImport pi = new PendingImport();
+            pi.file = file;
+            pi.preview = preview;
+            pi.chars = chars;
+            pendingImports.put(id, pi);
+        }
+        return id;
+    }
+
+    private PendingImport takePendingImport(String id) {
+        if (id == null || id.isEmpty()) return null;
+        synchronized (pendingImports) { return pendingImports.remove(id); }
+    }
+
+    private static void deleteQuietly(java.io.File f) {
+        if (f != null && f.isFile() && !f.delete()) {
+            Log.w(TAG, "temp file delete failed: " + f.getName());
+        }
     }
 
     private static byte[] readUri(android.content.ContentResolver cr,

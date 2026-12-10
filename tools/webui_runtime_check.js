@@ -22,6 +22,7 @@ function state(overrides) {
     version: '0.12.10', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
     accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
+    ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
     alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
     enabled: true, knowledgeEnabled: true, filterEnabled: true,
@@ -435,6 +436,7 @@ function ok(name, cond, detail) {
       version: '0.12.10', appearance: 'system', effectiveDark: false,
       accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
       accentIsCustom: false, accentCustom: '#3B54C4', ragTopK: 5,
+    ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
       enabled: true, knowledgeEnabled: true, filterEnabled: true,
       floatingTrigger: true, volumeTrigger: true, a11y: true, overlay: true,
@@ -1283,6 +1285,108 @@ function ok(name, cond, detail) {
   ok('v0.12.10: the knowledge page names the active engine backend',
      /JS 兼容引擎/.test(engUi.desc) && engUi.pill === '就绪',
      JSON.stringify(engUi));
+
+  // ---- 4j. v0.12.11 THREE REPORTED REGRESSIONS -------------------------
+  const tk = await page.evaluate(() => {
+    window.__fresh({ ragTopK: 5, ragTopKOptions: [3, 5, 8, 12] });
+    document.getElementById('kbRag').click();
+    const rows = Array.from(document.querySelectorAll('#sheetOpts .opt3'))
+      .map(e => e.dataset.val);
+    const twelve = document.querySelector('#sheetOpts .opt3[data-val="12"]');
+    if (twelve) twelve.click();
+    return { rows, topK: window.__STATE.ragTopK,
+      acts: window.__acts.filter(a => a.n === 'rag_topk') };
+  });
+  ok('v0.12.11: topK 12 is offered AND survives the native clamp',
+     tk.rows.includes('3') && tk.rows.includes('12') && tk.topK === 12 &&
+     tk.acts.some(a => a.p.value === 12), JSON.stringify(tk));
+
+  const rf = await page.evaluate(() => {
+    window.__fresh({ ruleTypes: [
+      { value: 'text_regex', label: '文本正则', hint: '支持正则' },
+      { value: 'exact_text', label: '精确文本', hint: '完全相同' },
+      { value: 'view_id', label: '控件 ID', hint: '资源 ID' },
+      { value: 'class_name', label: '控件类名', hint: '类名' },
+      { value: 'package', label: '包名', hint: '包名' }
+    ], suggestions: [] });
+    document.getElementById('newRule').click();
+    const types = Array.from(document.querySelectorAll('#sheetOpts [data-ruletype]'))
+      .map(e => e.dataset.ruletype);
+    const savedAct = window.QL.act;
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      window.__acts.push({ n, p: pl });
+      if (n === 'rule_add') return JSON.stringify({ ok: false, msg: '正则表达式不合法' });
+      return JSON.stringify({ ok: true, msg: 'ok' });
+    };
+    document.querySelector('#sheetOpts [data-ruletype="view_id"]').click();
+    document.getElementById('qlRuleText').value = '[';
+    document.querySelector('#sheetOpts [data-rule-add]').click();
+    const stillOpen = window.__visible('sheet');
+    const add = window.__acts.filter(a => a.n === 'rule_add');
+    window.QL.act = savedAct;
+    return { types, stillOpen, add };
+  });
+  ok('v0.12.11: rule editor exposes all 5 types',
+     rf.types.length === 5 && rf.types.includes('text_regex') &&
+     rf.types.includes('view_id') && rf.types.includes('package'),
+     JSON.stringify(rf.types));
+  ok('v0.12.11: invalid regex keeps the form open with the chosen type',
+     rf.stillOpen && rf.add.length === 1 &&
+     rf.add[0].p.type === 'view_id' && rf.add[0].p.pattern === '[',
+     JSON.stringify(rf));
+
+  const sg = await page.evaluate(() => {
+    window.__fresh({ suggestions: [
+      { id: 'com.foo|id:banner', pattern: 'banner', typeLabel: '控件 ID',
+        reason: '在 3 次读屏里重复出现' }
+    ] });
+    document.querySelector('[data-sub="filter"]').click();
+    const visible = window.__visible('suggestCard');
+    const title = window.__txt('suggestTitle');
+    const desc = window.__txt('suggestDesc');
+    window.__acts = [];
+    document.getElementById('acceptSuggest').click();
+    const accept = window.__acts.filter(a => a.n === 'rule_accept');
+    return { visible, title, desc, accept };
+  });
+  ok('v0.12.11: suggestion card is REAL data and accept is wired',
+     sg.visible && /banner/.test(sg.title) && /3 次/.test(sg.desc) &&
+     sg.accept.length === 1 && sg.accept[0].p.id === 'com.foo|id:banner',
+     JSON.stringify(sg));
+
+  const im = await page.evaluate(() => {
+    window.__fresh({ plugin: { installed: true, version: '1.5.5', enabled: true } });
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      window.__acts.push({ n, p: pl });
+      if (n === 'kb_pick') {
+        window.__ql_cb(pl.cbId, JSON.stringify({
+          ok: true, name: 'a.xlsx', text: '预览文本', msg: '已解析',
+          importId: 'imp42', fullChars: 12345, truncated: true,
+          engine: 'enhanced'
+        }));
+      }
+      return JSON.stringify({ ok: true, msg: 'ok' });
+    };
+    document.querySelector('[data-sub="knowledge"]').click();
+    document.getElementById('kbImport').click();
+    const note = document.querySelector('#sheetOpts .opt3[data-val="file"] .d').textContent;
+    const file = document.querySelector('#sheetOpts .opt3[data-val="file"]');
+    if (file) file.click();
+    const hidden = document.getElementById('kbFImportId').value;
+    const cap = window.__txt('sheetCap');
+    // Saving must forward the staged id so native can persist the FULL text.
+    document.querySelector('#sheetOpts [data-kb-save]').click();
+    const save = window.__acts.filter(a => a.n === 'kb_add');
+    return { note, hidden, cap, save };
+  });
+  ok('v0.12.11: enhanced import keeps the FULL text (staged id flows to save)',
+     /64 MB/.test(im.note) && im.hidden === 'imp42' &&
+     /全文 12345/.test(im.cap) && im.save.length === 1 &&
+     im.save[0].p.importId === 'imp42', JSON.stringify(im));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

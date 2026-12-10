@@ -551,7 +551,12 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.10'" in read("app/build.gradle"),
+    # Keep this in step with build.gradle: a stale hardcoded version here is
+    # exactly the "one source of truth" drift this file is meant to prevent.
+    _bg = read("app/build.gradle")
+    _vn = re.search(r"versionName '([^']+)'", _bg).group(1)
+    check("put(o, \"version\", \"" + _vn + "\")" in read(
+          "app/src/main/java/com/samo/quizlite/HybridBridge.java"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -1487,6 +1492,113 @@ check('node moonbit/smoke_js.mjs' in y30
       "CI must run the JS engine smoke and publish the version manifest")
 check("ready=true AND backend in" in cb30 and 'if not is_ready:' in cb30,
       "the device gate must now REQUIRE a booted engine with a known backend")
+
+# ------------------------------- 25. v0.12.11 THREE REPORTED REGRESSIONS
+# Root causes, not symptoms:
+#  (1) a hardcoded JS option list disagreed with the native clamp;
+#  (2) the HTML migration dropped the ENTIRE EnhancedParser call chain;
+#  (3) rule_add hardcoded one rule type and the suggestion card was demo data.
+q25 = read("app/src/main/java/com/samo/quizlite/QuizPrefs.java")
+h25 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+b25 = read("app/src/main/assets/webui/bridge.js")
+d25 = read("design/ui-v5.html")
+ship25 = read("app/src/main/assets/webui/index.html")
+ts25 = read("app/src/main/java/com/samo/quizlite/TriggerStyle.java")
+lp25 = read("app/src/main/java/com/samo/quizlite/LlmProfile.java")
+
+# (1) one source of truth for the option list AND the clamp
+check("public static final int[] RAG_TOP_K_OPTIONS = {3, 5, 8, 12};" in q25,
+      "the topK option array must contain the reported value 12")
+check("RAG_TOP_K_OPTIONS[RAG_TOP_K_OPTIONS.length - 1]" in q25
+      and "clampRagTopK(v)" in q25 and "clampRagTopK(sp.getInt" in q25,
+      "clamp must be derived from the SAME array, not a magic 10")
+check("clamp(v, 1, 10)" not in q25, "the old 1..10 clamp must be gone")
+check('put(o, "ragTopKOptions", topKOpts)' in h25
+      and "QuizPrefs.RAG_TOP_K_OPTIONS" in h25,
+      "state() must publish the option array to the WebUI")
+check("S.ragTopKOptions" in b25 and "[3, 5, 8, 12]" not in b25,
+      "bridge.js must render the published options, not a second hardcoded list")
+
+# (1b) SWEEP: every other dynamic option list must fit its native clamp.
+def _opts25(kind):
+    m = re.search(r"if \(kind === '" + kind + r"'\) \{\s*return opts\(\[([0-9,\s]+)\]", b25)
+    return [int(x) for x in m.group(1).split(",") if x.strip()] if m else []
+
+size_min = int(re.search(r"SIZE_MIN\s*=\s*(\d+)", ts25).group(1))
+size_max = int(re.search(r"SIZE_MAX\s*=\s*(\d+)", ts25).group(1))
+t_min = int(re.search(r"TIMEOUT_MIN\s*=\s*(\d+)", lp25).group(1))
+t_max = int(re.search(r"TIMEOUT_MAX\s*=\s*(\d+)", lp25).group(1))
+for kind, lo, hi in (("size", size_min, size_max),
+                     ("timeout", t_min, t_max), ("dismiss", 0, 300)):
+    vals = _opts25(kind)
+    check(bool(vals) and min(vals) >= lo and max(vals) <= hi,
+          "%s options %s must all fit native clamp %d..%d" % (kind, vals, lo, hi))
+check("maxMb" in b25 and "S.plugin && S.plugin.enabled" in b25,
+      "the import size hint must follow the native stage limit, not a fixed 12 MB")
+
+# (2) enhanced parser really wired into the HTML import path
+check("EnhancedParser.parseToFile(app, name, raw, txt)" in h25,
+      "streaming plugin parse must be the FIRST tier of import")
+check("EnhancedParser.parse(app, name, bytes)" in h25,
+      "legacy plugin parse must be the second tier for older plugin APKs")
+check("DocumentParser.parse(name, bytes)" in h25,
+      "built-in parser must remain as the final fallback")
+check("stageUri(cr, uri, raw, maxBytes)" in h25
+      and "sanitiseTextFile(txt)" in h25,
+      "import must stage stream the SAF URI and sanitise extracted text")
+check('put(o, "importId", importId)' in h25
+      and 'put(o, "truncated", chars > preview.length())' in h25,
+      "import result must carry a staged-file id and honest preview flag")
+check('takePendingImport(str(p, "importId", ""))' in h25
+      and "ks.upsert(e, pi.file)" in h25,
+      "an UNEDITED preview must persist the FULL staged text, not 8000 chars")
+check('importId: (byId(\'kbFImportId\')' in b25
+      and 'id="kbFImportId"' in ship25,
+      "the staged id must be a real DOM node and reach kb_add")
+check("res.importId" in b25 and "res.engine === 'enhanced'" in b25,
+      "the import form must surface full-text + plugin-engine status")
+
+# (3) rule editor: all types, validation, REAL suggestions
+check('String type = str(p, "type", FilterRule.TEXT_REGEX);' in h25
+      and "String err = r.validate();" in h25,
+      "rule_add must accept a type and validate the regex before saving")
+check("FilterRule.create(FilterRule.TEXT_REGEX, pkg, pattern, pattern)" not in h25,
+      "rule_add must not hardcode one rule type")
+check("FilterRule.TYPES.length" in h25 and 'put(o, "ruleTypes", types)' in h25,
+      "the editor's type list must come from the engine's own enum")
+check("ScreenFilter.advice(st.candidates(), st.ignoredKeys())" in h25
+      and "new FilterStatsStore(app)" in h25,
+      "suggestions must be computed from REAL accumulated read-screen stats")
+check('case "rule_accept": case "rule_ignore":' in h25
+      and "st.ignore(found.seen.pkg, found.seen.key)" in h25,
+      "accept/ignore must write back to the stats store, not hide a div")
+check('put(o, "suggestions", sug)' in h25
+      and "S.suggestions" in b25
+      and "act('rule_accept'" in b25 and "act('rule_ignore'" in b25,
+      "the suggestion card must be data-driven on BOTH sides of the bridge")
+check("data-ruletype" in b25 and "S.ruleTypes" in b25
+      and "[data-ruletype]" in b25,
+      "all five rule types must be selectable in the form")
+check("toast(ra.msg || '添加失败'); return;" in b25,
+      "a rejected regex must keep the editor open instead of discarding input")
+for bait in ("建议过滤「底部广告条」", "连续 3 次读屏内容相同",
+             "pattern: '底部广告条'"):
+    check(bait not in d25 and bait not in ship25 and bait not in b25,
+          "demo suggestion copy/data must not ship: " + bait)
+check('id="suggestTitle"' in ship25 and 'id="suggestDesc"' in ship25,
+      "suggestion card must have neutral, data-driven anchors")
+
+# (4) adjacent gaps found by the same sweep, locked so they cannot regress
+check("final boolean wasInstalled = EnhancedParser.installed(app);" in h25
+      and "if (r.ok && !wasInstalled && !r.alreadyLatest)" in h25,
+      "a FIRST install must auto-enable the plugin; an update must not")
+check("raw.length() > DocumentParser.MAX_FILE_BYTES" in h25
+      and "增强解析未成功" in h25,
+      "on plugin failure a >12 MB file must be REFUSED, not truncated")
+check("cleanupStaleImportFiles();" in h25 and "import_clean_" in h25,
+      "orphaned staged import files must be cleaned on bridge creation")
+check("if (!exists) FilterRuleStore.upsert(app, found.rule);" in h25,
+      "accepting the same advice twice must not create a duplicate rule")
 
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():

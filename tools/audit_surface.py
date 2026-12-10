@@ -204,6 +204,29 @@ def main():
     rec("ENGINE", "alreadyLatest wording reaches the UI",
         "alreadyLatest" in b)
 
+    # -------------------------- v0.12.11 three reported regressions
+    rec("STATE", "topK options published from ONE source",
+        'put(o, "ragTopKOptions", topKOpts)' in h and
+        "public static final int[] RAG_TOP_K_OPTIONS" in
+        open(os.path.join(JAVA, "QuizPrefs.java"), encoding="utf-8").read())
+    rec("STATE", "rule types + REAL suggestions published",
+        'put(o, "ruleTypes", types)' in h and 'put(o, "suggestions", sug)' in h)
+    rec("ACTIONS", "enhanced plugin is really wired into import",
+        "EnhancedParser.parseToFile(app, name, raw, txt)" in h and
+        "EnhancedParser.parse(app, name, bytes)" in h)
+    rec("ACTIONS", "staged full text reaches kb_add",
+        'takePendingImport(str(p, "importId", ""))' in h and
+        "ks.upsert(e, pi.file)" in h)
+    rec("ACTIONS", "rule accept/ignore are wired on both sides",
+        all(x in h for x in ('case "rule_accept": case "rule_ignore":',
+                             "ScreenFilter.advice(st.candidates(), st.ignoredKeys())"))
+        and "act('rule_accept'" in b and "act('rule_ignore'" in b)
+    rec("INITIAL", "no demo suggestion copy before bridge",
+        "建议过滤「底部广告条」" not in body and
+        "连续 3 次读屏内容相同" not in body)
+    rec("CONTROLS", "staged import id is a real DOM node",
+        'id="kbFImportId"' in body and "S.ragTopKOptions" in b)
+
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
     rec("TRUST", "ONE render path uses the SAME source",
         'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)

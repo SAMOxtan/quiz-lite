@@ -1,3 +1,15 @@
+> **v0.12.11（2026-12-10）· 检索片段数对齐 / 增强解析真正生效 / 过滤规则补全**
+>
+> 三处都是「接线断了」，不是样式问题，也不靠改设计稿解决：
+>
+> - **检索片段数 12 对不上**：WebUI 硬编码 `[3,5,8,12]`，`QuizPrefs` 却 clamp 到 `1..10`，选 12 实际存 10。现在 `RAG_TOP_K_OPTIONS` 是唯一来源，`state().ragTopKOptions` 渲染它、`clampRagTopK()` 由同一数组派生；顺便扫了尺寸 / 超时 / 自动收起三组选项与各自 clamp，均无越界。
+> - **装了增强解析插件，导入 xlsx 文本仍不干净**：v0.12.5 删掉原生页面时，把 `EnhancedParser.parseToFile` / `parse()` 的调用链整个丢了，`handleFile` 一直只走内置纯 JDK 解析器。现在恢复三档：Rust 流式 `parseToFile` → 旧插件 `parse()` → 内置 `DocumentParser`；SAF 内容先流式暂存私有文件、结果按行净化，未编辑预览时保存的是**全文**而不是 8000 字预览（`importId` 暂存机制）。导入上限提示也跟随插件状态（64 MB / 12 MB）。
+> - **过滤规则不完整**：`rule_add` 被写死成 `TEXT_REGEX`，没有类型、备注和正则校验；「建议屏蔽」卡是原型假文案，点「添加规则」会凭空建一条「底部广告条」。现在五类规则（文本正则 / 精确文本 / 控件 ID / 控件类名 / 包名）由 `FilterRule.TYPES` 下发，保存前 `validate()` 拦截错误正则并保留表单；建议来自真实 `FilterStatsStore` + `ScreenFilter.advice()`，「添加 / 忽略」写回统计库，不再只是隐藏一个 div。
+>
+> - **验证**：preflight 176 / 契约 816 / 表面审计 54 / 举一反三审计零 RISK；真实 Chromium **110/110**（新增 5 条：12 真的存进去、5 类规则可选、坏正则不丢表单、建议卡来自真实数据、全文暂存 id 流到保存）；JVM 单测 +3；`versionCode 43 / versionName 0.12.11`，main 仍为 v0.11.9。
+>
+> ⚠️ **边界**：「推进屏蔽」按「推荐 / 建议屏蔽」理解（仓库与历史代码均无「推进屏蔽」字样）；若你指的是别的机制，告诉我具体行为。插件解析质量取决于 xberg 1.5.5 的 Rust 产物，真机（BRA-AL00）仍需你导入一次 xlsx 确认；CI 的 AOSP 模拟器没有该插件的 native 库可加载，只能证明调用链与回退逻辑存在。
+>
 > **v0.12.10（2026-12-10）· 更新先判版本 + 让索引在任意 WebView 上跑起来**
 >
 > 联网查证后的硬事实：仓库里的 `web.wasm` 是 MoonBit `wasm-gc` 构建且开启 `use-js-builtin-string`，**同时**需要 WasmGC（Chromium 119+）和 WebAssembly JS String Builtins（**Chromium 130+，2024-10-15**）。国内主流机型 WebView 为 Chromium 123–127，HarmonyOS 兼容层更旧；`WebSettings` 没有任何开关能让 App 给系统 WebView 加上这两个提案，`--js-flags` 需要 adb 写 `/data/local/tmp` 标志文件。所以「让这台设备的 WebView 原生支持 WasmGC」App 做不到，**但让索引功能在所有 Android 上可用，做得到**。

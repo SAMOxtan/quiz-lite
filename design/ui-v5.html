@@ -583,6 +583,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 </style>
 </head>
 <body>
+<input type="hidden" id="kbFImportId" value="">
 <!--
   ICON SET: Lucide — https://github.com/lucide-icons/lucide — ISC License.
   Copyright (c) 2026 Lucide Icons and Contributors.
@@ -948,8 +949,9 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="card" id="suggestCard" hidden style="background:var(--brand-soft);border-color:transparent">
             <div style="display:flex;gap:12px;align-items:flex-start">
               <span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark"></use></svg></span>
-              <div style="flex:1"><div style="font-size:14px;font-weight:700">建议过滤「底部广告条」</div>
-                <div style="font-size:12px;color:var(--text-2);margin-top:2px">连续 3 次读屏内容相同 · 文字 6 字</div></div>
+              <div style="flex:1"><div id="suggestTitle" style="font-size:14px;font-weight:700">正在检查重复控件…</div>
+                <div id="suggestDesc" style="font-size:12px;color:var(--text-2);margin-top:2px">—</div>
+                <div id="suggestMore" style="font-size:11px;color:var(--text-3);margin-top:4px"></div></div>
             </div>
             <div class="btnrow" style="margin-bottom:0">
               <button class="btn primary" id="acceptSuggest">添加规则</button>
@@ -963,7 +965,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="card" id="ruleList">
 </div>
           <button class="btn primary full" id="newRule">＋ 新建规则</button>
-          <p class="perm-note">通用规则作用于所有界面，按 App 的规则第一列直接显示包名。顶部「按 App」只筛选后者。写错的正则会保留原文，不会误删。</p>
+          <p class="perm-note">通用规则作用于所有界面，按 App 的规则第一列直接显示包名。可选用文本正则 / 精确文本 / 控件 ID / 控件类名 / 包名；正则在保存前校验，写错会拦截而不是误删内容。</p>
           <div style="height:30px"></div>
         </section>
 

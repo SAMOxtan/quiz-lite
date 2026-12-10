@@ -1094,4 +1094,50 @@ public class QuizLogicTest {
             assertTrue(p[0] + " only " + c, c >= DesignTokens.MIN_CONTRAST_SMALL);
         }
     }
+
+    // ------------------------------------------------------------ v0.12.11
+    @Test
+    public void ragTopKOptionsAreAllAccepted() {
+        // The UI offered 12 while the native clamp silently stored 10.
+        assertEquals(12, QuizPrefs.RAG_TOP_K_MAX);
+        assertEquals(12, QuizPrefs.clampRagTopK(12));
+        for (int v : QuizPrefs.RAG_TOP_K_OPTIONS) {
+            assertEquals("option " + v + " must survive the clamp",
+                    v, QuizPrefs.clampRagTopK(v));
+        }
+        assertEquals(1, QuizPrefs.clampRagTopK(0));
+        assertEquals(QuizPrefs.RAG_TOP_K_MAX, QuizPrefs.clampRagTopK(999));
+    }
+
+    @Test
+    public void filterRuleTypesAndRegexValidation() {
+        assertNull(FilterRule.create(FilterRule.TEXT_REGEX, "", "^广告.*$", "广告").validate());
+        assertNotNull(FilterRule.create(FilterRule.TEXT_REGEX, "", "[", "坏正则").validate());
+        assertNull(FilterRule.create(FilterRule.EXACT_TEXT,
+                "com.tencent.mm", "升级", "推广").validate());
+        assertEquals(5, FilterRule.TYPES.length);
+        assertEquals("文本正则", FilterRule.typeLabel(FilterRule.TEXT_REGEX));
+        assertEquals("控件 ID", FilterRule.typeLabel(FilterRule.VIEW_ID));
+        for (String t : FilterRule.TYPES) {
+            List<FilterRule> round = FilterRule.decode(FilterRule.encode(
+                    Collections.singletonList(FilterRule.create(t, "", "x", "x"))));
+            assertEquals("type " + t + " must survive the codec", 1, round.size());
+            assertEquals(t, round.get(0).type);
+        }
+    }
+
+    @Test
+    public void repeatedControlAdviceIsRealNotDemo() {
+        List<ScreenFilter.Seen> seen = new ArrayList<>();
+        seen.add(new ScreenFilter.Seen("com.foo", "id:banner", "广告条", 3, false, 1L));
+        List<ScreenFilter.Advice> a =
+                ScreenFilter.advice(seen, Collections.<String>emptyList());
+        assertEquals(1, a.size());
+        assertEquals(FilterRule.VIEW_ID, a.get(0).rule.type);
+        assertEquals("com.foo|id:banner",
+                ScreenFilter.ignoredKey(a.get(0).seen.pkg, a.get(0).seen.key));
+        assertTrue(a.get(0).reason.contains("广告条"));
+        assertEquals(0, ScreenFilter.advice(seen,
+                Collections.singletonList("com.foo|id:banner")).size());
+    }
 }
