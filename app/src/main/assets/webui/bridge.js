@@ -402,10 +402,19 @@
     }).join('');
   }
   function fillForm(c) {
-    var map = { fName: 'name', fUrl: 'baseUrl', fKey: 'apiKey', fModel: 'model', fPrompt: 'systemPrompt' };
+    var map = { fName: 'name', fUrl: 'baseUrl', fModel: 'model', fPrompt: 'systemPrompt' };
     Object.keys(map).forEach(function (id) {
       var el = byId(id); if (el) { el.value = c[map[id]] || ''; }
     });
+    // state() never carries the plaintext key. An empty field means "keep the
+    // stored key" (native config_save falls back to profile.apiKey).
+    var fk = byId('fKey');
+    if (fk) {
+      fk.value = '';
+      var hasKey = !!c.hasApiKey || !!(S.active && S.active.hasApiKey);
+      fk.placeholder = hasKey ? '已保存密钥，留空表示不修改'
+                                   : '请输入 API Key（可选）';
+    }
   }
 
   // ---------------------------------------------------------------- actions
@@ -415,10 +424,13 @@
   }
   function saveForm() {
     var payload = { id: editingId };
-    var map = { fName: 'name', fUrl: 'baseUrl', fKey: 'apiKey', fModel: 'model', fPrompt: 'systemPrompt' };
+    var map = { fName: 'name', fUrl: 'baseUrl', fModel: 'model', fPrompt: 'systemPrompt' };
     Object.keys(map).forEach(function (id) {
       payload[map[id]] = (byId(id) || {}).value || '';
     });
+    // Only transmit a key the user actually typed; empty => keep stored key.
+    var typedKey = (byId('fKey') || {}).value || '';
+    if (typedKey) { payload.apiKey = typedKey; }
     var r = act('config_save', payload);
     if (r.ok) { refresh(); toast('已保存并启用'); showView('answer'); }
     else { toast(r.msg || '保存失败'); }
@@ -426,11 +438,13 @@
   function testConnection() {
     var box = byId('connResult'), t = byId('connResultT'), d = byId('connResultD');
     show(box, true); t.textContent = '测试中…'; d.textContent = '正在连接网关';
+    asyncBegin('正在连接网关并拉取模型列表…');
     actAsync('test_connection', {}, function (r) {
       t.textContent = r.ok ? '连接成功' : '获取失败，可手动填写';
       d.textContent = r.msg || ''; box.classList.toggle('err', !r.ok);
       // The host persists the result, so the service-page strip must leave
       // "待验证" immediately instead of waiting for a full restart.
+      asyncEnd(r.ok, r.msg || (r.ok ? '网关可达' : '连接失败'));
       refresh();
       if (r.ok && r.models && r.models.length) {
         openSheet('选择模型', opts(r.models.map(function (m) { return { value: m, label: m }; })),
@@ -438,8 +452,31 @@
       }
     });
   }
+  // One shared status surface for ALL async work. v0.12.3 gave the plugin
+  // install a progress strip but left rebuild/probe/toggle on a 2s toast --
+  // the same "did nothing" symptom. Every actAsync path now reports both an
+  // in-flight state and a PERSISTENT result (success AND failure).
+  function asyncBegin(text) {
+    var box = byId('kbPluginProgress');
+    if (box) { show(box, true); box.classList.remove('err', 'ok'); }
+    setText('kbPluginProgressText', text);
+  }
+  function asyncEnd(ok, msg) {
+    var box = byId('kbPluginProgress');
+    if (box) { box.classList.add(ok ? 'ok' : 'err'); }
+    setText('kbPluginProgressText', (ok ? '完成 · ' : '失败 · ') + (msg || '未知原因'));
+  }
+
   function pluginAction(name) {
     var installing = name === 'plugin_install' || name === 'plugin_update';
+    if (!installing) {
+      var LABELS = {
+        plugin_toggle: '正在切换插件启用状态…',
+        plugin_uninstall: '正在卸载插件…',
+        plugin_probe: '正在自检插件与 native 库…'
+      };
+      asyncBegin(LABELS[name] || '正在处理…');
+    }
     var main = byId('kbPluginMain'), en = byId('kbPluginEnable');
     var box = byId('kbPluginProgress'), txt = byId('kbPluginProgressText');
     if (installing) {
@@ -461,6 +498,7 @@
             : ('失败 · ' + (r.msg || '未知原因，请检查网络后重试')));
         }
       }
+      if (!installing) { asyncEnd(r.ok, r.msg || (r.ok ? '操作完成' : '操作失败')); }
       refresh();
       if (!installing) { toast(r.msg || (r.ok ? '完成' : '失败')); }
     });
@@ -525,7 +563,11 @@
   var TARGET = 'button, [data-view], [data-sub], [data-activate], [data-copy], ' +
     '[data-plugin], [data-kbgroup], [data-profile], [data-perm], [data-swp], ' +
     '[data-sheet], [data-chip], [data-kbfilter], [data-rulefilter], [data-hfilter], ' +
-    '[data-rule-del], [data-rule-add], [data-theme], [data-val], [data-kbid]';
+    '[data-rule-del], [data-rule-add], [data-theme], [data-val], [data-kbid], ' +
+    // Clickable .row DIVs (not <button>) need explicit id selectors;
+    // otherwise e.target.closest(TARGET) returns null and the
+    // switch(el.id) cases below are unreachable dead code.
+    '#kbRebuild, #kbExport, #kbImportSnap, #kbImport, #kbNewGroup';
 
   // ---------------------------------------------------------------- tab swipe
   // Horizontal swipe switches the three top-level tabs. Touch is the primary
@@ -779,9 +821,11 @@
         case 'kbImportSnap': nativeOnly('导入快照', 'knowledge', 'import_snapshot'); break;
         case 'kbNewGroup': nativeOnly('新建分组', 'knowledge', 'new_group'); break;
         case 'kbRebuild':
-          toast('正在增量重建…');
-          actAsync('rebuild', {}, function (r) { refresh(); toast(r.msg || (r.ok ? '重建完成' : '重建失败')); });
-          break;
+          asyncBegin('正在增量重建索引…');
+          actAsync('rebuild', {}, function (r) {
+            asyncEnd(r.ok, r.msg || (r.ok ? '索引重建完成' : '重建失败'));
+            refresh(); toast(r.msg || (r.ok ? '重建完成' : '重建失败'));
+          }); break;
         case 'kbPluginEnable': pluginAction('plugin_toggle'); break;
         case 'kbPluginMain': pluginAction(S.plugin && S.plugin.installed ? 'plugin_update' : 'plugin_install'); break;
         case 'newRule': case 'saveRule': openRuleForm(); break;

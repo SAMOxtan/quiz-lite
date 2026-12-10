@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Looper;
@@ -45,8 +44,6 @@ public final class HybridBridge {
     }
 
     private static final String TAG = "QuizLite.WebUI";
-    /** Separate file so a corrupt/legacy value can never poison QuizPrefs. */
-    private static final String CONN_FILE = "quiz_lite_conn";
     private final Activity activity;
     private final Context app;
     private final Callback callback;
@@ -96,9 +93,9 @@ public final class HybridBridge {
             JSONObject o = new JSONObject();
 
             put(o, "version", "0.12.3");
-            put(o, "configComplete", configComplete(a));
-            put(o, "connOk", connVerified(a));
-            put(o, "connTested", connPrefs().getBoolean("tested", false));
+            put(o, "configComplete", ConnTrust.complete(a));
+            put(o, "connOk", ConnTrust.verified(app, a));
+            put(o, "connTested", ConnTrust.tested(app));
             put(o, "appearance", ThemeAppearance.mode(app));
             put(o, "effectiveDark", ThemeAppearance.isDark(app));
             put(o, "accent", p.getThemeMode());
@@ -233,48 +230,15 @@ public final class HybridBridge {
         put(o, "id", p.id);
         put(o, "name", p.name);
         put(o, "baseUrl", p.baseUrl);
-        put(o, "apiKey", p.apiKey);
+        // SECURITY: the plaintext key must not enter the WebView JS heap/DOM.
+        // config_save() falls back to the stored key when the field is empty.
+        put(o, "hasApiKey", p.apiKey != null && !p.apiKey.isEmpty());
         put(o, "model", p.model);
         put(o, "systemPrompt", p.systemPrompt);
         put(o, "timeoutSeconds", p.timeoutSeconds);
         put(o, "fullEndpoint", p.fullEndpoint);
         put(o, "active", active);
         return o;
-    }
-
-    private SharedPreferences connPrefs() {
-        return app.getSharedPreferences(CONN_FILE, Context.MODE_PRIVATE);
-    }
-
-    /** Any edit to these fields invalidates a previous "verified" result. */
-    private static String connKey(LlmProfile a) {
-        return a.id + "|" + a.baseUrl + "|" + a.model + "|" + a.apiKey + "|" +
-                (a.fullEndpoint ? "1" : "0");
-    }
-
-    private void markConn(boolean ok, LlmProfile a) {
-        try {
-            connPrefs().edit()
-                    .putBoolean("ok", ok)
-                    .putString("key", ok ? connKey(a) : "")
-                    .commit();
-        } catch (Throwable t) {
-            Log.w(TAG, "markConn failed", t);
-        }
-    }
-
-    private boolean connVerified(LlmProfile a) {
-        try {
-            SharedPreferences sp = connPrefs();
-            return sp.getBoolean("ok", false) && connKey(a).equals(sp.getString("key", ""));
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private static boolean configComplete(LlmProfile a) {
-        return a != null && a.baseUrl != null && !a.baseUrl.trim().isEmpty()
-                && a.model != null && !a.model.trim().isEmpty();
     }
 
     private static String labelForMode(String mode) {
@@ -491,11 +455,11 @@ public final class HybridBridge {
             }
             case "config_active": {
                 prefs.setActiveProfileId(str(p, "id", ""));
-                connPrefs().edit().putBoolean("tested", true).commit();
+                ConnTrust.setTested(app);
                 return result(true, "");
             }
             case "config_save": {
-                markConn(false, new QuizPrefs(app).activeProfile());
+                ConnTrust.mark(app, false, new QuizPrefs(app).activeProfile());
                 String id = str(p, "id", "");
                 LlmProfile profile = null;
                 for (LlmProfile c : prefs.listProfiles()) {
@@ -639,13 +603,13 @@ public final class HybridBridge {
             }
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                markConn(false, a);
-                connPrefs().edit().putBoolean("tested", true).commit();
+                ConnTrust.mark(app, false, a);
+                ConnTrust.setTested(app);
                 return result(false, "HTTP " + code + "，可手动填写模型名");
             }
             String body = readAll(conn.getInputStream());
-            markConn(true, a);
-            connPrefs().edit().putBoolean("tested", true).commit();
+            ConnTrust.mark(app, true, a);
+            ConnTrust.setTested(app);
             JSONObject o = result(true, "网关可达");
             try {
                 JSONObject parsed = new JSONObject(body);
@@ -664,8 +628,8 @@ public final class HybridBridge {
             return o;
         } catch (Throwable t) {
             LlmProfile a2 = new QuizPrefs(app).activeProfile();
-            markConn(false, a2);
-            connPrefs().edit().putBoolean("tested", true).commit();
+            ConnTrust.mark(app, false, a2);
+            ConnTrust.setTested(app);
             return result(false, "连接失败：" + (t.getMessage() == null
                     ? t.getClass().getSimpleName() : t.getMessage()));
         } finally {

@@ -72,6 +72,9 @@ jobs:
       - name: Preflight (launch contracts, cast safety, engine lock, CI contracts)
         run: python3 tools/preflight.py
 
+      - name: Cross-cutting surface audit (actions / state / controls / initial state / async / trust)
+        run: python3 tools/audit_surface.py --strict
+
       - name: UI contract (prototype HTML == XML tokens == Java mirror == component layer)
         run: python3 tools/ui_contract.py
 
@@ -1063,6 +1066,13 @@ jobs:
               echo "::error::WebUI state probe threw"; exit 1
             fi
             echo "WEBUI_STATE_OK tabbars+animation+data+status+apply verified" | tee -a "$DIAG"
+            if ! grep -q "WEBUI_HARDEN_OK" "$DIAG"; then
+              echo "::error::WebUI post-mortem hardening probe did not pass"; exit 1
+            fi
+            if grep -q "WEBUI_HARDEN_FAILED" "$DIAG"; then
+              echo "::error::WebUI hardening probe threw"; exit 1
+            fi
+            echo "WEBUI_HARDEN_OK no demo data / no key leak / all rows wired" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

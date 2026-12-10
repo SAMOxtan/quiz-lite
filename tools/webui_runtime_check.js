@@ -21,7 +21,7 @@ function state(overrides) {
   const base = {
     version: '0.12.3', appearance: 'system', effectiveDark: false,
     accent: 'wallpaper', accentLabel: '跟随主题', shapeLabel: '圆形',
-    configComplete: false, connOk: false, connTested: false,
+    configComplete: false, connOk: false, connTested: false, hasApiKey: false,
     alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
     enabled: true, knowledgeEnabled: true, filterEnabled: true,
     floatingTrigger: true, volumeTrigger: true,
@@ -419,7 +419,7 @@ function ok(name, cond, detail) {
       alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
       enabled: true, knowledgeEnabled: true, filterEnabled: true,
       floatingTrigger: true, volumeTrigger: true, a11y: true, overlay: true,
-      configComplete: false, connOk: false, connTested: false,
+      configComplete: false, connOk: false, connTested: false, hasApiKey: false,
       engine: { ready: false, docs: 0, terms: 0, restored: false, message: '' },
       kb: { count: 0, enabled: 0, chunks: 0 }, knowledgeList: [],
       rules: { count: 0, enabled: 0 }, rulesList: [],
@@ -671,6 +671,164 @@ function ok(name, cond, detail) {
      /err/.test(plugFail.cls), JSON.stringify(plugFail));
 
   // Leave the page in a clean state for the error check.
+  await page.evaluate(() => window.__fresh({}));
+
+  // ---- 4e. v0.12.4 POST-MORTEM REGRESSIONS ------------------------------
+  // These prove the four residuals found by the cross-cutting sweep are gone
+  // in a REAL browser, including the state BEFORE the native bridge runs.
+  const freshPage = await browser.newPage({ viewport: { width: 412, height: 900 } });
+  const freshErrors = [];
+  freshPage.on('pageerror', e => freshErrors.push(String(e)));
+  await freshPage.goto('file://' + HTML, { waitUntil: 'load' });
+  // Deliberately DO NOT inject QL / call __qlReady.
+  const preBridge = await freshPage.evaluate(() => {
+    const txt = document.getElementById('scroll').innerText;
+    const form = ['fName', 'fUrl', 'fKey', 'fModel', 'fPrompt'].map(id => ({
+      id, value: (document.getElementById(id) || {}).value || ''
+    }));
+    return {
+      txt, form,
+      permTitle: (document.getElementById('permTitle') || {}).textContent,
+      permPill: (document.getElementById('permPill') || {}).textContent,
+      permRows: Array.from(document.querySelectorAll('[data-permstate]'))
+        .map(e => e.textContent.trim()),
+      onSwitches: document.querySelectorAll('#view-answer .sw.on').length,
+      toast: (document.getElementById('toast') || {}).textContent
+    };
+  });
+  const claims = ['2 项已就绪', '员工手册.docx', '4 个库', '23 片段',
+                  '已安装 v1.5.5', 'api.deepseek.com · 已连接'];
+  ok('PRE-BRIDGE DOM contains NO demo value or success claim',
+     !claims.some(c => preBridge.txt.includes(c)),
+     JSON.stringify(claims.filter(c => preBridge.txt.includes(c))));
+  ok('PRE-BRIDGE permission header is neutral, not "已就绪"',
+     /正在检查/.test(preBridge.permTitle) && preBridge.permPill.includes('—') &&
+     preBridge.permRows.every(t => t === '待检查'), JSON.stringify(preBridge.permRows));
+  ok('PRE-BRIDGE all five form fields are EMPTY (no fake endpoint/key/model)',
+     preBridge.form.every(f => f.value === ''), JSON.stringify(preBridge.form));
+  ok('PRE-BRIDGE no switch claims ON before prefs are read',
+     preBridge.onSwitches === 0, String(preBridge.onSwitches));
+  ok('PRE-BRIDGE toast is empty', preBridge.toast.trim() === '', preBridge.toast);
+  ok('PRE-BRIDGE page has no JS errors', freshErrors.length === 0,
+     JSON.stringify(freshErrors));
+  await freshPage.close();
+
+  // --- plaintext key never reaches the WebView, empty means "keep stored" ---
+  const keyTests = await page.evaluate(() => {
+    window.__fresh({
+      configComplete: true, connOk: false, hasApiKey: true,
+      active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+                model: 'deepseek-chat', hasApiKey: true, active: true },
+      configs: [{ id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+                  model: 'deepseek-chat', active: true }]
+    });
+    document.getElementById('openConn').click();
+    const fk = document.getElementById('fKey');
+    const withStored = { value: fk.value, placeholder: fk.placeholder };
+
+    // save with empty key -> payload must NOT contain apiKey
+    window.__acts.length = 0;
+    document.getElementById('saveEdit').click();
+    const emptySave = JSON.parse(JSON.stringify(
+      window.__acts.filter(a => a.n === 'config_save').slice(-1)[0] || {}));
+
+    // typed key -> transmitted, but never stored back into the DOM by render
+    window.__fresh({
+      configComplete: true, connOk: false, hasApiKey: false,
+      active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+                model: 'deepseek-chat', active: true },
+      configs: [{ id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+                  model: 'deepseek-chat', active: true }]
+    });
+    document.getElementById('openConn').click();
+    const fk2 = document.getElementById('fKey');
+    fk2.value = 'sk-typed-by-user';
+    window.__acts.length = 0;
+    document.getElementById('saveEdit').click();
+    const typedSave = window.__acts.filter(a => a.n === 'config_save').slice(-1)[0];
+    return { withStored, emptySave, typedSave };
+  });
+  ok('stored key is NEVER placed in the DOM; placeholder says "keep stored"',
+     keyTests.withStored.value === '' && /留空|不修改/.test(keyTests.withStored.placeholder),
+     JSON.stringify(keyTests.withStored));
+  ok('saving with an empty key does NOT transmit an apiKey field',
+     keyTests.emptySave.p && !('apiKey' in keyTests.emptySave.p),
+     JSON.stringify(keyTests.emptySave.p || {}));
+  ok('a user-typed key IS transmitted (no functionality lost)',
+     keyTests.typedSave && keyTests.typedSave.p.apiKey === 'sk-typed-by-user',
+     JSON.stringify(keyTests.typedSave || {}));
+
+  // --- EVERY async action: in-flight state + persistent result -------------
+  const asyncMatrix = await page.evaluate(async () => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    const out = [];
+    const saved = window.QL.actAsync;
+    // pluginAction is private to the bridge IIFE, so drive rebuild through
+    // its real button; plugin_* feedback is covered by the install tests +
+    // the static contract's LABELS/asyncEnd assertions.
+    const cases = [
+      { label: 'rebuild', fire: () => document.getElementById('kbRebuild').click() }
+    ];
+    for (const c of cases) {
+      window.QL.actAsync = (n, p, id) => setTimeout(() => window.__ql_cb(id,
+        JSON.stringify({ ok: false, msg: '模拟失败原因' })), 40);
+      c.fire();
+      const during = (document.getElementById('kbPluginProgressText') || {}).textContent;
+      await new Promise(r => setTimeout(r, 110));
+      const after = (document.getElementById('kbPluginProgressText') || {}).textContent;
+      const cls = (document.getElementById('kbPluginProgress') || {}).className;
+      out.push({ label: c.label, during, after, cls });
+    }
+    window.QL.actAsync = saved;
+    return out;
+  });
+  const rebuildWired = await page.evaluate(async () => {
+    window.__fresh({});
+    document.querySelector('[data-sub="knowledge"]').click();
+    window.__acts.length = 0;
+    const saved = window.QL.actAsync;
+    window.QL.actAsync = (n, p, id) => setTimeout(() => window.__ql_cb(id,
+      JSON.stringify({ ok: true, msg: '索引重建完成' })), 30);
+    document.getElementById('kbRebuild').click();
+    const names = window.__acts.map(a => a.n);
+    // async actions go through actAsync, which the mock records separately
+    await new Promise(r => setTimeout(r, 90));
+    window.QL.actAsync = saved;
+    return { names, progress: (document.getElementById('kbPluginProgressText') || {}).textContent };
+  });
+  ok('rebuild act really fires (clickable div row is wired)',
+     /完成/.test(rebuildWired.progress || ''), JSON.stringify(rebuildWired));
+
+  ok('index rebuild shows in-flight state AND a persistent failure reason',
+     /正在/.test(asyncMatrix[0].during) && /失败/.test(asyncMatrix[0].after) &&
+     /模拟失败原因/.test(asyncMatrix[0].after) && /err/.test(asyncMatrix[0].cls),
+     JSON.stringify(asyncMatrix[0]));
+
+  // connection test: connResult card is persistent, progress surface also set
+  const conn = await page.evaluate(async () => {
+    window.__fresh({ configComplete: true, connOk: false });
+    document.getElementById('openConn').click();
+    const saved = window.QL.actAsync;
+    window.QL.actAsync = (n, p, id) => setTimeout(() => window.__ql_cb(id,
+      JSON.stringify({ ok: false, msg: 'HTTP 401' })), 40);
+    document.getElementById('testConn').click();
+    const during = (document.getElementById('connResultT') || {}).textContent;
+    await new Promise(r => setTimeout(r, 110));
+    window.QL.actAsync = saved;
+    return {
+      during,
+      title: (document.getElementById('connResultT') || {}).textContent,
+      detail: (document.getElementById('connResultD') || {}).textContent,
+      errCls: (document.getElementById('connResult') || {}).className,
+      progress: (document.getElementById('kbPluginProgressText') || {}).textContent
+    };
+  });
+  ok('connection test shows 测试中… then a PERSISTENT failure card',
+     /测试中/.test(conn.during) && /HTTP 401/.test(conn.detail) &&
+     /err/.test(conn.errCls) && /失败/.test(conn.progress), JSON.stringify(conn));
+
+  // Leave the main page in the clean state expected by the error check.
   await page.evaluate(() => window.__fresh({}));
 
   // ---- 5. no runtime errors ------------------------------------------------

@@ -258,3 +258,27 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 - CI：`WebUiActivity.SELFTEST_JS` 新增 `WEBUI_STATE_OK` 探针（真 WebView 内验证 homeViews 显隐、动画 class、演示数据零泄漏、模型状态、apply/progress 节点），workflow 做硬闸门
 
 **边界**：HarmonyOS 兼容层 WebView 对 CSS 变量 / animation / grid 的支持、插件下载的实际网络可达性，仍需真机确认；若安装失败，现在进度条会常驻显示具体原因，可直接反馈。
+
+## v0.12.4 · 根因复盘后的全表面加固
+
+复盘结论：前几轮不是"一个个 bug"，是 **7 层系统性缺陷**。其中三处是母因：
+
+1. **设计原型即运行时 DOM** —— `build_webui_asset.py` 把 `<body>` 字节原样发布，契约还反向锁死"字节一致"，等于把设计稿的假数据也锁成了正确。桥用补丁式覆盖，没覆盖到的节点就露出演示态。
+2. **声明式状态** —— UI 直接写结论（生效中 / 就绪 / 已安装），没有证据链。
+3. **文本断言式验证** —— 契约查 `"xxx" in file`，代码里写过就算通过；真机 mock 永远是富状态，空安装 / 未验证 / 失败态从未被测。
+
+按这套根因做全表面扫描（`tools/audit_surface.py`），又发现 5 类残留：
+
+| 残留 | 同类根因 |
+|---|---|
+| 原生 MainActivity 仍无条件「生效中」 | 只修了 WebView 侧，范围按主路径而非全路径 |
+| 表单 5 个 input 写死演示值（含假 key）、权限头/徽标/开关/toast 初始完成态 | 演示 DOM 残留 |
+| 索引重建 / 插件自检启停卸载 / 连接测试只靠 toast | 异步无生命周期 |
+| **`kbRebuild` / `kbExport` / `kbImportSnap` 点了没反应** | 有 switch case 但 `closest(TARGET)` 命不中，死代码 |
+| 明文 API Key 经 `state()` 进 WebView | 敏感数据无最小化 |
+
+修法：`ConnTrust` 单一信任源（WebView + 原生共用）、初始态全中性、`hasApiKey` + 留空保持、`asyncBegin/asyncEnd` 统一状态面、TARGET 补 id 选择器、审计脚本判定升级为可达性。**验证目标也从"字符串存在"换成"行为 / 状态 / 可达性"**：pre-bridge 诚实态测试、桥未就绪 DOM 扫描、控件可达性矩阵、异步中间态/结果态实测。
+
+详见同批交付的《根因复盘与全表面排查报告》。
+
+**仍未覆盖的边界**（不能据此说"所有功能都没问题"）：HarmonyOS/OEM WebView 的 CSS animation / grid 能力、插件下载的真实网络与 native lib 解包、悬浮窗 `rebuildOverlay()` 在各 Android 版本的时序、原生兜底页逐控件 e2e 与 TalkBack 焦点、`test_connection` 只证明网关可达不证明补全可用。这些需要真机或 Firebase Test Lab，模拟器验不了。

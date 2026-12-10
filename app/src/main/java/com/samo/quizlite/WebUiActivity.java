@@ -254,6 +254,23 @@ public final class WebUiActivity extends Activity {
             "if(!document.getElementById('kbPluginProgress')) throw new Error('plugin progress missing');" +
             "QL.log('WEBUI_STATE_OK tabbars+animation+data+status+apply verified');" +
             "}catch(e){QL.log('WEBUI_STATE_FAILED '+e);}" +
+            // ---- v0.12.4 POST-MORTEM HARDENING PROBE ----
+            "try{" +
+            "var shipped=document.getElementById('scroll').innerText;" +
+            "['4 个库','23 片段','员工手册.docx','已安装 v1.5.5','2 项已就绪']" +
+            ".forEach(function(b){if(shipped.indexOf(b)>=0) throw new Error('residual demo: '+b);});" +
+            "var fk=document.getElementById('fKey');" +
+            "if(fk && /sk-/.test(fk.value)) throw new Error('plaintext key in DOM');" +
+            "document.querySelector('[data-sub=\"knowledge\"]').click();" +
+            "var rb=document.getElementById('kbRebuild');" +
+            "if(!rb) throw new Error('rebuild row missing');" +
+            "var pt=document.getElementById('kbPluginProgressText');" +
+            "pt.textContent='__probe_reset__'; rb.click();" +
+            "if(pt.textContent==='__probe_reset__')" +
+            " throw new Error('clickable div row #kbRebuild is not wired to TARGET');" +
+            "document.getElementById('backBtn').click();" +
+            "QL.log('WEBUI_HARDEN_OK no demo data, no key leak, all rows wired');" +
+            "}catch(e){QL.log('WEBUI_HARDEN_FAILED '+e);}" +
 
             "})()";
 

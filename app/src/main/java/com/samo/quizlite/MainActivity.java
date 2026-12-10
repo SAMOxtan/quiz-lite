@@ -1046,7 +1046,15 @@ public class MainActivity extends Activity {
         LlmProfile p = prefs.activeProfile();
         String m = p.model == null || p.model.isEmpty() ? "未设置模型" : p.model;
         if (modelStripName != null) modelStripName.setText(p.displayName() + " · " + m);
-        if (modelStripMeta != null) modelStripMeta.setText(hostOf(p.baseUrl) + " · 生效中");
+        // Same EARNED status as the WebView: no config -> 未配置, untested ->
+        // 待验证, real test passed -> 生效中. ConnTrust is the single source.
+        if (modelStripMeta != null) {
+            modelStripMeta.setText(hostOf(p.baseUrl) + " · " + ConnTrust.label(this, p));
+        }
+        if (modelDot != null) {
+            modelDot.setBackgroundResource(ConnTrust.verified(this, p)
+                    ? R.drawable.bg_dot_ok : R.drawable.bg_dot_off);
+        }
         updateActiveStrip();
     }
 
