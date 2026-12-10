@@ -224,3 +224,37 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 | CI | `.github/workflows/build.yml` 模拟器冒烟对 `WEBUI_SWIPE_OK` 做硬闸门（缺则红），与 `WEBUI_RENDER_OK` 并列 |
 
 剩余边界照旧：HarmonyOS 兼容层 WebView 是否完整支持 `TouchEvent` / WAAPI / CSS 变量仍无真机证据；WAAPI 不可用时自动无动画，手势本身不依赖它。
+
+## v0.12.3 · 数据真实化、状态可信、外观真生效、异步可见
+
+### 四个根因（都不是「样式差一点」）
+
+| 现象 | 根因 |
+|---|---|
+| 切页没动画 | `Element.animate()` 在部分 OEM / HarmonyOS WebView 缺失，WAAPI 分支被静默跳过 |
+| 模型设置页/知识库子页还有 tab 栏 | `showView()` 只隐藏 5 个 view，从未隐藏装着 `#seg` 的 `#homeViews` |
+| 没配置、没测连通却绿色「生效中」 | `renderModel()` 硬编码 `p.textContent='生效中'`，状态点只看引擎 ready |
+| 写死「4 个库 23 片段 / 128 条 / 员工手册.docx」 | 设计基准的演示文案被当运行时 DOM 原样发布，`renderLists()` 只覆盖了三张列表，`renderCounts()` 只改了一个 `ruleCount` |
+
+还有两个更隐蔽的：
+
+- **外观只改预览**：`accent` 写 `theme_mode`（全局主题 ramp），但悬浮按钮读 `trigger_color`；`alpha` 写 `overlay_alpha`（答案卡），但按钮读 `trigger_alpha`。**两套字段只写了一半**。`applySideEffects` 又只调 `onSettingsChanged()`（仅重贴 trigger button），不重建长生命周期 window，所以已显示的卡片也不变。
+- **配色 chips 点不动**：设计稿是「靛蓝/石墨/青绿/琥珀」，原生 `TriggerStyle.COLOR_LABELS` 是「跟随主题/靛蓝/青绿/珊瑚/紫罗兰」。两个标签 `act('accent')` 永远返回 false，`labelForMode()` 返回的标签又永远匹配不到任何 chip，于是既不高亮也不生效。
+
+### 修法
+
+1. **动画**：`host.css` 加 `@keyframes ql-swipe-next/prev`；`animateSwipeIn()` 改 class + 强制 reflow + 260ms 移除，彻底不依赖 WAAPI；点击 tab 也按当前 index 计算方向。
+2. **tab 栏**：`show(byId('homeViews'), !!HOME[v])`，返回栏与之互斥。
+3. **三态**：`HybridBridge.state()` 暴露 `configComplete` / `connOk` / `connTested`。验证结果存在独立 `quiz_lite_conn` prefs，key 为 `profileId|baseUrl|model|apiKey|fullEndpoint` —— 任何配置编辑自动失效；`test_connection` 成功与失败都写。服务页状态条、详情页状态条、`profileList` 的「生效中」三处只在 `connOk && configComplete` 时出现。
+4. **数据**：所有演示文案换成 `id` 锚点（`kbNavDesc` / `ruleNavDesc` / `histNavDesc` / `kbOverviewCount` / `kbOverviewDesc` / `kbOverviewPill` / `ruleCount`），三张列表与配置列表的静态行直接从设计基准删除；`renderCounts()` 全量从 `state()` 填充。空态默认就是「暂无资料 / 0 条 / 暂无记录 / 未安装」。
+5. **外观生效**：`accent` 同时写 `trigger_color` + `theme_mode`（两个数组顺序一致，一个 index 双写）；`alpha` 同时写 `overlay_alpha` + `trigger_alpha`；副作用升级为 `rebuildOverlay() + onSettingsChanged()`；新增 `apply_appearance` act 与「应用到悬浮窗」按钮做显式重建。预览同步 `width/height/borderRadius/background/opacity`，滑块 `input` 实时预览。
+6. **配色标签统一**：chips 改为与 `TriggerStyle.COLOR_LABELS` 完全一致的 5 项；`state().accentLabel` 改从 `TriggerStyle` 取。三个 select 行重做成 `select2`。
+7. **插件进度**：`kbPluginProgress` 常驻条 + 「安装中…」禁用态 + 回调后成功/失败原因常驻（`ok`/`err` class），不再只靠 2 秒 toast。
+
+### 验证
+
+- 静态契约 **583** 项（§17：零演示数据、锚点齐全、HOME-only tab bar、无 WAAPI、三态、双写、apply action、标签集合一致、进度可见）
+- 真实 Chromium **66/66**（新增 23 条，含空安装零演示数据、模型三态、子页/详情页无 tab、CSS 动画 class + keyframes、5 个 chip 全可点且高亮同步、预览四项同步、滑块实时 + 应用按钮、安装中间态/成功常驻/失败原因常驻）
+- CI：`WebUiActivity.SELFTEST_JS` 新增 `WEBUI_STATE_OK` 探针（真 WebView 内验证 homeViews 显隐、动画 class、演示数据零泄漏、模型状态、apply/progress 节点），workflow 做硬闸门
+
+**边界**：HarmonyOS 兼容层 WebView 对 CSS 变量 / animation / grid 的支持、插件下载的实际网络可达性，仍需真机确认；若安装失败，现在进度条会常驻显示具体原因，可直接反馈。

@@ -331,6 +331,39 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 .icon-sprite{position:absolute;width:0;height:0;overflow:hidden}
 .ricon svg.i,.chev svg.i{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .chev svg.i{width:14px;height:14px}
+
+/* ---------------- v0.12.3: select2 / plugin progress / status tri-state --- */
+.select2{width:100%;min-height:58px;display:flex;align-items:center;gap:12px;
+  padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-card);
+  background:var(--surface);color:var(--text);font-family:inherit;text-align:left;
+  cursor:pointer;transition:border-color .16s ease,transform .16s ease}
+.select2:hover{border-color:var(--brand)}
+.select2:active{transform:scale(.99)}
+.select2 .sel-ic{width:34px;height:34px;flex:none;border-radius:11px;
+  background:var(--brand-soft);display:grid;place-items:center;color:var(--brand)}
+.select2 .sel-ic svg.i{width:18px;height:18px}
+.select2 .sel-body{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.select2 .sel-lab{font-size:12px;color:var(--text-2)}
+.select2 .cur{font-size:14px;font-weight:600;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.select2 .sel-chev{width:26px;height:26px;flex:none;border-radius:50%;
+  background:var(--surface-2);display:grid;place-items:center;color:var(--text-2)}
+.select2 .sel-chev svg.i{width:14px;height:14px}
+.plug-progress{display:flex;align-items:center;gap:9px;margin-top:10px;
+  padding:9px 12px;border-radius:12px;background:var(--brand-soft);
+  color:var(--brand);font-size:12px;font-weight:600}
+.plug-progress.err{background:rgba(192,88,76,.12);color:#C0584C}
+.plug-progress.ok{background:rgba(44,140,122,.12);color:#2C8C7A}
+.plug-spin{width:13px;height:13px;flex:none;border-radius:50%;
+  border:2px solid currentColor;border-right-color:transparent;
+  animation:ql-spin .8s linear infinite}
+@keyframes ql-spin{to{transform:rotate(360deg)}}
+.status.off .dot{background:var(--text-3)}
+.status.pending .dot{background:#D89A3C}
+.pill.warn{background:rgba(216,154,60,.14);color:#A66B18}
+[data-theme="dark"] .pill.warn{background:rgba(216,154,60,.18);color:#E8B968}
+.pill.off{background:var(--surface-2);color:var(--text-2)}
+
 </style>
 <style>
 :root{
@@ -659,6 +692,39 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 .icon-sprite{position:absolute;width:0;height:0;overflow:hidden}
 .ricon svg.i,.chev svg.i{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .chev svg.i{width:14px;height:14px}
+
+/* ---------------- v0.12.3: select2 / plugin progress / status tri-state --- */
+.select2{width:100%;min-height:58px;display:flex;align-items:center;gap:12px;
+  padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-card);
+  background:var(--surface);color:var(--text);font-family:inherit;text-align:left;
+  cursor:pointer;transition:border-color .16s ease,transform .16s ease}
+.select2:hover{border-color:var(--brand)}
+.select2:active{transform:scale(.99)}
+.select2 .sel-ic{width:34px;height:34px;flex:none;border-radius:11px;
+  background:var(--brand-soft);display:grid;place-items:center;color:var(--brand)}
+.select2 .sel-ic svg.i{width:18px;height:18px}
+.select2 .sel-body{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.select2 .sel-lab{font-size:12px;color:var(--text-2)}
+.select2 .cur{font-size:14px;font-weight:600;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.select2 .sel-chev{width:26px;height:26px;flex:none;border-radius:50%;
+  background:var(--surface-2);display:grid;place-items:center;color:var(--text-2)}
+.select2 .sel-chev svg.i{width:14px;height:14px}
+.plug-progress{display:flex;align-items:center;gap:9px;margin-top:10px;
+  padding:9px 12px;border-radius:12px;background:var(--brand-soft);
+  color:var(--brand);font-size:12px;font-weight:600}
+.plug-progress.err{background:rgba(192,88,76,.12);color:#C0584C}
+.plug-progress.ok{background:rgba(44,140,122,.12);color:#2C8C7A}
+.plug-spin{width:13px;height:13px;flex:none;border-radius:50%;
+  border:2px solid currentColor;border-right-color:transparent;
+  animation:ql-spin .8s linear infinite}
+@keyframes ql-spin{to{transform:rotate(360deg)}}
+.status.off .dot{background:var(--text-3)}
+.status.pending .dot{background:#D89A3C}
+.pill.warn{background:rgba(216,154,60,.14);color:#A66B18}
+[data-theme="dark"] .pill.warn{background:rgba(216,154,60,.18);color:#E8B968}
+.pill.off{background:var(--surface-2);color:var(--text-2)}
+
 </style>
 <link rel="stylesheet" href="host.css">
 </head>
@@ -797,10 +863,10 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 
           <div class="group-title">当前模型</div>
           <div class="status" id="modelStrip" style="margin-bottom:10px">
-            <span class="dot" id="modelDot"></span>
-            <div class="body"><div class="t" id="modelName">工作配置 · DeepSeek V3</div>
-              <div class="d" id="modelMeta">api.deepseek.com · 已连接</div></div>
-            <span class="pill" id="modelPill">生效中</span>
+            <span class="dot off" id="modelDot"></span>
+            <div class="body"><div class="t" id="modelName">未配置</div>
+              <div class="d" id="modelMeta">请先在「管理模型配置」填写端点与模型</div></div>
+            <span class="pill warn" id="modelPill">未配置</span>
           </div>
           <button class="btn secondary full" id="openConn">管理模型配置</button>
 
@@ -840,23 +906,22 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <input class="input" id="alphaInput" type="range" min="40" max="100" value="78" style="padding:0;border:0;background:transparent;accent-color:var(--brand)">
               <div class="hintline" id="alphaLabel">78%</div></div>
             <div class="field"><label>自动收起</label>
-              <button class="select" data-sheet="dismiss"><span class="lab">时间</span>
-                <span class="cur" id="dismissCur">10 秒</span><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+              <button class="select2" data-sheet="dismiss"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"></use></svg></span><span class="sel-body"><span class="sel-lab">自动收起时间</span><span class="cur" id="dismissCur">10 秒</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
           </div>
 
           <div class="group-title">触发按钮</div>
           <div class="card">
             <div class="field"><label>尺寸</label>
-              <button class="select" data-sheet="size"><span class="lab">直径</span>
-                <span class="cur" id="sizeCur">48 dp</span><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+              <button class="select2" data-sheet="size"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-rules"></use></svg></span><span class="sel-body"><span class="sel-lab">触发按钮直径</span><span class="cur" id="sizeCur">48 dp</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
             <div class="field"><label>形状</label>
               <div class="chips"><button class="chip on" data-chip="shape">圆形</button>
                 <button class="chip" data-chip="shape">圆角方形</button></div></div>
             <div class="field"><label>配色</label>
-              <div class="chips"><button class="chip on" data-chip="color">靛蓝</button>
-                <button class="chip" data-chip="color">石墨</button>
+              <div class="chips"><button class="chip" data-chip="color">跟随主题</button>
+                <button class="chip" data-chip="color">靛蓝</button>
                 <button class="chip" data-chip="color">青绿</button>
-                <button class="chip" data-chip="color">琥珀</button></div></div>
+                <button class="chip" data-chip="color">珊瑚</button>
+                <button class="chip" data-chip="color">紫罗兰</button></div></div>
           </div>
 
           <div class="group-title">主题</div>
@@ -865,20 +930,22 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="chip" data-chip="theme">浅色</button>
               <button class="chip" data-chip="theme">深色</button></div>
           </div>
-        </section>
+        
+    <div class="btnrow" style="margin-top:12px"><button class="btn primary full" id="applyAppearance">应用到悬浮窗</button></div> <p class="perm-note" id="applyHint" style="margin-top:8px">改动即时写入；点此刷新已显示的悬浮按钮与答案卡。</p>
+  </section>
 
         <!-- DATA -->
         <section class="view" id="view-data" hidden>
           <div class="group-title">资料</div>
           <div class="card">
             <div class="row" id="goKnowledge" data-sub="knowledge" style="cursor:pointer"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-kb"></use></svg></span>
-              <div class="body"><div class="t">知识库</div><div class="d">通用组 + 按 App · 4 个库 · 23 片段</div></div>
+              <div class="body"><div class="t">知识库</div><div class="d" id="kbNavDesc">暂无资料</div></div>
               <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
             <div class="row" id="goFilter" data-sub="filter" style="cursor:pointer"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-rules"></use></svg></span>
-              <div class="body"><div class="t">读屏过滤规则</div><div class="d">6 条启用</div></div>
+              <div class="body"><div class="t">读屏过滤规则</div><div class="d" id="ruleNavDesc">暂无规则</div></div>
               <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
             <div class="row" id="goHistory" data-sub="history" style="cursor:pointer"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"></use></svg></span>
-              <div class="body"><div class="t">历史问答</div><div class="d">最近 30 天 128 条</div></div>
+              <div class="body"><div class="t">历史问答</div><div class="d" id="histNavDesc">暂无记录</div></div>
               <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           </div>
 
@@ -888,26 +955,14 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 
       <!-- ---------- DETAIL: connection / model config ---------- -->
       <div id="detailView" hidden>
-        <div class="status"><span class="dot"></span>
-          <div class="body"><div class="t">当前生效</div>
-            <div class="d" id="activeLabel">工作配置 · DeepSeek V3</div></div>
-          <span class="pill">使用中</span></div>
+        <div class="status off" id="detailStatus"><span class="dot off" id="detailDot"></span>
+          <div class="body"><div class="t" id="detailStatusTitle">尚未验证</div>
+            <div class="d" id="activeLabel">未配置</div></div>
+          <span class="pill warn" id="detailPill">待验证</span></div>
 
         <div class="group-title">配置列表</div>
         <div class="card" id="profileList">
-          <div class="row" data-profile="工作配置"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"></use></svg></span>
-            <div class="body"><div class="t">工作配置</div>
-              <div class="d">api.deepseek.com · deepseek-chat</div></div>
-            <span class="pill">使用中</span><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-          <div class="row" data-profile="本地 Ollama"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-radio"></use></svg></span>
-            <div class="body"><div class="t">本地 Ollama</div>
-              <div class="d">192.168.1.8:11434 · qwen2.5</div></div>
-            <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-          <div class="row" data-profile="备用网关"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-radio"></use></svg></span>
-            <div class="body"><div class="t">备用网关</div>
-              <div class="d">openrouter.ai · gpt-4o-mini</div></div>
-            <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-        </div>
+</div>
         <button class="btn secondary full" id="newProfile" style="margin-top:8px">＋ 新建配置</button>
         <p class="perm-note">点配置前面的圆圈即可切换生效；点配置名称进入编辑。</p>
 
@@ -927,8 +982,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="inner-sep"></div>
           <div class="inner-title">高级</div>
           <div class="field" style="margin-top:0"><label>超时</label>
-            <button class="select" data-sheet="timeout"><span class="lab">秒</span>
-              <span class="cur" id="timeoutCur">30 秒</span><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+            <button class="select2" data-sheet="timeout"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"></use></svg></span><span class="sel-body"><span class="sel-lab">请求超时</span><span class="cur" id="timeoutCur">30 秒</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
           <div class="field"><label for="fPrompt">系统提示词</label>
             <input class="input" id="fPrompt" value="仅根据资料和界面文字作答"></div>
 
@@ -987,9 +1041,9 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
         <section class="subpage" id="sub-knowledge" hidden>
           <div class="group-title" style="margin-top:0">概览</div>
           <div class="card flat">
-            <div class="row"><div class="body"><div class="t">4 个库 · 23 片段</div>
-              <div class="d">索引已就绪 · 2 分钟前增量重建</div></div>
-              <span class="pill">就绪</span></div>
+            <div class="row"><div class="body"><div class="t" id="kbOverviewCount">0 个库 · 0 片段</div>
+              <div class="d" id="kbOverviewDesc">尚未导入资料</div></div>
+              <span class="pill off" id="kbOverviewPill">待导入</span></div>
           </div>
 
           <div class="group-title">分组</div>
@@ -998,23 +1052,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
             <button class="chip" data-chip="kb" data-kbfilter="general">通用组</button>
             <button class="chip" data-chip="kb" data-kbfilter="app">按 App</button></div>
           <div class="card" id="kbList">
-            <div class="row" data-kbgroup="general"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file"></use></svg></span>
-              <div class="body"><div class="t">员工手册.docx</div>
-                <div class="d">通用组 · 12 片段 · 24 KB</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-            <div class="row" data-kbgroup="general"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file"></use></svg></span>
-              <div class="body"><div class="t">产品术语表.md</div>
-                <div class="d">通用组 · 4 片段 · 6 KB</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-            <div class="row" data-kbgroup="app"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file"></use></svg></span>
-              <div class="body"><div class="t">微信 · 报销细则.xlsx</div>
-                <div class="d">com.tencent.mm · 7 片段 · 含 2 张表</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-            <div class="row" data-kbgroup="app"><span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file"></use></svg></span>
-              <div class="body"><div class="t">其他 · 设备速查.pdf</div>
-                <div class="d">com.other.app · 停用</div></div>
-              <button class="sw" data-sw aria-label="启用"></button><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
-          </div>
+</div>
           <div class="btnrow"><button class="btn primary" id="kbImport">导入资料</button>
             <button class="btn secondary" id="kbNewGroup">新建分组</button></div>
 
@@ -1022,9 +1060,11 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="card">
             <div class="row plugin-row"><div class="body" data-plugin style="cursor:pointer">
                 <div class="t">增强解析插件</div>
-                <div class="d" id="kbPluginLine">已安装 v1.5.5 · 9.0 MB</div></div>
-              <button class="mini" id="kbPluginEnable">停用</button>
-              <button class="mini primary" id="kbPluginMain">更新</button></div>
+                <div class="d" id="kbPluginLine">未安装 · 按需下载</div></div>
+              <button class="mini" id="kbPluginEnable" disabled>启用</button>
+              <button class="mini primary" id="kbPluginMain">安装</button>
+      <div class="plug-progress" id="kbPluginProgress" hidden><span class="plug-spin"></span><span id="kbPluginProgressText">准备中…</span></div>
+</div>
             <div class="row" id="kbRebuild" style="cursor:pointer">
               <div class="body"><div class="t">重建索引</div>
                 <div class="d">仅重建有变化的文档</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
@@ -1044,7 +1084,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 
         <!-- FILTER RULES -->
         <section class="subpage" id="sub-filter" hidden>
-          <div class="card" id="suggestCard" style="background:var(--brand-soft);border-color:transparent">
+          <div class="card" id="suggestCard" hidden style="background:var(--brand-soft);border-color:transparent">
             <div style="display:flex;gap:12px;align-items:flex-start">
               <span class="ricon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark"></use></svg></span>
               <div style="flex:1"><div style="font-size:14px;font-weight:700">建议过滤「底部广告条」</div>
@@ -1055,27 +1095,12 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="btn text" id="ignoreSuggest">忽略</button></div>
           </div>
 
-          <div class="group-title">规则 · <span id="ruleCount">4 条</span></div>
+          <div class="group-title">规则 · <span id="ruleCount">0 条</span></div>
           <div class="chips" style="margin-bottom:12px">
             <button class="chip on" data-chip="rule" data-rulefilter="all">全部</button>
             <button class="chip" data-chip="rule" data-rulefilter="app">按 App</button></div>
           <div class="card" id="ruleList">
-            <div class="row" data-ruleon="1" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge brand">正则</span>
-              <div class="body"><div class="t">^广告.*$</div><div class="d">文本 · 内容匹配时跳过</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
-            <div class="row" data-ruleon="1" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge">文本</span>
-              <div class="body"><div class="t">点击领取红包</div><div class="d">精确匹配</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
-            <div class="row" data-ruleon="1" data-rulegroup="app" data-pkg="com.tencent.mm"><span class="rule-scope app" title="com.tencent.mm">com.tencent.mm</span><span class="badge">控件 ID</span>
-              <div class="body"><div class="t">com.tencent.mm:id/banner</div><div class="d">控件 ID · 命中时跳过</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
-            <div class="row" data-ruleon="0" data-rulegroup="general"><span class="rule-scope">全部 App</span><span class="badge">类名</span>
-              <div class="body"><div class="t">android.widget.AdView</div><div class="d">已停用</div></div>
-              <button class="sw" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
-            <div class="row" data-ruleon="1" data-rulegroup="app" data-pkg="com.other.app"><span class="rule-scope app" title="com.other.app">com.other.app</span><span class="badge">文本</span>
-              <div class="body"><div class="t">升级到专业版</div><div class="d">精确匹配</div></div>
-              <button class="sw on" data-sw aria-label="启用"></button><button class="mini" data-rule-del>删除</button></div>
-          </div>
+</div>
           <button class="btn primary full" id="newRule">＋ 新建规则</button>
           <p class="perm-note">通用规则作用于所有界面，按 App 的规则第一列直接显示包名。顶部「按 App」只筛选后者。写错的正则会保留原文，不会误删。</p>
           <div style="height:30px"></div>
@@ -1090,35 +1115,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
             <button class="chip" data-chip="hist" data-hfilter="hit">有资料命中</button>
             <button class="chip" data-chip="hist" data-hfilter="miss">未命中</button></div>
           <div class="card" id="histList">
-            <div class="hist" data-hit="1">
-              <div class="row" style="border:0;cursor:pointer"><div class="body">
-                <div class="t">单笔交通费报销上限是多少？</div>
-                <div class="d">今天 09:12 · 2 条资料 · 微信</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></div>
-              <div class="histdetail" hidden><div style="font-size:13px">答案：B · 42 元</div>
-                <div class="sources"><span class="src">通用组 · 员工手册</span><span class="src">微信 · 报销细则</span></div>
-                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
-            <div class="hist" data-hit="1">
-              <div class="row" style="border:0;cursor:pointer"><div class="body">
-                <div class="t">试用期是否享有年假？</div>
-                <div class="d">今天 08:47 · 1 条资料 · 全部 App</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></div>
-              <div class="histdetail" hidden><div style="font-size:13px">答案：试用期内不享受</div>
-                <div class="sources"><span class="src">通用组 · 员工手册</span></div>
-                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
-            <div class="hist" data-hit="0">
-              <div class="row" style="border:0;cursor:pointer"><div class="body">
-                <div class="t">下面哪个不是 TCP 的特性？</div>
-                <div class="d">昨天 21:03 · 未命中资料</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></div>
-              <div class="histdetail" hidden><div style="font-size:13px">答案：C · 广播</div>
-                <div class="perm-note">本地资料未命中，仅依据界面文字作答。</div>
-                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
-            <div class="hist" data-hit="1">
-              <div class="row" style="border:0;cursor:pointer"><div class="body">
-                <div class="t">设备 E-204 的复位组合键</div>
-                <div class="d">昨天 19:20 · 1 条资料 · 设备速查</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></div>
-              <div class="histdetail" hidden><div style="font-size:13px">答案：电源 + 音量下，长按 10 秒</div>
-                <div class="sources"><span class="src">其他 · 设备速查.pdf</span></div>
-                <div class="btnrow"><button class="btn secondary" data-copy>复制答案</button></div></div></div>
-          </div>
+</div>
           <div class="empty" id="histEmpty" hidden>没有匹配的记录</div>
           <div class="btnrow"><button class="btn text" id="clearHist">清空历史</button></div>
           <div style="height:30px"></div>

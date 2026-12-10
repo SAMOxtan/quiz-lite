@@ -232,6 +232,28 @@ public final class WebUiActivity extends Activity {
             "if(seg()!=='answer') throw new Error('vertical drag changed tab');" +
             "QL.log('WEBUI_SWIPE_OK answer<->data, scroll preserved');" +
             "}catch(e){QL.log('WEBUI_SWIPE_FAILED '+e);}" +
+            // ---- v0.12.3 STATE + ANIMATION PROBE ----
+            "try{" +
+            "var hv=document.getElementById('homeViews');" +
+            "if(hv.hidden) throw new Error('home views hidden while on a HOME tab');" +
+            "document.getElementById('openConn').click();" +
+            "if(!hv.hidden) throw new Error('tab bar still visible on model settings page');" +
+            "document.getElementById('backBtn').click();" +
+            "if(hv.hidden) throw new Error('home views not restored after back');" +
+            "document.querySelector('[data-view=\"data\"]').click();" +
+            "if(!document.getElementById('view-data').classList.contains('ql-swipe-next'))" +
+            " throw new Error('CSS tab animation class not applied');" +
+            "document.querySelector('[data-view=\"answer\"]').click();" +
+            "var visible=document.getElementById('scroll').innerText;" +
+            "['4 个库','23 片段','员工手册.docx','128 条'].forEach(function(b){" +
+            " if(visible.indexOf(b)>=0) throw new Error('demo data leaked: '+b);});" +
+            "var pill=document.getElementById('modelPill');" +
+            "if(!pill || (pill.textContent.indexOf('生效中')>=0 && !S.connOk))" +
+            " throw new Error('model claims verified without a connection test');" +
+            "if(!document.getElementById('applyAppearance')) throw new Error('apply button missing');" +
+            "if(!document.getElementById('kbPluginProgress')) throw new Error('plugin progress missing');" +
+            "QL.log('WEBUI_STATE_OK tabbars+animation+data+status+apply verified');" +
+            "}catch(e){QL.log('WEBUI_STATE_FAILED '+e);}" +
 
             "})()";
 

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Looper;
@@ -44,6 +45,8 @@ public final class HybridBridge {
     }
 
     private static final String TAG = "QuizLite.WebUI";
+    /** Separate file so a corrupt/legacy value can never poison QuizPrefs. */
+    private static final String CONN_FILE = "quiz_lite_conn";
     private final Activity activity;
     private final Context app;
     private final Callback callback;
@@ -92,11 +95,18 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.0");
+            put(o, "version", "0.12.3");
+            put(o, "configComplete", configComplete(a));
+            put(o, "connOk", connVerified(a));
+            put(o, "connTested", connPrefs().getBoolean("tested", false));
             put(o, "appearance", ThemeAppearance.mode(app));
             put(o, "effectiveDark", ThemeAppearance.isDark(app));
             put(o, "accent", p.getThemeMode());
-            put(o, "accentLabel", labelForMode(p.getThemeMode()));
+            // The "配色" chips live under the TRIGGER BUTTON group, so their
+            // labels come from TriggerStyle, not ThemeColors. Previously the
+            // chip labels were a different set entirely and never highlighted.
+            put(o, "accentLabel", TriggerStyle.COLOR_LABELS[
+                    TriggerStyle.indexOfColor(p.getTriggerColorMode())]);
             put(o, "shapeLabel", TriggerStyle.shapeLabel(p.getTriggerShape()));
             put(o, "alpha", p.getOverlayAlpha());
             put(o, "autoDismiss", p.getAutoDismissSeconds());
@@ -232,6 +242,41 @@ public final class HybridBridge {
         return o;
     }
 
+    private SharedPreferences connPrefs() {
+        return app.getSharedPreferences(CONN_FILE, Context.MODE_PRIVATE);
+    }
+
+    /** Any edit to these fields invalidates a previous "verified" result. */
+    private static String connKey(LlmProfile a) {
+        return a.id + "|" + a.baseUrl + "|" + a.model + "|" + a.apiKey + "|" +
+                (a.fullEndpoint ? "1" : "0");
+    }
+
+    private void markConn(boolean ok, LlmProfile a) {
+        try {
+            connPrefs().edit()
+                    .putBoolean("ok", ok)
+                    .putString("key", ok ? connKey(a) : "")
+                    .commit();
+        } catch (Throwable t) {
+            Log.w(TAG, "markConn failed", t);
+        }
+    }
+
+    private boolean connVerified(LlmProfile a) {
+        try {
+            SharedPreferences sp = connPrefs();
+            return sp.getBoolean("ok", false) && connKey(a).equals(sp.getString("key", ""));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean configComplete(LlmProfile a) {
+        return a != null && a.baseUrl != null && !a.baseUrl.trim().isEmpty()
+                && a.model != null && !a.model.trim().isEmpty();
+    }
+
     private static String labelForMode(String mode) {
         for (int i = 0; i < ThemeColors.MODES.length; i++) {
             if (ThemeColors.MODES[i].equals(mode)) return ThemeColors.LABELS[i];
@@ -298,7 +343,14 @@ public final class HybridBridge {
                     ThemeColors.applySystemBarAppearance(activity.getWindow(),
                             ThemeAppearance.isDark(app));
                     break;
-                case "toggle": case "alpha": case "setting": case "accent":
+                case "alpha": case "setting": case "accent":
+                    // These change the bubble's geometry/colour: rebuilding is
+                    // stronger than onSettingsChanged (which only re-applies
+                    // the trigger button on the existing window).
+                    QuizController.rebuildOverlay(app);
+                    QuizController.onSettingsChanged(app);
+                    break;
+                case "toggle":
                 case "config_save": case "config_active": case "config_delete":
                 case "config_new": case "kb_toggle": case "rule_add":
                 case "rule_delete": case "rule_toggle":
@@ -362,18 +414,36 @@ public final class HybridBridge {
                 ThemeAppearance.setMode(app, str(p, "mode", ThemeAppearance.SYSTEM));
                 return result(true, "");
             }
+            case "apply_appearance": {
+                // Rebuild the long-lived SYSTEM_ALERT_WINDOW so an already
+                // visible bubble/card picks up the new size, shape, colour and
+                // opacity immediately instead of only on the next trigger.
+                QuizController.rebuildOverlay(app);
+                QuizController.onSettingsChanged(app);
+                return result(true, "已重建悬浮窗");
+            }
             case "accent": {
                 String label = str(p, "value", "");
-                for (int i = 0; i < ThemeColors.MODES.length; i++) {
-                    if (ThemeColors.LABELS[i].equals(label)) {
-                        prefs.setThemeMode(ThemeColors.MODES[i]);
+                // One chip drives BOTH the app accent ramp and the floating
+                // trigger colour. Writing only theme_mode was the reason the
+                // real bubble never changed colour.
+                for (int i = 0; i < TriggerStyle.COLOR_LABELS.length; i++) {
+                    if (TriggerStyle.COLOR_LABELS[i].equals(label)) {
+                        prefs.setTriggerColorMode(TriggerStyle.COLOR_MODES[i]);
+                        if (i < ThemeColors.MODES.length) {
+                            prefs.setThemeMode(ThemeColors.MODES[i]);
+                        }
                         return result(true, "");
                     }
                 }
                 return result(false, "该配色暂未在本机启用");
             }
             case "alpha": {
-                prefs.setOverlayAlpha(integer(p, "value", prefs.getOverlayAlpha()));
+                int v = integer(p, "value", prefs.getOverlayAlpha());
+                prefs.setOverlayAlpha(v);
+                // The trigger bubble reads triggerAlpha, the answer card reads
+                // overlayAlpha. Keep them in sync so the preview matches both.
+                prefs.setTriggerAlpha(v);
                 return result(true, "");
             }
             case "setting": {
@@ -421,9 +491,11 @@ public final class HybridBridge {
             }
             case "config_active": {
                 prefs.setActiveProfileId(str(p, "id", ""));
+                connPrefs().edit().putBoolean("tested", true).commit();
                 return result(true, "");
             }
             case "config_save": {
+                markConn(false, new QuizPrefs(app).activeProfile());
                 String id = str(p, "id", "");
                 LlmProfile profile = null;
                 for (LlmProfile c : prefs.listProfiles()) {
@@ -526,10 +598,14 @@ public final class HybridBridge {
             case "rebuild": return rebuildIndex();
             case "plugin_install": case "plugin_update": {
                 try {
+                    Log.i(TAG, "plugin install start (download + sha256 verify)");
                     EnhancedParser.InstallResult r = EnhancedParser.install(app);
-                    return result(r.ok, r.ok ? "已安装增强解析插件" : r.message);
+                    return result(r.ok, r.ok
+                            ? ("已安装并校验 v" + EnhancedParser.installedVersion(app))
+                            : r.message);
                 } catch (Throwable t) {
-                    return result(false, "安装失败：" + t.getMessage());
+                    return result(false, "安装失败：" +
+                            (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
                 }
             }
             case "plugin_toggle": {
@@ -563,9 +639,13 @@ public final class HybridBridge {
             }
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
+                markConn(false, a);
+                connPrefs().edit().putBoolean("tested", true).commit();
                 return result(false, "HTTP " + code + "，可手动填写模型名");
             }
             String body = readAll(conn.getInputStream());
+            markConn(true, a);
+            connPrefs().edit().putBoolean("tested", true).commit();
             JSONObject o = result(true, "网关可达");
             try {
                 JSONObject parsed = new JSONObject(body);
@@ -583,6 +663,9 @@ public final class HybridBridge {
             }
             return o;
         } catch (Throwable t) {
+            LlmProfile a2 = new QuizPrefs(app).activeProfile();
+            markConn(false, a2);
+            connPrefs().edit().putBoolean("tested", true).commit();
             return result(false, "连接失败：" + (t.getMessage() == null
                     ? t.getClass().getSimpleName() : t.getMessage()));
         } finally {

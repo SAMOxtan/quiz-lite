@@ -1056,6 +1056,13 @@ jobs:
               echo "::error::WebUI swipe probe threw"; exit 1
             fi
             echo "WEBUI_SWIPE_OK left/right tab switching + scroll guard verified" | tee -a "$DIAG"
+            if ! grep -q "WEBUI_STATE_OK" "$DIAG"; then
+              echo "::error::WebUI state probe did not pass (tab bars / animation / data / status)"; exit 1
+            fi
+            if grep -q "WEBUI_STATE_FAILED" "$DIAG"; then
+              echo "::error::WebUI state probe threw"; exit 1
+            fi
+            echo "WEBUI_STATE_OK tabbars+animation+data+status+apply verified" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

@@ -556,7 +556,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.2'" in read("app/build.gradle"),
+    check("versionName '0.12.3'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -579,7 +579,7 @@ for tok in ('getStringExtra("ql_action")', "runWebUiAction", "performClick()",
 
 bjs = read("app/src/main/assets/webui/bridge.js")
 for tok in ("openDetail(ds.profile)", "'import_file'", "'export_snapshot'",
-            "'import_snapshot'", "'new_group'", "data-kbid", "c.style.opacity"):
+            "'import_snapshot'", "'new_group'", "data-kbid", "an.style.opacity"):
     check(tok in bjs, "bridge.js missing functional wiring: " + tok)
 
 # Every VISIBLE button id in the shipped DOM must be bound somewhere in JS.
@@ -598,7 +598,8 @@ check("data-kbid" in bjs and "[data-kbid]" in bjs,
 wua = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
             "WEBUI_SELFTEST_FAILED", "WEBUI_RENDER_OK", "WEBUI_RENDER_FAILED",
-            "WEBUI_SWIPE_OK", "WEBUI_SWIPE_FAILED", "new Touch(",
+            "WEBUI_SWIPE_OK", "WEBUI_SWIPE_FAILED", "WEBUI_STATE_OK",
+            "WEBUI_STATE_FAILED", "new Touch(",
             "vis('view-data')", "permFill", "getComputedStyle",
             "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
@@ -610,6 +611,7 @@ check("--ez ql_selftest true" in wf2, "device smoke must launch the probe")
 check("WEBUI_SELFTEST_OK" in wf2, "device smoke must assert the probe result")
 check("WEBUI_RENDER_OK" in wf2, "device smoke must assert the real render probe")
 check("WEBUI_SWIPE_OK" in wf2, "device smoke must assert the real swipe probe")
+check("WEBUI_STATE_OK" in wf2, "device smoke must assert the v0.12.3 state probe")
 
 # ------------------------------- 13. v0.12.1 REAL-DEVICE REGRESSIONS
 # These four were reported from an actual device, not found by any earlier
@@ -808,6 +810,87 @@ check("getBoundingClientRect()" not in ov_code,
       "overlaysOpen must not use geometry")
 check("t.closest('#seg')" not in js2,
       "seg buttons must be tap-only, otherwise swipe and click fight")
+
+# ------------------------------- 17. v0.12.3 DATA / STATE / FEEDBACK CONTRACT
+hy = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+j3 = read("app/src/main/assets/webui/bridge.js")
+css = read("app/src/main/assets/webui/host.css")
+des = read("design/ui-v5.html")
+
+# (a) No invented demo data may ship in the visible DOM.
+for bait in ("4 个库", "23 片段", "128 条", "6 条启用", "员工手册.docx",
+             "产品术语表.md", "微信 · 报销细则.xlsx", "已安装 v1.5.5",
+             "api.deepseek.com · 已连接", "工作配置 · DeepSeek V3"):
+    check(bait not in des, "demo data still hardcoded in design baseline: " + bait)
+for anchor in ("kbNavDesc", "ruleNavDesc", "histNavDesc", "kbOverviewCount",
+               "kbOverviewDesc", "kbOverviewPill", "detailStatus", "detailPill",
+               "applyAppearance", "kbPluginProgress"):
+    check('id="%s"' % anchor in des,
+          "missing data-driven anchor in design baseline: " + anchor)
+check("class=\"select2\"" in des and des.count('class="select2"') == 3,
+      "all three select rows must use the restyled select2 component")
+
+# (b) HOME-only tab bar, CSS animation (no WAAPI dependency).
+check("show(byId('homeViews'), isHome);" in j3,
+      "detail/sub pages must HIDE the segmented tab bar")
+check("typeof el.animate" not in j3,
+      "tab animation must not depend on Element.animate (missing on OEM WebViews)")
+check("ql-swipe-next" in j3 and "ql-swipe-prev" in j3,
+      "bridge must drive the CSS animation classes")
+check("@keyframes ql-swipe-next" in css and "@keyframes ql-swipe-prev" in css,
+      "host.css must declare both swipe keyframes")
+check("var order = tabOrder(), from = order.indexOf(view)" in j3,
+      "tapping a tab must animate too, not only finger swipes")
+
+# (c) Model status is EARNED, never assumed.
+check('put(o, "configComplete", configComplete(a));' in hy
+      and 'put(o, "connOk", connVerified(a));' in hy,
+      "host must expose config + connection verification state")
+check("markConn(true, a)" in hy and "markConn(false, a)" in hy,
+      "test_connection must persist BOTH success and failure")
+check("private static String connKey(LlmProfile a)" in hy,
+      "verification must be bound to the exact profile (edits invalidate it)")
+check("p.textContent = !complete ? '未配置' : (verified ? '生效中' : '待验证');" in j3,
+      "生效中 only after a successful connection test")
+check("c.active ? (S.connOk && S.configComplete ? ' · 生效中' : ' · 待验证')" in j3,
+      "profile list must not claim 生效中 without verification")
+
+# (d) Accent / alpha really reach the floating trigger, not just the preview.
+check("prefs.setTriggerColorMode(TriggerStyle.COLOR_MODES[i]);" in hy
+      and "prefs.setThemeMode(ThemeColors.MODES[i]);" in hy,
+      "accent chip must write BOTH theme ramp and trigger colour")
+check("prefs.setTriggerAlpha(v);" in hy and "prefs.setOverlayAlpha(v);" in hy,
+      "alpha must write BOTH answer-card and trigger alpha")
+check('case "apply_appearance":' in hy and "QuizController.rebuildOverlay(app);" in hy,
+      "explicit apply action must rebuild the long-lived overlay window")
+check("id=\"applyAppearance\"" in des and "'apply_appearance'" in j3,
+      "apply button must exist and be wired")
+for tok in ("an.style.opacity", "tr.style.width", "tr.style.borderRadius",
+            "tr.style.background", "accentColor(S.accentLabel)"):
+    check(tok in j3, "preview must reflect every appearance setting: " + tok)
+check("addEventListener('input', function ()" in j3,
+      "opacity slider must preview live while dragging")
+
+# (e) Accent labels must be ONE set (the old chips contained 石墨/琥珀 which no
+#     native mode could match, so two of four chips did nothing).
+import re as _re
+chips = _re.findall(r'data-chip="color">([^<]+)</button>', des)
+native = _re.findall(r'"([^"]+)",\s*"(?:brand|indigo|teal|coral|violet)"',
+                     read("app/src/main/java/com/samo/quizlite/TriggerStyle.java"))
+check(set(chips) == {"跟随主题", "靛蓝", "青绿", "珊瑚", "紫罗兰"},
+      "accent chips must match TriggerStyle.COLOR_LABELS exactly: %s" % chips)
+check("TriggerStyle.COLOR_LABELS[" in hy,
+      "state().accentLabel must come from TriggerStyle, not ThemeColors")
+
+# (f) Plugin install is observable.
+check('main.dataset.busy' in j3 and "'安装中…'" in j3,
+      "install must show an in-flight button state")
+check("kbPluginProgressText" in j3 and "box.classList.add(r.ok ? 'ok' : 'err')" in j3,
+      "install result must stay on screen (success AND failure)")
+check("setText('kbPluginProgressText'" in j3,
+      "install must show a progress message, not only a toast")
+check("setTimeout(() => window.__ql_cb" in read("tools/webui_runtime_check.js"),
+      "runtime test must exercise the async in-flight state")
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
