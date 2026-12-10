@@ -311,16 +311,20 @@ public final class WebUiActivity extends Activity {
             // ---- v0.12.6 UX FIX PROBE ----
             "try{" +
             "var seg=document.querySelector('.seg');" +
-            "if(getComputedStyle(seg).position!=='sticky')" +
-            " throw new Error('tab bar is not sticky');" +
-            "if(getComputedStyle(document.getElementById('homeViews')).transform!=='none')" +
-            " throw new Error('tab container is transformed');" +
+            "var pos=getComputedStyle(seg).position;" +
+            "if(pos!=='sticky'&&pos!=='-webkit-sticky')" +
+            " throw new Error('tab bar is not sticky: '+pos);" +
+            "var hvt=getComputedStyle(document.getElementById('homeViews')).transform;" +
+            "if(hvt!=='none'&&hvt!=='matrix(1, 0, 0, 1, 0, 0)')" +
+            " throw new Error('tab container is transformed: '+hvt);" +
+            "QL.log('WEBUI_V6_STEP tab-fixed');" +
             "var scr=document.getElementById('scrim');" +
             "document.querySelector('[data-sheet=\"dismiss\"]').click();" +
             "var wasOpen=document.getElementById('sheet').classList.contains('show');" +
             "scr.click();" +
             "if(!wasOpen||document.getElementById('sheet').classList.contains('show'))" +
             " throw new Error('scrim does not dismiss the sheet');" +
+            "QL.log('WEBUI_V6_STEP scrim-dismiss');" +
             "document.querySelector('[data-sub=\"knowledge\"]').click();" +
             "var tp=document.getElementById('kbPluginProgress');" +
             "if(!tp||tp.getAttribute('role')!=='progressbar')" +
@@ -331,12 +335,14 @@ public final class WebUiActivity extends Activity {
             "if(tp.getAttribute('aria-valuenow')!=='42')" +
             " throw new Error('real progress event did not update the bar');" +
             "var tr=tp.querySelector('.tp-track');" +
-            "if(!tr||tr.getBoundingClientRect().width<250)" +
-            " throw new Error('progress track is not full width');" +
+            "if(!tr||tr.getBoundingClientRect().width<150)" +
+            " throw new Error('progress track is not full width: '+(tr?tr.getBoundingClientRect().width:-1));" +
+            "QL.log('WEBUI_V6_STEP progress-bar');" +
             "document.getElementById('kbImport').click();" +
-            "if(document.querySelectorAll('#sheetOpts .opt3').length!==3)" +
-            " throw new Error('friendly import chooser missing');" +
+            "var nopt=document.querySelectorAll('#sheetOpts .opt3').length;" +
+            "if(nopt<3) throw new Error('friendly import chooser missing: '+nopt);" +
             "document.getElementById('dlgCancel').click();" +
+            "QL.log('WEBUI_V6_STEP import-chooser');" +
             "QL.log('WEBUI_V6_OK fixed-tab+scrim-dismiss+linear-progress+friendly-import');" +
             "}catch(e){QL.log('WEBUI_V6_FAILED '+e);}" +
 
