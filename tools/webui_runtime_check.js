@@ -262,6 +262,130 @@ function ok(name, cond, detail) {
   ok('stroke width matches Lucide 2px grid',
      prov.strokeWidth === '2px', JSON.stringify({ strokeWidth: prov.strokeWidth }));
 
+  // ---- 4c. HORIZONTAL TAB SWIPE -------------------------------------------
+  // Both channels must work: touch (the real device path) and mouse (desktop
+  // prototype). Guards are exercised too -- a swipe feature that hijacks
+  // scrolling or fires from a switch is worse than no swipe at all.
+  await page.evaluate(() => {
+    window.__swipe = {
+      current: () => (document.querySelector('#seg .on') || {}).dataset.view,
+      visible: (id) => {
+        const e = document.getElementById(id);
+        return !!e && !e.hidden && getComputedStyle(e).display !== 'none' &&
+               e.getBoundingClientRect().width > 0;
+      },
+      touch: (x0, y0, x1, y1, target) => {
+        const el = target || document.getElementById('scroll');
+        const mk = (type, x, y) => {
+          const t = new Touch({ identifier: 7, target: el, clientX: x, clientY: y });
+          return new TouchEvent(type, {
+            bubbles: true, cancelable: true,
+            touches: type === 'touchend' ? [] : [t],
+            targetTouches: type === 'touchend' ? [] : [t],
+            changedTouches: [t]
+          });
+        };
+        el.dispatchEvent(mk('touchstart', x0, y0));
+        el.dispatchEvent(mk('touchmove', (x0 + x1) / 2, (y0 + y1) / 2));
+        el.dispatchEvent(mk('touchend', x1, y1));
+        return window.__swipe.current();
+      },
+      mouse: (x0, y0, x1, y1) => {
+        const el = document.getElementById('scroll');
+        el.dispatchEvent(new MouseEvent('mousedown',
+          { bubbles: true, cancelable: true, button: 0, clientX: x0, clientY: y0 }));
+        document.dispatchEvent(new MouseEvent('mousemove',
+          { bubbles: true, cancelable: true, clientX: (x0 + x1) / 2, clientY: y0 }));
+        document.dispatchEvent(new MouseEvent('mouseup',
+          { bubbles: true, cancelable: true, clientX: x1, clientY: y1 }));
+        return window.__swipe.current();
+      }
+    };
+  });
+  const swipe = async (fn, ...args) => page.evaluate(
+    ({ fn, args }) => window.__swipe[fn](...args), { fn, args });
+  const cur = () => page.evaluate(() => window.__swipe.current());
+
+  ok('swipe check starts on the service tab', (await cur()) === 'answer', await cur());
+
+  // Left swipe -> next tab (data), with the seg indicator following.
+  let c = await swipe('touch', 320, 420, 120, 424);
+  ok('TOUCH left swipe switches answer -> data', c === 'data', JSON.stringify(c));
+  let v = await page.evaluate(() => ({ data: window.__swipe.visible('view-data'),
+                                       answer: window.__swipe.visible('view-answer') }));
+  ok('left swipe shows the data view and hides the service view',
+     v.data === true && v.answer === false, JSON.stringify(v));
+
+  // Right swipe -> previous tab (answer).
+  c = await swipe('mouse', 100, 420, 320, 424);
+  ok('MOUSE right swipe switches data -> answer', c === 'answer', JSON.stringify(c));
+
+  // Left twice -> appearance, then a further left at the last tab does nothing.
+  await swipe('touch', 320, 420, 120, 424);
+  c = await swipe('touch', 320, 420, 120, 424);
+  ok('second left swipe reaches appearance', c === 'appearance', JSON.stringify(c));
+  c = await swipe('mouse', 320, 420, 100, 424);
+  ok('no wrap-around past the last tab', c === 'appearance', JSON.stringify(c));
+
+  // Back to the first tab, then a right swipe at the boundary does nothing.
+  await swipe('touch', 100, 420, 320, 424);
+  await swipe('touch', 100, 420, 320, 424);
+  ok('back at the service tab', (await cur()) === 'answer', await cur());
+  c = await swipe('mouse', 100, 420, 320, 424);
+  ok('no wrap-around before the first tab', c === 'answer', JSON.stringify(c));
+
+  // Guards ------------------------------------------------------------------
+  c = await swipe('touch', 300, 300, 305, 520);
+  ok('vertical drag does NOT change tab (normal scrolling preserved)',
+     c === 'answer', JSON.stringify(c));
+
+  c = await page.evaluate(() => {
+    const el = document.querySelector('#view-answer .sw') ||
+               document.querySelector('#view-answer button');
+    return window.__swipe.touch(320, 420, 100, 424, el);
+  });
+  ok('swipe starting on a switch does NOT change tab', c === 'answer', JSON.stringify(c));
+
+  c = await page.evaluate(() => {
+    // The real bridge uses the `.show` class (CSS-driven), so mimic that state
+    // exactly -- forcing display:block alone would not represent an open sheet.
+    ['sheet', 'scrim'].forEach(id => {
+      const e = document.getElementById(id);
+      if (e) { e.hidden = false; e.style.display = ''; e.classList.add('show'); }
+    });
+    const before = window.__swipe.current();
+    const after = window.__swipe.touch(320, 420, 100, 424);
+    ['sheet', 'scrim'].forEach(id => {
+      const e = document.getElementById(id);
+      if (e) { e.classList.remove('show'); e.hidden = true; e.style.display = 'none'; }
+    });
+    return { before, after };
+  });
+  ok('swipe does nothing while a sheet is open',
+     c.before === 'answer' && c.after === 'answer', JSON.stringify(c));
+
+  // Detail / sub pages keep back-button semantics (HOME views only).
+  const deep = await page.evaluate(() => {
+    document.querySelector('[data-view="data"]').click();
+    document.getElementById('goKnowledge').click();
+    const before = window.__swipe.current();
+    window.__swipe.touch(320, 420, 100, 424);
+    return {
+      before,
+      after: window.__swipe.current(),
+      subVisible: window.__swipe.visible('subView'),
+      homeVisible: window.__swipe.visible('view-data')
+    };
+  });
+  ok('swipe does NOT fire on a sub page',
+     deep.subVisible === true && deep.homeVisible === false &&
+     deep.after === deep.before, JSON.stringify(deep));
+  await page.click('#backBtn');
+  await page.click('[data-view="answer"]');
+
+  const finalCur = await cur();
+  ok('swipe guards leave the UI on a usable tab', finalCur === 'answer', finalCur);
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

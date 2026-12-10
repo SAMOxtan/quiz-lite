@@ -37,7 +37,12 @@
     if (!el) { return; }
     el.hidden = !on;
     el.style.display = on ? '' : 'none';
-    if (el.classList.contains('backbar')) { el.classList.toggle('show', !!on); }
+    // .backbar, .scrim, .sheet and .dialog are all CSS state-driven
+    // (display/transform/opacity + `.show`), not attribute-driven.
+    if (el.classList.contains('backbar') || el.classList.contains('scrim') ||
+        el.classList.contains('sheet') || el.classList.contains('dialog')) {
+      el.classList.toggle('show', !!on);
+    }
   }
   function qlUse(id) {
     return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' +
@@ -86,7 +91,7 @@
   var SUBS = { knowledge: 'sub-knowledge', filter: 'sub-filter', history: 'sub-history' };
   var TITLES = { knowledge: '知识库', filter: '读屏过滤规则', history: '历史问答' };
 
-  function showView(v) {
+  function showView(v, swipeDir) {
     view = v;
     ['view-answer', 'view-data', 'view-appearance', 'detailView', 'subView'].forEach(function (id) {
       show(byId(id), false);
@@ -105,6 +110,7 @@
       b.classList.toggle('on', b.dataset.view === (HOME[v] ? v : lastHome));
     });
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
+    if (swipeDir && HOME[v]) { animateSwipeIn(byId(HOME[v]), swipeDir); }
   }
   function openSub(name) { sub = name; showView('sub'); render(); }
   function openDetail(id) {
@@ -419,6 +425,131 @@
     '[data-sheet], [data-chip], [data-kbfilter], [data-rulefilter], [data-hfilter], ' +
     '[data-rule-del], [data-rule-add], [data-theme], [data-val], [data-kbid]';
 
+  // ---------------------------------------------------------------- tab swipe
+  // Horizontal swipe switches the three top-level tabs. Touch is the primary
+  // channel (broadest WebView support); a mouse-drag channel is added so the
+  // standalone HTML prototype is usable on a desktop too. Both feed the same
+  // commitSwipe(), so thresholds and guards cannot drift apart.
+  //
+  // Deliberately conservative:
+  //   * HOME views only -- detail / sub pages keep their back-button semantics
+  //   * never while a sheet/dialog/scrim is open
+  //   * never from an interactive control (switch, slider, chip, input, row
+  //     button ...) -- dragging the opacity slider must not change tabs
+  //   * vertical intent (|dy| >> |dx|) cancels the gesture, so normal page
+  //     scrolling still works; all listeners are passive, no preventDefault
+  //   * no wrap-around at the first/last tab
+  var SWIPE_MIN_PX = 56;      // ~14% of a typical 400dp viewport
+  var SWIPE_MAX_MS = 800;
+  var SWIPE_RATIO  = 1.3;     // |dx| must beat |dy| by this factor
+
+  function animateSwipeIn(el, dir) {
+    // WAAPI leaves no inline-style residue and degrades to "no animation" on
+    // WebViews without Element.animate. Decoration must never break a tab switch.
+    if (!el || typeof el.animate !== 'function') { return; }
+    try {
+      el.animate([
+        { transform: 'translateX(' + (dir * 28) + 'px)', opacity: 0.55 },
+        { transform: 'translateX(0)', opacity: 1 }
+      ], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    } catch (e) { /* decoration only */ }
+  }
+
+  function tabOrder() {
+    // Read the DOM, not a hard-coded list: the seg bar stays the single source
+    // of truth for both order and labels.
+    return $$('#seg [data-view]').map(function (b) { return b.dataset.view; });
+  }
+  function overlaysOpen() {
+    // DOM state, NOT geometry: .sheet/.dialog are always laid out (they are
+    // merely translated / transparent), so a getBoundingClientRect() check
+    // would report "overlay open" 100% of the time and block every swipe.
+    return ['sheet', 'dialog', 'scrim'].some(function (id) {
+      var e = byId(id);
+      return !!e && e.classList.contains('show');
+    });
+  }
+  function interactiveTarget(t) {
+    if (!t || !t.closest) { return true; }
+    // The seg buttons themselves are NOT a swipe surface: a drag there would
+    // fire both the swipe AND the button's click, fighting each other. Swipe
+    // from the content area instead; tapping a tab still works normally.
+    return !!t.closest('input, textarea, select, button, .sw, .radio, .chip, ' +
+      '.opt, .stage, .sheet, .dialog, .scrim, [contenteditable="true"], ' +
+      '[data-sw], [data-chip], [data-profile], [data-kbid], [data-sub]');
+  }
+  function swipeAllowed(target) {
+    return !!HOME[view] && !overlaysOpen() && !interactiveTarget(target);
+  }
+  function commitSwipe(dx, dy, dt) {
+    if (dt > SWIPE_MAX_MS) { return false; }
+    if (Math.abs(dx) < SWIPE_MIN_PX) { return false; }
+    if (Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) { return false; }
+    var order = tabOrder();
+    var i = order.indexOf(view);
+    var j = i + (dx < 0 ? 1 : -1);
+    if (i < 0 || j < 0 || j >= order.length) { return false; }
+    var from = view;
+    showView(order[j], dx < 0 ? 1 : -1);
+    if (window.QL) { QL.log('WEBUI_SWIPE_OK ' + from + ' -> ' + order[j]); }
+    return true;
+  }
+
+  function setupTabSwipe() {
+    var host = byId('scroll') || document.body;
+    var st = null;
+
+    function begin(x, y, target) {
+      st = swipeAllowed(target) ? { x: x, y: y, t: Date.now(), dead: false } : null;
+    }
+    function move(x, y, ev) {
+      if (!st) { return; }
+      var dx = x - st.x, dy = y - st.y;
+      // A clearly vertical drag is page scrolling, abort early.
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.15) { st.dead = true; }
+      // Desktop only: stop text selection once the drag is clearly horizontal.
+      if (ev && ev.type === 'mousemove' && Math.abs(dx) > 10 &&
+          typeof ev.preventDefault === 'function') { ev.preventDefault(); }
+    }
+    function end(x, y) {
+      if (!st) { return; }
+      var s = st; st = null;
+      if (s.dead) { return; }
+      commitSwipe(x - s.x, y - s.y, Date.now() - s.t);
+    }
+    function cancel() { st = null; }
+
+    // --- touch (primary) ---
+    host.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { st = null; return; }
+      var t = e.touches[0];
+      begin(t.clientX, t.clientY, e.target);
+    }, { passive: true });
+    host.addEventListener('touchmove', function (e) {
+      if (!st || e.touches.length !== 1) { if (e.touches.length > 1) { st = null; } return; }
+      var t = e.touches[0];
+      move(t.clientX, t.clientY, null);
+    }, { passive: true });
+    host.addEventListener('touchend', function (e) {
+      var t = e.changedTouches && e.changedTouches[0];
+      if (t) { end(t.clientX, t.clientY); } else { st = null; }
+    }, { passive: true });
+    host.addEventListener('touchcancel', cancel, { passive: true });
+
+    // --- mouse (desktop prototype / headless verification) ---
+    host.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) { return; }
+      begin(e.clientX, e.clientY, e.target);
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!st) { return; }
+      move(e.clientX, e.clientY, e);
+    });
+    document.addEventListener('mouseup', function (e) {
+      if (st) { end(e.clientX, e.clientY); }
+    });
+  }
+
   function bind() {
     document.addEventListener('click', function (e) {
       var el = e.target.closest(TARGET);
@@ -583,6 +714,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { closeOverlays(); }
     });
+    setupTabSwipe();
   }
 
   // ---------------------------------------------------------------- bootstrap

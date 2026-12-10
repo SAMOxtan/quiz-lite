@@ -204,6 +204,35 @@ public final class WebUiActivity extends Activity {
             "if(sw && sw.classList.contains('disabled')!==(!st.overlay)) throw new Error('overlay gate mismatch');" +
             "QL.log('WEBUI_RENDER_OK tabs+permbar+icons+gate');" +
             "}catch(e){QL.log('WEBUI_RENDER_FAILED '+e);}" +
+            // ---- REAL SWIPE ASSERTION (v0.12.2) ----
+            // A string check cannot prove a finger gesture switches tabs. This
+            // dispatches synthetic TouchEvents inside the SHIPPED WebView and
+            // reads the resulting seg indicator + view visibility.
+            "try{" +
+            "var sh=document.getElementById('scroll');" +
+            "function te(type,x,y){var t=new Touch({identifier:9,target:sh,clientX:x,clientY:y});" +
+            "return new TouchEvent(type,{bubbles:true,cancelable:true," +
+            "touches:type==='touchend'?[]:[t],targetTouches:type==='touchend'?[]:[t]," +
+            "changedTouches:[t]});}" +
+            "function seg(){return (document.querySelector('#seg .on')||{}).dataset.view;}" +
+            "if(seg()!=='answer') throw new Error('probe did not start on service tab');" +
+            "sh.dispatchEvent(te('touchstart',320,420));" +
+            "sh.dispatchEvent(te('touchmove',220,422));" +
+            "sh.dispatchEvent(te('touchend',120,424));" +
+            "if(seg()!=='data') throw new Error('left swipe did not reach data: '+seg());" +
+            "if(document.getElementById('view-data').hidden) throw new Error('view-data hidden after swipe');" +
+            "sh.dispatchEvent(te('touchstart',100,420));" +
+            "sh.dispatchEvent(te('touchmove',220,422));" +
+            "sh.dispatchEvent(te('touchend',320,424));" +
+            "if(seg()!=='answer') throw new Error('right swipe did not return: '+seg());" +
+            // Vertical intent must NOT steal the page scroll.
+            "sh.dispatchEvent(te('touchstart',300,300));" +
+            "sh.dispatchEvent(te('touchmove',302,470));" +
+            "sh.dispatchEvent(te('touchend',305,520));" +
+            "if(seg()!=='answer') throw new Error('vertical drag changed tab');" +
+            "QL.log('WEBUI_SWIPE_OK answer<->data, scroll preserved');" +
+            "}catch(e){QL.log('WEBUI_SWIPE_FAILED '+e);}" +
+
             "})()";
 
     /** Called from a background executor; hop back to the main thread. */

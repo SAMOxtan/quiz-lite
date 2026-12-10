@@ -598,6 +598,7 @@ check("data-kbid" in bjs and "[data-kbid]" in bjs,
 wua = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
             "WEBUI_SELFTEST_FAILED", "WEBUI_RENDER_OK", "WEBUI_RENDER_FAILED",
+            "WEBUI_SWIPE_OK", "WEBUI_SWIPE_FAILED", "new Touch(",
             "vis('view-data')", "permFill", "getComputedStyle",
             "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
@@ -608,6 +609,7 @@ wf2 = read(".github/workflows/build.yml")
 check("--ez ql_selftest true" in wf2, "device smoke must launch the probe")
 check("WEBUI_SELFTEST_OK" in wf2, "device smoke must assert the probe result")
 check("WEBUI_RENDER_OK" in wf2, "device smoke must assert the real render probe")
+check("WEBUI_SWIPE_OK" in wf2, "device smoke must assert the real swipe probe")
 
 # ------------------------------- 13. v0.12.1 REAL-DEVICE REGRESSIONS
 # These four were reported from an actual device, not found by any earlier
@@ -766,6 +768,46 @@ for nv in native_vectors:
     got_ds = [e.get(ANDROID_NS + "pathData") for e in root.iter("path")]
     check(upstream_ds == got_ds,
           "native vector pathData is not verbatim Lucide: " + os.path.basename(nv))
+
+# ------------------------------- 16. TAB SWIPE (v0.12.2)
+# Text guards only. The real proof is the synthetic-touch probe in
+# WebUiActivity.SELFTEST_JS + tools/webui_runtime_check.js (43/43).
+js2 = read("app/src/main/assets/webui/bridge.js")
+for tok in ("setupTabSwipe()", "commitSwipe(", "tabOrder()", "SWIPE_MIN_PX",
+            "SWIPE_MAX_MS", "SWIPE_RATIO", "animateSwipeIn(",
+            "touchstart", "touchmove", "touchend", "touchcancel",
+            "mousedown", "mouseup", "{ passive: true }"):
+    check(tok in js2, "tab swipe engine missing: " + tok)
+check("setupTabSwipe();" in js2, "bind() must actually install the swipe engine")
+check("function showView(v, swipeDir)" in js2,
+      "showView must accept a swipe direction for the transition")
+check("$$('#seg [data-view]').map" in js2,
+      "tab order must be read from the DOM, not hard-coded")
+check("if (i < 0 || j < 0 || j >= order.length) { return false; }" in js2,
+      "swipe must NOT wrap around at the first/last tab")
+check("Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.15" in js2,
+      "vertical scrolling must cancel the swipe")
+check("return !!HOME[view] && !overlaysOpen() && !interactiveTarget(target);" in js2,
+      "swipe must be limited to HOME views with no overlay / interactive origin")
+check("classList.contains('show')" in js2,
+      "overlay state must come from the CSS .show class, not geometry")
+
+# The overlay fix: .sheet/.dialog/.scrim are CSS-state driven. show() must
+# toggle .show, otherwise a geometry-based open-check reports true forever
+# (this was the exact reason the first swipe implementation never fired).
+check("el.classList.contains('sheet') || el.classList.contains('dialog')" in js2,
+      "show() must toggle .show for sheet/dialog/scrim")
+check("el.classList.toggle('show', !!on)" in js2,
+      "show() must add/remove the CSS state class")
+# Strip // comments before checking: an explanatory comment mentioning the
+# old geometry approach must not be mistaken for live code (a text-check trap
+# this very audit has been guilty of before).
+ov = js2.split("function overlaysOpen()")[1].split("function interactiveTarget")[0]
+ov_code = re.sub(r"//[^\n]*", "", ov)
+check("getBoundingClientRect()" not in ov_code,
+      "overlaysOpen must not use geometry")
+check("t.closest('#seg')" not in js2,
+      "seg buttons must be tap-only, otherwise swipe and click fight")
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be

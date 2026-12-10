@@ -177,3 +177,50 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 `tools/ui_contract.py` §15 扫全部 Java / XML / asset / HTML，命中 `⌃⌄✓›◉▢▣◷▤✦⌫○●` 任一即失败；同时断言 10 个 vector 的 pathData 与上游文件一致、`UiSwitch` 不再有 `iconGlyph`、4 个 SwitchRow 都用 `iconDrawable`。当前**全仓零字符图标**。
 
 **例外（明确不算界面功能图标）**：launcher adaptive icon 是品牌 logo（自绘 vector，平台惯例）、`ic_empty_book`/`ic_empty_history` 是空态插画、`.dot` 状态点与 `.badge`/`.rule-scope` 是形状和文字标签、悬浮触发按钮上的「答」是按钮文字而非图标。
+
+## v0.12.2 追加 · tab 左右滑动切换（2026-12-10）
+
+### 交互定义
+
+在**内容区**水平滑动切换三个顶级 tab，顺序从 `#seg [data-view]` 的 DOM 顺序读取（`answer → data → appearance`），不硬编码：
+
+| 手势 | 结果 |
+|---|---|
+| 左滑（dx < 0） | 下一个 tab |
+| 右滑（dx > 0） | 上一个 tab |
+| 第一个 tab 再右滑 / 最后一个 tab 再左滑 | **不循环**，保持原位 |
+| 明显竖向拖动 | 取消手势，正常滚动页面 |
+| 起点在开关 / 滑块 / chip / 输入框 / 行按钮 / tab 按钮上 | 不触发（避免拖拽与点击打架） |
+| 底部弹层 / 确认框 / 遮罩打开时 | 不触发 |
+| 连接设置详情页 / 知识库等子页 | 不触发，保留返回键语义 |
+
+阈值：`|dx| ≥ 56px`、`|dx| ≥ |dy| × 1.3`、时长 ≤ 800ms、单指触摸。全部监听为 `passive: true`，不调用 `preventDefault`（触摸通道），所以垂直滚动手感不变。切页后用 Web Animations API 做 190ms `translateX(28px) + opacity .55 → 0/1` 滑入；`Element.animate` 不可用时静默降级为无动画（装饰不能影响功能）。
+
+触摸是主通道（WebView 兼容性最广），另加 `mousedown/mousemove/mouseup` 的桌面通道，两者共用 `commitSwipe()`，阈值与护栏不会漂移。桌面通道在水平位移超过 10px 时才 `preventDefault()` 阻止文本选择。
+
+### 实现位置
+
+`app/src/main/assets/webui/bridge.js`：
+- `setupTabSwipe()` —— 事件绑定，由 `bind()` 调用一次
+- `commitSwipe()` / `tabOrder()` / `swipeAllowed()` / `interactiveTarget()` / `overlaysOpen()`
+- `showView(v, swipeDir)` 增加可选方向参数，末尾调 `animateSwipeIn()`
+- **未改 `design/ui-v5.html`**：`<style>` / `<body>` 与设计基准的字节一致性契约（§10）不受影响；手势纯行为层。
+
+### 顺带修掉的真实弹层 bug
+
+`.scrim` / `.sheet` / `.dialog` 的 CSS 靠 `.show` class 显隐（`display:none → block`、`translateY(105%) → 0`、`opacity 0 → 1`），而桥的 `show()` 只写 `hidden` 属性和 `style.display`。结果：**弹层其实一直没真正显示**。现在 `show()` 对这四类元素同步 `classList.toggle('show', on)`。
+
+这也直接决定了滑动能否生效：第一版用 `getBoundingClientRect()` 判断「弹层是否打开」，但 `.sheet` / `.dialog` 始终有布局（只是被 transform/opacity 藏起来），几何判断**恒为 true**，把所有滑动都挡掉了。改为读 `.show` class 后才有确定状态。这里没有用新增布尔变量，DOM 本身就是唯一状态源。
+
+> 方法论备注：这个 bug 是运行时验证抓出来的，不是静态断言。而且修契约时我自己又踩了一次「文本断言」的坑 —— 一条检查把**注释里**提到的 `getBoundingClientRect()` 误判成活代码。已改成先剥离 `//` 注释再检查。
+
+### 验证
+
+| 层 | 证据 |
+|---|---|
+| 静态 | `tools/ui_contract.py` §16（16 条机制护栏）+ 全量 **527** 项；preflight **263** |
+| 真实 Chromium | `tools/webui_runtime_check.js` **43/43**。新增 17 条：touch 左滑 answer→data、mouse 右滑 data→answer、连续左滑到 appearance、两端不循环、view 显隐与 seg 高亮同步、竖向拖动不切页、开关起点不切页、弹层打开不切页、子页不切页、守卫结束后状态可用 |
+| 真 WebView | `WebUiActivity.SELFTEST_JS` 在 AOSP API 31 WebView 内 dispatch 合成 `TouchEvent`，断言 `answer ↔ data`、view 可见、竖滑不误触；输出 `WEBUI_SWIPE_OK` / `WEBUI_SWIPE_FAILED` |
+| CI | `.github/workflows/build.yml` 模拟器冒烟对 `WEBUI_SWIPE_OK` 做硬闸门（缺则红），与 `WEBUI_RENDER_OK` 并列 |
+
+剩余边界照旧：HarmonyOS 兼容层 WebView 是否完整支持 `TouchEvent` / WAAPI / CSS 变量仍无真机证据；WAAPI 不可用时自动无动画，手势本身不依赖它。

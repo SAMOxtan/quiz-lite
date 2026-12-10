@@ -1048,6 +1048,14 @@ jobs:
               echo "::error::WebUI render probe threw"; exit 1
             fi
             echo "WEBUI_RENDER_OK tabs+permbar+icons+overlay-gate verified in WebView" | tee -a "$DIAG"
+            # Synthetic touch gesture must really switch tabs in the shipped WebView.
+            if ! grep -q "WEBUI_SWIPE_OK" "$DIAG"; then
+              echo "::error::WebUI swipe probe did not pass (horizontal tab switching)"; exit 1
+            fi
+            if grep -q "WEBUI_SWIPE_FAILED" "$DIAG"; then
+              echo "::error::WebUI swipe probe threw"; exit 1
+            fi
+            echo "WEBUI_SWIPE_OK left/right tab switching + scroll guard verified" | tee -a "$DIAG"
           fi
           PID=$(adb shell pidof com.samo.quizlite || true)
           echo "pid=$PID" | tee -a "$DIAG"

@@ -1,4 +1,4 @@
-> **v0.12.2（2026-12-10）· icon 联网查证后换成 Lucide 官方原图**
+> **v0.12.2（2026-12-10）· icon 联网查证换 Lucide 官方原图 + tab 左右滑动**
 >
 > v0.12.1 的 15 个 SVG 是我手画的路径 —— 既不是真实图标库的图标，形状也经不起推敲。这轮联网查了许可与风格后全部替换。
 >
@@ -9,7 +9,10 @@
 > - **许可合规**：`design/lucide/LICENSE.txt` 与随 APK 分发的 `app/src/main/assets/webui/LICENSE-ICONS.txt` 含 ISC 全文 + Feather 派生图标的 MIT 全文；HTML sprite 前也有版权注释。
 > - **原生兜底页同样清零**（审计后补）：`UiSwitch` 的 `iconGlyph` 改成 `iconDrawable`，另生成 **10 个 Android VectorDrawable**，pathData 逐字节取自同一批官方 SVG；`Ui.dot` / `UiSheet` / `HistoryActivity` / `FilterActivity` / `MainActivity` 的 `✓ ⌄ ⌃ ◉ ▢ ▣ ● ○` 全部换成图标或纯文字；`Ui.endChevron()` 统一右侧箭头。**全仓零字符图标**，契约 §15 扫全部 Java / XML / asset / HTML。
 > - **不属于界面图标的例外**：launcher adaptive icon（品牌 logo，自绘 vector）、`ic_empty_book` / `ic_empty_history`（空态插画）、`.dot` 状态点 / `.badge` / `.rule-scope`（形状与文字标签）、悬浮触发按钮上的「答」（按钮文字）。
-> - **验证**：静态契约 **498** 项（含 §14 WebUI 逐字节溯源 + §15 零字符图标 + 10 个 native vector 逐字节溯源）；真实 Chromium 渲染 **30/30**；preflight 263；CI 的 `WEBUI_RENDER_OK` 硬闸门保持。
+> - **tab 左右滑动切换**：内容区水平滑动即可在「服务 / 资料 / 外观」间切换，顺序从 `#seg` 的 DOM 读取，不写死；左滑下一个、右滑上一个，首尾不循环。切页用 WAAPI 做 190ms 滑入（无 `Element.animate` 的 WebView 自动降级为无动画，不影响功能）。触摸为主通道，另加桌面鼠标拖动便于预览。
+> - **滑动的四道护栏**（都是实测，不是推断）：仅 HOME 主视图生效（详情页/子页保留返回键语义）；弹层打开时不触发；起点在开关/滑块/chip/输入框/行按钮上不触发（拖不透明度滑块不会误切页）；明显竖向手势直接取消，监听全为 `passive`，垂直滚动不受影响。tab 栏本身只响应点击，避免「滑动 + click」互相打架。
+> - **顺带修掉一个真实弹层 bug**：`.sheet` / `.dialog` / `.scrim` 的 CSS 靠 `.show` class 显隐，而 `show()` 只改 `hidden` + `display`，导致弹层其实一直没真正显示；现在 `show()` 同步 toggle `.show`。「弹层是否打开」也从几何判断改成 DOM class 判断——用 `getBoundingClientRect()` 会因 sheet 始终有布局而恒为 true，把滑动全挡掉（第一版滑动就是这样失效的）。
+> - **验证**：静态契约 **527** 项（含 §14 WebUI 逐字节溯源、§15 零字符图标、§16 滑动机制）；真实 Chromium 渲染 **43/43**（新增 17 条：touch/mouse 双向切换、边界不循环、竖向滚动不误触、开关起点不误触、弹层打开不触发、子页不触发）；preflight 263；CI 新增真 WebView 内合成 touch 的 `WEBUI_SWIPE_OK` 硬闸门，与原有 `WEBUI_RENDER_OK` 并列。
 > - `versionCode 34 / versionName 0.12.2`。main 仍为 v0.11.9，未改动。
 >
 > **v0.12.1（2026-12-10）· Hybrid WebUI 真机回归修复**
