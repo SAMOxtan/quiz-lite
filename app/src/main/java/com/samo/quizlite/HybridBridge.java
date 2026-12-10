@@ -246,20 +246,22 @@ public final class HybridBridge {
             // The "推荐/建议屏蔽" card is driven by REAL accumulated stats,
             // not by the prototype's fake "底部广告条" copy.
             JSONArray sug = new JSONArray();
-            for (ScreenFilter.Advice a : currentAdvices()) {
-                if (a == null || a.rule == null || a.seen == null) continue;
+            // `a` is already taken by the active LlmProfile above; real javac
+            // (unlike the syntax-only checker) rejects a redeclaration here.
+            for (ScreenFilter.Advice ad : currentAdvices()) {
+                if (ad == null || ad.rule == null || ad.seen == null) continue;
                 boolean dup = false;
                 for (FilterRule r : rules) {
-                    if (r.type.equals(a.rule.type)
-                            && r.scopePkg.equals(a.rule.scopePkg)
-                            && r.pattern.equals(a.rule.pattern)) { dup = true; break; }
+                    if (r.type.equals(ad.rule.type)
+                            && r.scopePkg.equals(ad.rule.scopePkg)
+                            && r.pattern.equals(ad.rule.pattern)) { dup = true; break; }
                 }
                 if (dup) continue;
                 JSONObject so = new JSONObject();
-                put(so, "id", ScreenFilter.ignoredKey(a.seen.pkg, a.seen.key));
-                put(so, "pattern", a.rule.pattern);
-                put(so, "typeLabel", FilterRule.typeLabel(a.rule.type));
-                put(so, "reason", a.reason == null ? "" : a.reason);
+                put(so, "id", ScreenFilter.ignoredKey(ad.seen.pkg, ad.seen.key));
+                put(so, "pattern", ad.rule.pattern);
+                put(so, "typeLabel", FilterRule.typeLabel(ad.rule.type));
+                put(so, "reason", ad.reason == null ? "" : ad.reason);
                 sug.put(so);
             }
             put(o, "suggestions", sug);

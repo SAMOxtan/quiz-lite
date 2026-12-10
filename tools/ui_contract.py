@@ -1599,6 +1599,11 @@ check("cleanupStaleImportFiles();" in h25 and "import_clean_" in h25,
       "orphaned staged import files must be cleaned on bridge creation")
 check("if (!exists) FilterRuleStore.upsert(app, found.rule);" in h25,
       "accepting the same advice twice must not create a duplicate rule")
+# Real javac caught this: state() already declares `LlmProfile a`, so naming
+# the advice loop variable `a` is a COMPILE ERROR that javalang cannot see.
+check("for (ScreenFilter.Advice ad : currentAdvices())" in h25
+      and "for (ScreenFilter.Advice a : currentAdvices())" not in h25,
+      "no local variable may shadow state()'s active profile `a`")
 
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():
