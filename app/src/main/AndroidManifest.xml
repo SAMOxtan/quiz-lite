@@ -17,7 +17,7 @@
 
         <!-- Pure platform theme, no custom style/drawable/layout: this is the
              only entry the launcher ever starts. It reads crash.log and either
-             shows diagnostics or forwards to MainActivity. -->
+             shows diagnostics or forwards to the WebUI. -->
         <activity
             android:name=".SafeModeActivity"
             android:exported="true"
@@ -30,38 +30,13 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- HTML settings UI. Same LaunchTheme as MainActivity, but no XML
+        <!-- HTML settings UI: the ONLY app screen, no XML
              layout is inflated: the whole tree is a single WebView. -->
         <activity
             android:name=".WebUiActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".HistoryActivity"
-            android:exported="false"
-            android:label="@string/history_title"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".KnowledgeActivity"
-            android:exported="false"
-            android:label="@string/knowledge_title"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".FilterActivity"
-            android:exported="false"
-            android:label="@string/filter_title"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Screen reading + volume-key shortcut. The user enables this by hand under

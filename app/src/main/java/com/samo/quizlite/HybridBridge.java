@@ -5,6 +5,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.net.Uri;
 import android.os.Looper;
 import android.provider.Settings;
@@ -92,7 +94,7 @@ public final class HybridBridge {
             LlmProfile a = p.activeProfile();
             JSONObject o = new JSONObject();
 
-            put(o, "version", "0.12.3");
+            put(o, "version", "0.12.5");
             put(o, "configComplete", ConnTrust.complete(a));
             put(o, "connOk", ConnTrust.verified(app, a));
             put(o, "connTested", ConnTrust.tested(app));
@@ -104,6 +106,10 @@ public final class HybridBridge {
             // chip labels were a different set entirely and never highlighted.
             put(o, "accentLabel", TriggerStyle.COLOR_LABELS[
                     TriggerStyle.indexOfColor(p.getTriggerColorMode())]);
+            put(o, "accentIsCustom",
+                    TriggerStyle.COLOR_CUSTOM.equals(p.getTriggerColorMode()));
+            put(o, "accentCustom", TriggerStyle.customHex(p.getTriggerCustomRgb()));
+            put(o, "ragTopK", p.getRagTopK());
             put(o, "shapeLabel", TriggerStyle.shapeLabel(p.getTriggerShape()));
             put(o, "alpha", p.getOverlayAlpha());
             put(o, "autoDismiss", p.getAutoDismissSeconds());
@@ -308,6 +314,7 @@ public final class HybridBridge {
                             ThemeAppearance.isDark(app));
                     break;
                 case "alpha": case "setting": case "accent":
+                case "accent_custom":
                     // These change the bubble's geometry/colour: rebuilding is
                     // stronger than onSettingsChanged (which only re-applies
                     // the trigger button on the existing window).
@@ -319,6 +326,13 @@ public final class HybridBridge {
                 case "config_new": case "kb_toggle": case "rule_add":
                 case "rule_delete": case "rule_toggle":
                     QuizController.onSettingsChanged(app);
+                    break;
+                case "kb_add": case "kb_update": case "kb_delete": case "kb_clear":
+                    QuizController.onSettingsChanged(app);
+                    // Keep the local index honest without blocking the tap.
+                    io.execute(() -> {
+                        try { rebuildIndex(); } catch (Throwable ignored) {}
+                    });
                     break;
                 default:
                     break;
@@ -348,23 +362,6 @@ public final class HybridBridge {
                     return result(false, "无法打开系统设置：" + t.getMessage());
                 }
             }
-            case "open_native": {
-                String target = str(p, "activity", "knowledge");
-                try {
-                    Class<?> cls = "filter".equals(target) ? FilterActivity.class
-                            : "history".equals(target) ? HistoryActivity.class
-                            : "main".equals(target) ? MainActivity.class
-                            : KnowledgeActivity.class;
-                    Intent i = new Intent(app, cls);
-                    String action = str(p, "action", "");
-                    if (!action.isEmpty()) i.putExtra("ql_action", action);
-                    activity.startActivity(i);
-                    return result(true, action.isEmpty()
-                            ? "已打开原生页面" : "已执行：" + action);
-                } catch (Throwable t) {
-                    return result(false, "无法打开：" + t.getMessage());
-                }
-            }
             case "copy": {
                 try {
                     ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -387,20 +384,22 @@ public final class HybridBridge {
                 return result(true, "已重建悬浮窗");
             }
             case "accent": {
-                String label = str(p, "value", "");
-                // One chip drives BOTH the app accent ramp and the floating
-                // trigger colour. Writing only theme_mode was the reason the
-                // real bubble never changed colour.
-                for (int i = 0; i < TriggerStyle.COLOR_LABELS.length; i++) {
-                    if (TriggerStyle.COLOR_LABELS[i].equals(label)) {
-                        prefs.setTriggerColorMode(TriggerStyle.COLOR_MODES[i]);
-                        if (i < ThemeColors.MODES.length) {
-                            prefs.setThemeMode(ThemeColors.MODES[i]);
-                        }
-                        return result(true, "");
-                    }
-                }
-                return result(false, "该配色暂未在本机启用");
+                // "跟随主题" is the only non-custom choice; the custom colour
+                // is written by accent_custom. Both write the SAME pref pair.
+                prefs.setTriggerColorMode(TriggerStyle.COLOR_BRAND);
+                prefs.setThemeMode(ThemeColors.WALLPAPER);
+                return result(true, "");
+            }
+            case "accent_custom": {
+                int rgb = TriggerStyle.parseHex(str(p, "hex", ""),
+                        TriggerStyle.CUSTOM_DEFAULT);
+                prefs.setTriggerCustomRgb(rgb);
+                prefs.setTriggerColorMode(TriggerStyle.COLOR_CUSTOM);
+                return result(true, TriggerStyle.customHex(rgb));
+            }
+            case "rag_topk": {
+                prefs.setRagTopK(integer(p, "value", prefs.getRagTopK()));
+                return result(true, "");
             }
             case "alpha": {
                 int v = integer(p, "value", prefs.getOverlayAlpha());
@@ -528,6 +527,75 @@ public final class HybridBridge {
                 }
                 return result(false, "规则不存在");
             }
+            // ---- Knowledge base: 100% HTML, no native Activity ----------
+            case "kb_get": {
+                long id = idOf(p);
+                KnowledgeStore ks = new KnowledgeStore(app);
+                try {
+                    KnowledgeStore.Entry e = ks.get(id);
+                    if (e == null) return result(false, "资料不存在");
+                    String text = readEntry(ks, e);
+                    JSONObject o = result(true, "");
+                    put(o, "entry", new JSONObject()
+                            .put("id", e.id).put("name", e.name)
+                            .put("packages", e.packages)
+                            .put("content", text).put("enabled", e.enabled));
+                    return o;
+                } finally { ks.close(); }
+            }
+            case "kb_add": case "kb_update": {
+                long id = idOf(p);
+                KnowledgeStore ks = new KnowledgeStore(app);
+                try {
+                    KnowledgeStore.Entry e = id > 0 ? ks.get(id)
+                            : new KnowledgeStore.Entry();
+                    if (e == null) e = new KnowledgeStore.Entry();
+                    e.name = str(p, "name", "未命名资料");
+                    e.packages = str(p, "packages", "");
+                    e.enabled = p.optBoolean("enabled", true);
+                    String text = str(p, "content", "");
+                    if (text.trim().isEmpty()) return result(false, "资料内容不能为空");
+                    if (ks.count() >= KnowledgeStore.MAX_LIBS && id <= 0) {
+                        return result(false, "资料已达 " + KnowledgeStore.MAX_LIBS + " 条上限");
+                    }
+                    long newId = ks.upsert(e, text);
+                    JSONObject o = result(true, id > 0 ? "已更新资料" : "已添加资料");
+                    put(o, "id", newId);
+                    return o;
+                } finally { ks.close(); }
+            }
+            case "kb_delete": {
+                long id = idOf(p);
+                KnowledgeStore ks = new KnowledgeStore(app);
+                try { ks.delete(id); } finally { ks.close(); }
+                return result(true, "已删除资料");
+            }
+            case "kb_clear": {
+                KnowledgeStore ks = new KnowledgeStore(app);
+                try { ks.clear(); } finally { ks.close(); }
+                try { MoonseekIndex.get(app).clear(); } catch (Throwable ignored) {}
+                return result(true, "知识库与索引已清空");
+            }
+            case "history_delete": {
+                long id = idOf(p);
+                HistoryStore hs = new HistoryStore(app);
+                try { hs.delete(id); } finally { hs.close(); }
+                return result(true, "已删除记录");
+            }
+            /** SAF file pickers are launched by the WebUI host, not by a page. */
+            case "kb_pick": {
+                String kind = str(p, "kind", "");
+                String cbId = str(p, "cbId", "");
+                if (!(activity instanceof WebUiActivity)) {
+                    return result(false, "文件选择器不可用");
+                }
+                try {
+                    ((WebUiActivity) activity).openFilePicker(kind, cbId);
+                    return result(true, "");
+                } catch (Throwable t) {
+                    return result(false, "打不开文件选择器：" + t.getMessage());
+                }
+            }
             case "history_clear": {
                 HistoryStore hs = new HistoryStore(app);
                 try { hs.clear(); } finally { hs.close(); }
@@ -585,6 +653,118 @@ public final class HybridBridge {
             }
             default: return result(false, "未知异步动作：" + name);
         }
+    }
+
+    private static long idOf(JSONObject p) {
+        try { return Long.parseLong(str(p, "id", "0")); }
+        catch (Throwable t) { return 0L; }
+    }
+
+    private static String readEntry(KnowledgeStore ks, KnowledgeStore.Entry e) {
+        if (!e.hasFullTextFile()) return e.content == null ? "" : e.content;
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = ks.openReader(e)) {
+            char[] buf = new char[4096];
+            int n;
+            while ((n = r.read(buf)) > 0) {
+                sb.append(buf, 0, n);
+                if (sb.length() > KnowledgeStore.MAX_CONTENT_CHARS * 4) break;
+            }
+        } catch (Throwable t) {
+            return e.content == null ? "" : e.content;
+        }
+        return sb.toString();
+    }
+
+    /** Called by WebUiActivity.onActivityResult after the SAF picker closes. */
+    public void onFileResult(String kind, String cbId, android.net.Uri uri) {
+        io.execute(() -> {
+            JSONObject r;
+            try { r = handleFile(kind, uri); }
+            catch (Throwable t) { r = result(false, "文件处理失败：" + t.getMessage()); }
+            final String json = r.toString();
+            try { callback.deliver(cbId == null ? "" : cbId, json); }
+            catch (Throwable t) { Log.e(TAG, "file result deliver failed", t); }
+        });
+    }
+
+    private JSONObject handleFile(String kind, android.net.Uri uri) {
+        if (uri == null) return result(false, "已取消选择");
+        android.content.ContentResolver cr = app.getContentResolver();
+        String name = displayName(cr, uri);
+        if ("kb_export_snapshot".equals(kind)) {
+            java.io.File src = MoonseekIndex.get(app).snapshotFile();
+            if (!src.isFile()) return result(false, "还没有可导出的索引，先重建一次");
+            try (java.io.InputStream in = new java.io.FileInputStream(src);
+                 java.io.OutputStream out = cr.openOutputStream(uri)) {
+                if (out == null) throw new java.io.IOException("no output stream");
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                return result(true, "快照已导出");
+            } catch (Throwable t) {
+                return result(false, "导出失败：" + t.getMessage());
+            }
+        }
+        byte[] bytes = readUri(cr, uri, "kb_import_snapshot".equals(kind)
+                ? 64 * 1024 * 1024 : DocumentParser.MAX_FILE_BYTES);
+        if (bytes.length == 0) return result(false, "文件为空或无法读取");
+        if ("kb_import_snapshot".equals(kind)) {
+            try {
+                MoonseekIndex.Status st = MoonseekIndex.get(app).loadSnapshot(bytes);
+                return st.ready
+                        ? result(true, "快照已载入：" + st.docs + " 个片段")
+                        : result(false, "快照载入失败：" + st.message);
+            } catch (Throwable t) {
+                return result(false, "快照载入失败：" + t.getMessage());
+            }
+        }
+        // kb_import_file: parse, then let the HTML form review before saving.
+        DocumentParser.Result parsed = DocumentParser.parse(name, bytes);
+        if (!parsed.usable()) {
+            return result(false, "无法提取文字：" + (parsed.note == null
+                    ? "不支持的格式或扫描件" : parsed.note));
+        }
+        String text = parsed.fullText == null || parsed.fullText.isEmpty()
+                ? parsed.text : parsed.fullText;
+        JSONObject o = result(true, "已解析：" + name);
+        put(o, "name", name);
+        put(o, "text", text == null ? "" : text);
+        put(o, "detected", parsed.detected == null ? "" : parsed.detected);
+        put(o, "quality", parsed.quality.name());
+        return o;
+    }
+
+    private static byte[] readUri(android.content.ContentResolver cr,
+                                  android.net.Uri uri, int max) {
+        try (java.io.InputStream in = cr.openInputStream(uri)) {
+            if (in == null) return new byte[0];
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > max) break;
+            }
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            return new byte[0];
+        }
+    }
+
+    private static String displayName(android.content.ContentResolver cr,
+                                      android.net.Uri uri) {
+        try (Cursor c = cr.query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) {
+                    String n = c.getString(i);
+                    if (n != null && !n.isEmpty()) return n;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "导入的资料";
     }
 
     private JSONObject testConnection() {

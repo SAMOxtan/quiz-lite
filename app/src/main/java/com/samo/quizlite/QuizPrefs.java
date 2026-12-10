@@ -16,7 +16,7 @@ public class QuizPrefs {
     private static final String KEY_PROFILES = "llm_profiles";
     private static final String KEY_ACTIVE_ID = "llm_active_id";
 
-    /** name, baseUrl, model -- used by the preset spinner in MainActivity. */
+    /** name, baseUrl, model -- used by the configuration list in the WebUI. */
     public static final String[][] PRESETS = {
             {"DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"},
             {"OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"},
@@ -267,6 +267,14 @@ public class QuizPrefs {
         sp.edit().putString("trigger_color", TriggerStyle.normaliseColor(v)).commit();
     }
 
+    public int getTriggerCustomRgb() {
+        return TriggerStyle.normaliseCustom(sp.getInt("trigger_custom_rgb",
+                TriggerStyle.CUSTOM_DEFAULT));
+    }
+    public void setTriggerCustomRgb(int rgb) {
+        sp.edit().putInt("trigger_custom_rgb", TriggerStyle.normaliseCustom(rgb)).commit();
+    }
+
     public int getTriggerAlpha() {
         return clamp(sp.getInt("trigger_alpha", TriggerStyle.ALPHA_DEFAULT),
                 TriggerStyle.ALPHA_MIN, TriggerStyle.ALPHA_MAX);
@@ -374,6 +382,7 @@ public class QuizPrefs {
         public int triggerSizeDp;
         public String triggerShape;
         public String triggerColorMode;
+        public int triggerCustomRgb;
         public int triggerAlpha;
         public int cardButtonTextSp;
         public String keyFingerprint;
@@ -402,6 +411,7 @@ public class QuizPrefs {
         s.triggerSizeDp = getTriggerSizeDp();
         s.triggerShape = getTriggerShape();
         s.triggerColorMode = getTriggerColorMode();
+        s.triggerCustomRgb = getTriggerCustomRgb();
         s.triggerAlpha = getTriggerAlpha();
         s.cardButtonTextSp = getCardButtonTextSp();
         s.keyFingerprint = keyFingerprint();

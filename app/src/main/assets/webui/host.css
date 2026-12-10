@@ -95,18 +95,3 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
-
-/* ---------------- v0.12.3: CSS tab-switch animation ----------------------
-   Element.animate() is missing on several OEM / HarmonyOS WebViews, so the
-   transition is expressed as CSS classes. bridge.js adds the class after a
-   forced reflow and removes it on a timer; reduced-motion is honoured below. */
-@keyframes ql-swipe-next {
-  from { transform: translateX(30px); opacity: .5; }
-  to   { transform: translateX(0);    opacity: 1;  }
-}
-@keyframes ql-swipe-prev {
-  from { transform: translateX(-30px); opacity: .5; }
-  to   { transform: translateX(0);     opacity: 1;  }
-}
-.ql-swipe-next { animation: ql-swipe-next .2s cubic-bezier(.2,.8,.2,1) both; }
-.ql-swipe-prev { animation: ql-swipe-prev .2s cubic-bezier(.2,.8,.2,1) both; }

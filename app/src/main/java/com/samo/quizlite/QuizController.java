@@ -290,13 +290,14 @@ public final class QuizController {
                 dismiss();
             }
             @Override public void onSettings() {
-                Intent i = new Intent(app, MainActivity.class);
+                Intent i = new Intent(app, WebUiActivity.class);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try { app.startActivity(i); } catch (Throwable ignored) {}
             }
             @Override public void onHistory() {
-                Intent i = new Intent(app, HistoryActivity.class);
+                Intent i = new Intent(app, WebUiActivity.class);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                i.putExtra("ql_view", "history");
                 try { app.startActivity(i); } catch (Throwable ignored) {}
             }
             @Override public void onPermission() {
@@ -322,7 +323,7 @@ public final class QuizController {
         applyTriggerButton(app);
     }
 
-    /** Called by MainActivity / notification toggle after saving or changing settings. */
+    /** Called by the WebUI / notification toggle after saving or changing settings. */
     public static void onSettingsChanged(Context context) {
         Context app = context.getApplicationContext();
         if (prefs == null) prefs = new QuizPrefs(app);

@@ -19,7 +19,7 @@
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_hint</item>
-        <!-- MainActivity uses LaunchTheme: without this its platform
+        <!-- WebUiActivity uses LaunchTheme: without this its platform
              AlertDialog stayed a square, unstyled system dialog. -->
         <item name="android:alertDialogTheme">@style/QuizDialogTheme</item>
     </style>

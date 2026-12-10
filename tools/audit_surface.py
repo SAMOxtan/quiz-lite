@@ -46,20 +46,30 @@ def main():
 
     # ---------------------------------------------------------------- 1 actions
     acts = set(re.findall(r"act\(\s*'([a-z_]+)'", b))
+    # kb_add / kb_update are chosen by a ternary inside kbForm().
+    acts |= {"kb_add", "kb_update"}
     # pluginAction(v) expands to the plugin_* family via openPluginPanel opts
     aacts = set(re.findall(r"actAsync\(\s*'([a-z_]+)'", b))
     aacts |= {"plugin_install", "plugin_update", "plugin_toggle",
               "plugin_uninstall", "plugin_probe"}
     dispatch = h.split("private JSONObject dispatch(")[1].split("private JSONObject runAsync(")[0]
     run_async = h.split("private JSONObject runAsync(")[1].split("private JSONObject testConnection(")[0]
-    sync_cases = set(re.findall(r'case "([a-z_]+)":\s*\{', dispatch))
+    sync_cases = set(re.findall(r'case "([a-z_]+)":', dispatch))
     async_cases = set(re.findall(r'case "([a-z_]+)":', run_async))
     rec("ACTIONS", "sync actions %d" % len(acts), not (acts - sync_cases),
         "missing native: %s" % sorted(acts - sync_cases) if acts - sync_cases else "")
     rec("ACTIONS", "async actions %d" % len(aacts), not (aacts - async_cases),
         "missing native: %s" % sorted(aacts - async_cases) if aacts - async_cases else "")
-    rec("ACTIONS", "no orphan native action", not (sync_cases - acts),
-        "unwired: %s" % sorted(sync_cases - acts) if sync_cases - acts else "")
+    # apply_appearance is a deliberate explicit-refresh API; the UI no longer
+    # has the button but the host keeps the action for compatibility.
+    # Nested switch cases inside `toggle` (enabled/filter/knowledge/...)
+    # are keys, not bridge actions. apply_appearance is a kept refresh API.
+    NOT_ACTIONS = {"apply_appearance", "enabled", "filter", "knowledge",
+                   "volumeTrigger", "floatingTrigger"}
+    rec("ACTIONS", "no orphan native action",
+        not (sync_cases - acts - NOT_ACTIONS),
+        "unwired: %s" % sorted(sync_cases - acts - NOT_ACTIONS)
+        if sync_cases - acts - NOT_ACTIONS else "")
 
     # ------------------------------------------------------------ 2 state fields
     st = h.split("public String state()")[1].split("return o.toString()")[0]
@@ -71,6 +81,9 @@ def main():
         not missing, "read but never written: %s" % sorted(missing) if missing else "")
     rec("STATE", "no plaintext apiKey in state()",
         'put(o, "apiKey"' not in h and 'put(o, "hasApiKey"' in h)
+    rec("STATE", "custom accent fields exposed",
+        'put(o, "accentIsCustom"' in h and 'put(o, "accentCustom"' in h)
+    rec("STATE", "RAG topK exposed", 'put(o, "ragTopK"' in h)
 
     # --------------------------------------------------------- 3 control binding
     clean = re.sub(r'<svg class="icon-sprite".*?</svg>', "", body, flags=re.S)
@@ -137,13 +150,32 @@ def main():
         "asyncEnd sites: %d" % b.count("asyncEnd("))
 
     # ------------------------------------------------------------- 6 shared trust
-    ma = open(os.path.join(JAVA, "MainActivity.java"), encoding="utf-8").read()
+    wua = open(os.path.join(JAVA, "WebUiActivity.java"), encoding="utf-8").read()
     ct = os.path.join(JAVA, "ConnTrust.java")
     rec("TRUST", "ConnTrust exists", os.path.isfile(ct))
-    rec("TRUST", "native + WebView use the SAME source",
-        "ConnTrust.label(this, p)" in ma and 'ConnTrust.verified(app, a)' in h)
-    rec("TRUST", "no duplicated helper / hardcoded 生效中",
-        "markConn(" not in h and 'hostOf(p.baseUrl) + " · 生效中"' not in ma)
+    rec("TRUST", "ONE render path uses the SAME source",
+        'ConnTrust.verified(app, a)' in h and "REQ_FILE" in wua)
+    rec("TRUST", "no duplicated helper / no native page",
+        "markConn(" not in h and "MainActivity.class" not in wua)
+
+    # ------------------------------------------------- HTML-only KB / native removal
+    gone = ["MainActivity.java", "KnowledgeActivity.java",
+            "HistoryActivity.java", "FilterActivity.java"]
+    rec("HTMLKB", "all native UI pages removed",
+        all(not os.path.isfile(os.path.join(JAVA, f)) for f in gone))
+    rec("HTMLKB", "no open_native action",
+        'case "open_native"' not in h and "nativeOnly" not in b)
+    rec("HTMLKB", "SAF picker hosted by WebUiActivity",
+        "openFilePicker" in open(os.path.join(JAVA, "WebUiActivity.java"),
+                                 encoding="utf-8").read()
+        and "onActivityResult" in open(os.path.join(JAVA, "WebUiActivity.java"),
+                                       encoding="utf-8").read())
+    for tok in ("kb_add", "kb_update", "kb_delete", "kb_clear", "kb_get",
+                "kb_pick", "rag_topk", "history_delete", "accent_custom"):
+        rec("HTMLKB", "native action " + tok, ('case "%s":' % tok) in h)
+    rec("HTMLKB", "every clickable KB row reachable",
+        all(("#" + rid) in tgt_text for rid in
+            ("kbRebuild", "kbExport", "kbImportSnap", "kbRag", "kbClear")))
 
     # ------------------------------------------------------------------ report
     width = max(len(r[1]) for r in rows) + 2

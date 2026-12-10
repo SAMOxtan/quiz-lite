@@ -80,6 +80,7 @@ i-spark       <- lightbulb                建议过滤
 i-lock        <- lock                     权限未授予（运行时动态切换）
 i-chev-right  <- chevron-right            进入
 i-chev-down   <- chevron-down             展开
+i-trash      <- trash-2                  删除配置（红色危险操作）
 (native)      <- check                    原生兜底页的选中勾（Ui.dot / UiSheet / SwitchRow 总开关）
 (native)      <- chevron-down             原生历史页展开箭头 / 选择行右侧箭头
 (native)      <- chevron-up                展开态箭头（Ui.endChevron）

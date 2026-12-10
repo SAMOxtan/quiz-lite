@@ -12,5 +12,5 @@
     android:canPerformGestures="false"
     android:description="@string/a11y_desc"
     android:notificationTimeout="100"
-    android:settingsActivity="com.samo.quizlite.MainActivity"
+    android:settingsActivity="com.samo.quizlite.WebUiActivity"
     android:summary="@string/a11y_summary" />

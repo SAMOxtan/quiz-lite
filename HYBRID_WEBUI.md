@@ -282,3 +282,29 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 详见同批交付的《根因复盘与全表面排查报告》。
 
 **仍未覆盖的边界**（不能据此说"所有功能都没问题"）：HarmonyOS/OEM WebView 的 CSS animation / grid 能力、插件下载的真实网络与 native lib 解包、悬浮窗 `rebuildOverlay()` 在各 Android 版本的时序、原生兜底页逐控件 e2e 与 TalkBack 焦点、`test_connection` 只证明网关可达不证明补全可用。这些需要真机或 Firebase Test Lab，模拟器验不了。
+
+## v0.12.5 · 动画重构 + 原生 UI 页归零
+
+### 动画（联网核对后的实践）
+| 结论 | 落地 |
+|---|---|
+| 只有 `transform` / `opacity` 走 compositor，动 `left`/`width`/`box-shadow` 每帧重排重绘 | 页面切换、指示条、拖动全部 `translate3d` + `opacity` |
+| CSS transition 可在中途 retarget；`@keyframes` 每次从头重启（快速切 tab 的抖动来源） | `animateViewTransition()` 用双 rAF + CSS transition，删掉 `ql-swipe-*` keyframes |
+| `will-change` 不能常驻，图层过多反而拖慢合成 | 只在动画期间加 `ql-will`，`transitionend` 移除 |
+| 移动端时长 ≤ 300ms、ease-out 类缓动 | 220ms `cubic-bezier(.22,.61,.36,1)` |
+| 必须尊重 `prefers-reduced-motion` | 降到 0.01ms + 淡入 |
+| 手指拖动要跟手，不能只做"松手后动画" | `applyDrag()` 阻尼位移跟随，`clearDrag()` 松手吸附 |
+| 指示条用 `transform: translateX` 而非 `left` | 一条 `.seg-ind`，点击与滑动共用 |
+
+**阴影残留**根因是 `.seg button.on` 的 inset box-shadow 加上 Android WebView 默认 tap highlight。现在选中态完全由指示条表达，按钮自身 `box-shadow:none` + `-webkit-tap-highlight-color:transparent` + focus/active 无阴影。
+
+### 单一 UI
+删除 `MainActivity` / `KnowledgeActivity` / `HistoryActivity` / `FilterActivity` 与全部 8 个 `res/layout/*.xml`。现在：
+- **唯一界面**：`SafeModeActivity`（launcher + 崩溃诊断）→ `WebUiActivity`（唯一 Activity）→ HTML。
+- **跨应用悬浮窗**仍是原生 `QuizOverlay` / `OverlayPreview` 程序化 View（不是 WebView，避免冷启动延迟与第二个 Chromium 上下文），但它不是「页面」。
+- 知识库 CRUD、导入/快照、RAG 设置、历史删除、规则管理全在 HTML；系统文件选择器由 `WebUiActivity.startActivityForResult` 托管，`HybridBridge.onFileResult()` 在后台处理后回投 `window.__ql_cb`。
+- `QuizController` 的「设置 / 历史」快捷入口改为 `WebUiActivity` + `ql_view` 深链。
+- WebView 内核创建失败 → `CrashLog.showSafeScreen()`，**没有第二套设置界面**。
+
+这一轮顺手验证了上一轮复盘提到的边界：新增的 `kbRag` / `kbClear` 两个可点击 `div.row` 一开始又漏进 `TARGET`，是 `audit_surface.py` 的可达性矩阵把它抓出来的 —— 护栏确实在起作用。
+

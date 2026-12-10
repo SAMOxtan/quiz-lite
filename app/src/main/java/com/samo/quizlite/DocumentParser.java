@@ -60,7 +60,7 @@ public final class DocumentParser {
         /**
          * Untruncated text from the enhanced parser. Empty when the built-in
          * parser produced the result (it already caps at MAX_OUTPUT_CHARS).
-         * KnowledgeActivity stores this in a private file so the indexer sees
+         * The knowledge store keeps this in a private file so the indexer sees
          * the WHOLE document instead of only the first 8000 characters.
          */
         public String fullText = "";

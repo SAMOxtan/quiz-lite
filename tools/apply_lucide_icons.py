@@ -53,6 +53,7 @@ MAP = {
     "lock":        "lock",
     "chev-right":  "chevron-right",
     "chev-down":   "chevron-down",
+    "trash":       "trash-2",
 }
 
 CSS_OLD = ".ricon svg.i,.chev svg.i{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}"

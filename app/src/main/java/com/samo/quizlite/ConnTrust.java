@@ -10,7 +10,7 @@ import android.util.Log;
  * A profile that merely EXISTS is not configured, and a configured profile is
  * not verified until test_connection really reached the gateway. v0.12.3
  * introduced this for the WebView, but the native fallback screen
- * (MainActivity.updateModelStrip) still wrote "生效中" unconditionally --
+ * (the old native settings screen) still wrote "生效中" unconditionally --
  * the exact same class of bug on a different render path. Both now call here.
  *
  * The result lives in its own SharedPreferences file so a corrupt/legacy

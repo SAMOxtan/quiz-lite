@@ -108,27 +108,10 @@ public final class ThemeColors {
         return g;
     }
 
-    /** Apply the resolved brand to the standard views of either screen. */
+    /** v0.12.5: all native UI pages were removed, so there are no XML views
+     *  to tint. Kept as a no-op for callers that still resolve the ramp. */
     public static void apply(Activity a, float headerRadiusDp) {
-        // Purely cosmetic. Wrapped as a whole so a missing view id, an OEM
-        // GradientDrawable quirk or a bad colour ramp can never abort onCreate.
-        try {
-            Brand b = resolve(a);
-            View header = a.findViewById(R.id.header);
-            if (header != null) header.setBackground(headerRamp(b, headerRadiusDp, a));
-
-            View save = a.findViewById(R.id.save);
-            if (save != null) save.setBackground(solid(b.center, 14, a));
-
-            View sub = a.findViewById(R.id.header_sub);
-            if (sub instanceof TextView) ((TextView) sub).setTextColor(b.headerSub);
-
-            View caption = a.findViewById(R.id.brand_caption);
-            if (caption instanceof TextView) ((TextView) caption).setTextColor(b.headerSub);
-
-            View accentText = a.findViewById(R.id.accent_text);
-            if (accentText instanceof TextView) ((TextView) accentText).setTextColor(b.accent);
-        } catch (Throwable ignored) {}
+        try { resolve(a); } catch (Throwable ignored) {}
     }
 
     /**

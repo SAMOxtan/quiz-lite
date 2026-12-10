@@ -2,6 +2,7 @@ package com.samo.quizlite;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -33,7 +34,7 @@ import java.util.Map;
  *     Every other request is answered with a local 404; no network is used.
  *   - Local file / content / cross-origin file access are all disabled.
  *   - Exactly one bridge object with four @JavascriptInterface methods.
- *   - WebView creation failure -> crash log + native MainActivity fallback.
+ *   - WebView creation failure -> crash log + diagnostics screen.
  *
  * The cross-app answer card (QuizOverlay / OverlayPreview) stays native: a
  * WebView in a SYSTEM_ALERT_WINDOW would add cold-start latency, transparent
@@ -47,8 +48,10 @@ public final class WebUiActivity extends Activity {
     private static final String ASSET_DIR = "webui/";
     private static final byte[] EMPTY = new byte[0];
 
+    private static final int REQ_FILE = 71;
     private WebView web;
     private HybridBridge bridge;
+    private String pendingKind = "", pendingCb = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,7 +66,10 @@ public final class WebUiActivity extends Activity {
             bridge = new HybridBridge(this, this::deliver);
             web.addJavascriptInterface(bridge, "QL");
             web.setWebViewClient(new LocalClient());
-            web.loadUrl(ORIGIN + "index.html");
+            String extraView = null;
+            try { extraView = getIntent().getStringExtra("ql_view"); } catch (Throwable ignored) {}
+            web.loadUrl(ORIGIN + "index.html"
+                    + (extraView != null && !extraView.isEmpty() ? "?view=" + extraView : ""));
         } catch (Throwable t) {
             fallbackToNative(t);
         }
@@ -241,8 +247,8 @@ public final class WebUiActivity extends Activity {
             "document.getElementById('backBtn').click();" +
             "if(hv.hidden) throw new Error('home views not restored after back');" +
             "document.querySelector('[data-view=\"data\"]').click();" +
-            "if(!document.getElementById('view-data').classList.contains('ql-swipe-next'))" +
-            " throw new Error('CSS tab animation class not applied');" +
+            "if(!/ql-(from-next|prep|run)/.test(document.getElementById('view-data').className))" +
+            " throw new Error('v0.12.5 CSS transition state not applied');" +
             "document.querySelector('[data-view=\"answer\"]').click();" +
             "var visible=document.getElementById('scroll').innerText;" +
             "['4 个库','23 片段','员工手册.docx','128 条'].forEach(function(b){" +
@@ -250,9 +256,9 @@ public final class WebUiActivity extends Activity {
             "var pill=document.getElementById('modelPill');" +
             "if(!pill || (pill.textContent.indexOf('生效中')>=0 && !S.connOk))" +
             " throw new Error('model claims verified without a connection test');" +
-            "if(!document.getElementById('applyAppearance')) throw new Error('apply button missing');" +
+            "if(document.getElementById('applyAppearance')) throw new Error('v0.12.5 apply button must be GONE');" +
             "if(!document.getElementById('kbPluginProgress')) throw new Error('plugin progress missing');" +
-            "QL.log('WEBUI_STATE_OK tabbars+animation+data+status+apply verified');" +
+            "QL.log('WEBUI_STATE_OK tabbars+transition+data+status+live-apply verified');" +
             "}catch(e){QL.log('WEBUI_STATE_FAILED '+e);}" +
             // ---- v0.12.4 POST-MORTEM HARDENING PROBE ----
             "try{" +
@@ -271,6 +277,34 @@ public final class WebUiActivity extends Activity {
             "document.getElementById('backBtn').click();" +
             "QL.log('WEBUI_HARDEN_OK no demo data, no key leak, all rows wired');" +
             "}catch(e){QL.log('WEBUI_HARDEN_FAILED '+e);}" +
+            // ---- v0.12.5 UI REWORK PROBE ----
+            "try{" +
+            "var ind=document.getElementById('segInd');" +
+            "if(!ind) throw new Error('transform-driven seg indicator missing');" +
+            "document.querySelector('[data-view=\"data\"]').click();" +
+            "if(!ind.style.transform || ind.style.transform.indexOf('translate3d')<0)" +
+            " throw new Error('seg indicator not moved by transform');" +
+            "document.querySelector('[data-view=\"answer\"]').click();" +
+            "if(document.querySelectorAll('.select3').length!==3)" +
+            " throw new Error('unified select3 rows missing');" +
+            "document.querySelector('[data-sheet=\"dismiss\"]').click();" +
+            "if(document.querySelectorAll('#sheetOpts .opt3').length<5)" +
+            " throw new Error('unified opt3 options missing');" +
+            "document.getElementById('dlgCancel').click();" +
+            "var chips=document.querySelectorAll('[data-chip=\"color\"]');" +
+            "if(chips.length!==2) throw new Error('accent must be 跟随主题 / 自定义');" +
+            "chips[1].click();" +
+            "if(!document.getElementById('cpSv')) throw new Error('colour panel did not open');" +
+            "document.getElementById('dlgCancel').click();" +
+            "var fp=document.getElementById('fPrompt');" +
+            "if(fp&&fp.tagName!=='TEXTAREA') throw new Error('system prompt not multiline');" +
+            "var pr=document.querySelector('#profileList .radio');" +
+            "if(pr&&getComputedStyle(pr,'::before').content==='none')" +
+            " throw new Error('radio circle still invisible');" +
+            "if(!document.querySelector('[data-del-profile]'))" +
+            " throw new Error('per-row red delete icon missing');" +
+            "QL.log('WEBUI_V5_OK indicator+transition+select3+opt3+colour+radio+delete');" +
+            "}catch(e){QL.log('WEBUI_V5_FAILED '+e);}" +
 
             "})()";
 
@@ -313,17 +347,50 @@ public final class WebUiActivity extends Activity {
     }
 
     private void fallbackToNative(Throwable t) {
+        // There is NO native UI page any more. A WebView kernel failure is a
+        // fatal host condition: record it and show the pure-platform safe
+        // screen instead of silently opening a second, divergent settings UI.
         try { CrashLog.record(this, t); } catch (Throwable ignored) {}
-        try {
-            if (bridge != null) bridge.shutdown();
-            if (web != null) web.destroy();
-        } catch (Throwable ignored) {}
-        try {
-            startActivity(new Intent(this, MainActivity.class));
-        } catch (Throwable t2) {
-            try { CrashLog.record(this, t2); } catch (Throwable ignored) {}
-        }
+        try { CrashLog.showSafeScreen(this, "无法加载界面",
+                "WebView 内核不可用，已记录诊断信息。\n" + t); }
+        catch (Throwable ignored) {}
         finish();
+    }
+
+    /** SAF picker: the WebUI is the ONLY UI; the system file picker is a
+     *  system Activity, not one of our own native pages. */
+    void openFilePicker(String kind, String cbId) {
+        pendingKind = kind == null ? "" : kind;
+        pendingCb = cbId == null ? "" : cbId;
+        Intent i;
+        if ("kb_export_snapshot".equals(pendingKind)) {
+            i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/octet-stream");
+            i.putExtra(Intent.EXTRA_TITLE, "quizlite-index.msk3");
+        } else {
+            i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if ("kb_import_file".equals(pendingKind)) {
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "text/*", "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/msword", "application/octet-stream"});
+            }
+        }
+        startActivityForResult(i, REQ_FILE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE || bridge == null) return;
+        Uri uri = (resultCode == RESULT_OK && data != null) ? data.getData() : null;
+        bridge.onFileResult(pendingKind, pendingCb, uri);
+        pendingKind = ""; pendingCb = "";
     }
 
     @Override

@@ -100,8 +100,8 @@ i_launch = mf.find('android.intent.category.LAUNCHER')
 i_main = mf.find('android:name=".MainActivity"')
 check(i_safe >= 0 and i_launch > i_safe, "LAUNCHER is not on SafeModeActivity")
 check(i_main < 0 or i_launch < i_main, "MainActivity must not own the LAUNCHER")
-check(re.search(r'android:name="\.MainActivity"\s*\n\s*android:exported="false"', mf) is not None,
-      "MainActivity must not be exported")
+check('.MainActivity' not in mf,
+      "no native MainActivity may be registered (WebView is the only UI)")
 
 # ---------------------------------------------------------------- 4. crash-loop guards
 crash = read(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/CrashLog.java"))
@@ -118,15 +118,25 @@ inst = app.find("CrashLog.install(this)")
 check(sup >= 0 and inst > sup,
       "QuizApp MUST call super.onCreate() before installing the crash handler")
 
-main = read(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/MainActivity.java"))
-check("getWindow().getDecorView().post" not in main,
-      "MainActivity must not post a crash dialog to DecorView")
-check("private void setupFull()" in main, "MainActivity startup must be isolated in setupFull()")
-check("CrashLog.readIfCurrent(this)" in main, "MainActivity must read the crash log")
+# v0.12.5: the WebView is the ONLY UI. No native page may be resurrected.
+for gone in ("MainActivity.java", "KnowledgeActivity.java",
+             "HistoryActivity.java", "FilterActivity.java"):
+    check(not os.path.isfile(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite", gone)),
+          "native UI page was resurrected: " + gone)
+mf = read(os.path.join(ROOT, "app/src/main/AndroidManifest.xml"))
+for gone in (".MainActivity", ".KnowledgeActivity", ".HistoryActivity", ".FilterActivity"):
+    check(gone not in mf, "Manifest registered a native UI page: " + gone)
+
+host = read(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/WebUiActivity.java"))
+check("CrashLog.showSafeScreen" in host and "REQ_FILE" in host,
+      "WebUiActivity must own the diagnostics fallback and the SAF picker")
+check("openFilePicker" in host and "onActivityResult" in host,
+      "WebUiActivity must host the system file picker for the HTML KB")
 
 safe = read(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"))
 check("setContentView(R.layout" not in safe, "SafeModeActivity must not inflate an XML layout")
-check("MainActivity.class" in safe, "SafeModeActivity must forward to MainActivity")
+check("WebUiActivity.class" in safe, "SafeModeActivity must forward to the WebUI")
+check("MainActivity.class" not in safe, "SafeModeActivity must NOT fall back to a native page")
 
 # ---------------------------------------------------------------- 5. platform API guards
 theme = read(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/ThemeColors.java"))
@@ -161,7 +171,10 @@ for p in sources("app/src/main/res/layout/*.xml"):
         im = ID.search(m.group(2))
         if im:
             layout_tags[im.group(1)] = m.group(1).split(".")[-1]
-check(len(layout_tags) > 50, "layout id table looks empty (%d ids)" % len(layout_tags))
+# All UI is HTML (assets/webui) or programmatic Views (overlay / safe
+# screen). There are deliberately ZERO inflated XML layouts now.
+check(len(layout_tags) == 0,
+      "native UI pages were removed; no XML layout should remain (%d ids)" % len(layout_tags))
 
 typed_refs = 0
 for p in sources("app/src/main/java/com/samo/quizlite/*.java"):
@@ -182,7 +195,8 @@ for p in sources("app/src/main/java/com/samo/quizlite/*.java"):
         check(typ == tag,
               "%s: field %s declared %s but R.id.%s is <%s> (ClassCastException at startup)"
               % (rel(p), field, typ, rid, tag))
-check(typed_refs > 20, "findViewById scan checked too few assignments (%d)" % typed_refs)
+check(typed_refs == 0,
+      "no XML layout exists, so findViewById(R.id...) must be gone (%d left)" % typed_refs)
 
 # ---------------------------------------------------------------- 7. R.id / R.* references
 declared = {"id": set(layout_tags), "layout": set(), "string": set(),

@@ -364,6 +364,152 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 [data-theme="dark"] .pill.warn{background:rgba(216,154,60,.18);color:#E8B968}
 .pill.off{background:var(--surface-2);color:var(--text-2)}
 
+
+/* ==========================================================================
+   v0.12.5 — researched animation + component refresh
+   Sources: web.dev animations guide, MDN CSS transitions, Lucide docs.
+   Only transform/opacity are animated; they stay on the compositor thread.
+   ========================================================================== */
+
+/* -- segmented tabs: transform-driven indicator, NO per-button shadow ------ */
+.seg{position:relative;isolation:isolate}
+.seg-ind{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;
+  width:calc((100% - 8px)/3);border-radius:var(--r-pill);
+  background:var(--surface);border:1px solid var(--line);
+  transform:translate3d(0,0,0);pointer-events:none;
+  transition:transform .24s cubic-bezier(.22,.61,.36,1);
+  will-change:transform;backface-visibility:hidden}
+.seg button{position:relative;z-index:1;background:transparent;
+  transition:color .18s ease-out;-webkit-tap-highlight-color:transparent}
+.seg button.on{background:transparent;color:var(--brand);box-shadow:none}
+.seg button:focus,.seg button:active,.seg button:focus-visible{
+  outline:none;box-shadow:none;background:transparent}
+.seg button:not(.on):hover{background:transparent;color:var(--text)}
+
+/* -- page transitions: CSS transition, interruptible / retargetable --------
+   A CSS transition retargets mid-flight; @keyframes restarts from zero on
+   every class change, which is what made rapid tab switching feel jerky.
+   will-change is added ONLY for the duration of the animation.              */
+#homeViews > .view{transform:translate3d(0,0,0);opacity:1;
+  transition:transform .22s cubic-bezier(.22,.61,.36,1),opacity .16s ease-out;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden}
+#homeViews > .view.ql-prep,#homeViews > .view.ql-drag{transition:none!important}
+#homeViews > .view.ql-from-next{transform:translate3d(8%,0,0);opacity:.3}
+#homeViews > .view.ql-from-prev{transform:translate3d(-8%,0,0);opacity:.3}
+#homeViews > .view.ql-run{transform:translate3d(0,0,0);opacity:1}
+#homeViews > .view.ql-will{will-change:transform,opacity}
+@media (prefers-reduced-motion:reduce){
+  #homeViews > .view,.seg-ind{transition-duration:.01ms!important}
+  #homeViews > .view.ql-from-next,#homeViews > .view.ql-from-prev{transform:none;opacity:.85}
+}
+
+/* -- select3: one clean row, used by ALL three dropdowns ------------------ */
+.select3{width:100%;min-height:52px;display:flex;align-items:center;
+  justify-content:space-between;gap:12px;padding:10px 0;
+  border:0;border-bottom:1px solid var(--line);background:transparent;
+  color:var(--text);font-family:inherit;text-align:left;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+.card .field:last-child .select3{border-bottom:0}
+.select3 .sel3-lab{font-size:14px;font-weight:600;color:var(--text)}
+.select3 .sel3-val{display:inline-flex;align-items:center;gap:8px;
+  min-height:34px;padding:0 10px 0 14px;border-radius:var(--r-pill);
+  background:var(--brand-soft);color:var(--brand);font-size:13px;font-weight:700;
+  border:1px solid transparent;transition:border-color .16s ease-out}
+.select3:hover .sel3-val{border-color:var(--brand)}
+.select3 .sel3-val svg.i{width:14px;height:14px;flex:none}
+.select3:active .sel3-val{transform:scale(.97)}
+
+/* -- opt3: one option-row style for EVERY bottom sheet ------------------- */
+.opt3{width:100%;min-height:56px;display:flex;align-items:center;gap:12px;
+  margin-bottom:4px;padding:8px 12px;border:0;border-radius:14px;
+  background:transparent;color:var(--text);font-family:inherit;text-align:left;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:background .16s ease-out}
+.opt3:hover{background:var(--surface-2)}
+.opt3.on{background:var(--brand-soft)}
+.opt3-radio{width:18px;height:18px;flex:none;border-radius:50%;
+  border:2px solid var(--line);box-sizing:border-box}
+.opt3.on .opt3-radio{border-color:var(--brand);
+  background:radial-gradient(circle,var(--brand) 0 4px,transparent 5px)}
+.opt3-body{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.opt3 .t{font-size:14px;font-weight:600}
+.opt3 .d{font-size:12px;color:var(--text-3)}
+.opt3.on .t{color:var(--brand)}
+.opt3-check{width:18px;height:18px;flex:none;color:var(--brand)}
+.opt3-check svg.i{width:18px;height:18px}
+
+/* -- accent: two chips + swatch ------------------------------------------ */
+.color-row{display:flex;align-items:center;gap:10px;margin-top:10px}
+.color-swatch{width:22px;height:22px;border-radius:8px;flex:none;
+  border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line);
+  background:var(--brand)}
+.color-hex{font-size:12px;font-weight:700;color:var(--text-2);
+  font-variant-numeric:tabular-nums;letter-spacing:.4px}
+.color-hint{font-size:11px;color:var(--text-3);margin-left:auto}
+
+/* -- colour picker (self-contained: no <input type=color> WebView gaps) --- */
+.cp{padding:2px 0 4px}
+.cp-sv{position:relative;height:170px;border-radius:16px;overflow:hidden;
+  border:1px solid var(--line);touch-action:none;cursor:crosshair;
+  background:linear-gradient(to top,#000,transparent),
+             linear-gradient(to right,#fff,hsl(230, 100%, 50%))}
+.cp-knob{position:absolute;width:18px;height:18px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.25);
+  transform:translate3d(-50%,-50%,0);pointer-events:none}
+.cp-hue{position:relative;height:16px;margin-top:14px;border-radius:999px;
+  touch-action:none;cursor:ew-resize;border:1px solid var(--line);
+  background:linear-gradient(to right,#f00 0%,#ff0 17%,#0f0 33%,#0ff 50%,
+             #00f 67%,#f0f 83%,#f00 100%)}
+.cp-hknob{position:absolute;top:-4px;width:12px;height:22px;border-radius:6px;
+  border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3);
+  transform:translate3d(-50%,0,0);pointer-events:none}
+.cp-foot{display:flex;align-items:center;gap:10px;margin-top:16px}
+.cp-prev{width:38px;height:38px;border-radius:12px;flex:none;
+  border:1px solid var(--line);background:#3B54C4}
+.cp-hex{flex:1;min-height:40px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--text);padding:8px 12px;font-size:14px;
+  font-family:inherit;font-weight:700;outline:none;text-transform:uppercase}
+.cp-hex:focus{border-color:var(--brand)}
+.cp-presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.cp-dot{width:28px;height:28px;border-radius:9px;border:2px solid transparent;
+  cursor:pointer;padding:0;flex:none}
+.cp-dot.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--surface)}
+.cp-apply{width:100%;margin-top:16px}
+
+/* -- multiline prompt ---------------------------------------------------- */
+.field textarea.input{display:block;min-height:92px;resize:vertical;
+  line-height:1.5;padding:11px 14px}
+
+/* -- radio: pseudo-element so it renders even with an empty <button> ------ */
+.radio::before{content:"";display:block;width:20px;height:20px;border-radius:50%;
+  border:2px solid var(--line);box-sizing:border-box}
+.radio.on::before{border-color:var(--brand);
+  background:radial-gradient(circle,var(--brand) 0 5px,transparent 6px)}
+.radio:hover::before{border-color:var(--brand)}
+.radio i{display:none}
+
+/* -- destructive row action ---------------------------------------------- */
+.icon-del{width:34px;height:34px;flex:none;margin-left:8px;padding:0;border:0;
+  border-radius:10px;background:rgba(192,88,76,.10);color:#C0584C;
+  display:grid;place-items:center;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:background .16s}
+.icon-del svg.i{width:17px;height:17px}
+.icon-del:hover{background:rgba(192,88,76,.20)}
+[data-theme="dark"] .icon-del{background:rgba(224,120,108,.14);color:#E0786C}
+
+
+/* -- #homeViews follows the finger during a swipe ------------------------ */
+#homeViews{transform:translate3d(0,0,0);
+  transition:transform .22s cubic-bezier(.22,.61,.36,1);
+  backface-visibility:hidden}
+#homeViews.ql-drag{transition:none}
+@media (prefers-reduced-motion:reduce){
+  #homeViews{transition-duration:.01ms!important}
+}
+/* -- sheets carrying forms ---------------------------------------------- */
+.sheet .field{margin:10px 0}
+.sheet .field textarea.input{min-height:104px}
+
 </style>
 </head>
 <body>
@@ -446,6 +592,12 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
 <symbol id="i-chev-right" viewBox="0 0 24 24">  <path d="m9 18 6-6-6-6" /></symbol>
 <!-- icon-source: Lucide/chevron-down (chevron-down.svg) -->
 <symbol id="i-chev-down" viewBox="0 0 24 24">  <path d="m6 9 6 6 6-6" /></symbol>
+<!-- icon-source: Lucide/trash-2 (trash-2.svg) -->
+<symbol id="i-trash" viewBox="0 0 24 24">  <path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
 </defs></svg>
 <div class="wrap">
 
@@ -473,6 +625,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <!-- ---------- HOME VIEWS ---------- -->
       <div id="homeViews">
         <div class="seg" id="seg">
+          <span class="seg-ind" id="segInd"></span>
           <button class="on" data-view="answer">服务</button>
           <button data-view="data">资料</button>
           <button data-view="appearance">外观</button>
@@ -544,22 +697,20 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <input class="input" id="alphaInput" type="range" min="40" max="100" value="78" style="padding:0;border:0;background:transparent;accent-color:var(--brand)">
               <div class="hintline" id="alphaLabel">78%</div></div>
             <div class="field"><label>自动收起</label>
-              <button class="select2" data-sheet="dismiss"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"></use></svg></span><span class="sel-body"><span class="sel-lab">自动收起时间</span><span class="cur" id="dismissCur">10 秒</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+              <button class="select3" data-sheet="dismiss"><span class="sel3-lab">自动收起时间</span><span class="sel3-val"><span class="cur" id="dismissCur">10 秒</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
           </div>
 
           <div class="group-title">触发按钮</div>
           <div class="card">
             <div class="field"><label>尺寸</label>
-              <button class="select2" data-sheet="size"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-rules"></use></svg></span><span class="sel-body"><span class="sel-lab">触发按钮直径</span><span class="cur" id="sizeCur">48 dp</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+              <button class="select3" data-sheet="size"><span class="sel3-lab">触发按钮直径</span><span class="sel3-val"><span class="cur" id="sizeCur">48 dp</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
             <div class="field"><label>形状</label>
               <div class="chips"><button class="chip" data-chip="shape">圆形</button>
                 <button class="chip" data-chip="shape">圆角方形</button></div></div>
             <div class="field"><label>配色</label>
               <div class="chips"><button class="chip" data-chip="color">跟随主题</button>
-                <button class="chip" data-chip="color">靛蓝</button>
-                <button class="chip" data-chip="color">青绿</button>
-                <button class="chip" data-chip="color">珊瑚</button>
-                <button class="chip" data-chip="color">紫罗兰</button></div></div>
+                <button class="chip" data-chip="color" id="colorCustom">自定义</button></div>
+              <div class="color-row" id="colorRow"><span class="color-swatch" id="colorSwatch"></span><span class="color-hex" id="colorHex">#3B54C4</span><span class="color-hint">点「自定义」打开取色面板</span></div></div>
           </div>
 
           <div class="group-title">主题</div>
@@ -569,7 +720,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="chip" data-chip="theme">深色</button></div>
           </div>
         
-    <div class="btnrow" style="margin-top:12px"><button class="btn primary full" id="applyAppearance">应用到悬浮窗</button></div> <p class="perm-note" id="applyHint" style="margin-top:8px">改动即时写入；点此刷新已显示的悬浮按钮与答案卡。</p>
+    <p class="perm-note" style="margin-top:8px">所有改动实时写入并立即刷新悬浮按钮与答案卡，无需额外操作。</p>
   </section>
 
         <!-- DATA -->
@@ -602,7 +753,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
         <div class="card" id="profileList">
 </div>
         <button class="btn secondary full" id="newProfile" style="margin-top:8px">＋ 新建配置</button>
-        <p class="perm-note">点配置前面的圆圈即可切换生效；点配置名称进入编辑。</p>
+        <p class="perm-note">点圆圈切换生效，点名称进入编辑，点右侧红色删除图标移除配置。</p>
 
         <div class="group-title" id="editTitle">编辑 · 工作配置</div>
         <div class="card" id="editCard">
@@ -620,9 +771,9 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="inner-sep"></div>
           <div class="inner-title">高级</div>
           <div class="field" style="margin-top:0"><label>超时</label>
-            <button class="select2" data-sheet="timeout"><span class="sel-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"></use></svg></span><span class="sel-body"><span class="sel-lab">请求超时</span><span class="cur" id="timeoutCur">30 秒</span></span><span class="sel-chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
+            <button class="select3" data-sheet="timeout"><span class="sel3-lab">请求超时</span><span class="sel3-val"><span class="cur" id="timeoutCur">30 秒</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg></span></button></div>
           <div class="field"><label for="fPrompt">系统提示词</label>
-            <input class="input" id="fPrompt" placeholder="可选：自定义系统提示词"></div>
+            <textarea class="input" id="fPrompt" rows="3" placeholder="可选：自定义系统提示词"></textarea></div>
 
           <div class="inner-sep"></div>
           <div class="inner-title">连通性</div>
@@ -637,7 +788,6 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
             <div class="d" id="connResultD" style="font-size:12px;color:var(--text-2);margin-top:4px"></div>
           </div>
         </div>
-        <div class="btnrow"><button class="btn text" id="delProfile">删除配置</button></div>
         <div style="height:80px"></div>
       </div>
 
@@ -692,7 +842,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
           <div class="card" id="kbList">
 </div>
           <div class="btnrow"><button class="btn primary" id="kbImport">导入资料</button>
-            <button class="btn secondary" id="kbNewGroup">新建分组</button></div>
+            <button class="btn secondary" id="kbNewGroup">新建资料</button></div>
 
           <div class="group-title">解析与索引</div>
           <div class="card">
@@ -703,7 +853,8 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <button class="mini primary" id="kbPluginMain">安装</button>
       <div class="plug-progress" id="kbPluginProgress" hidden><span class="plug-spin"></span><span id="kbPluginProgressText">准备中…</span></div>
 </div>
-            <div class="row" id="kbRebuild" style="cursor:pointer">
+            <div class="row" id="kbRag" style="cursor:pointer"><div class="body"><div class="t">检索片段数</div><div class="d" id="kbRagCur">每次参考 5 个片段</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
+          <div class="row" id="kbRebuild" style="cursor:pointer">
               <div class="body"><div class="t">重建索引</div>
                 <div class="d">仅重建有变化的文档</div></div><span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           </div>
@@ -717,6 +868,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
               <div class="t">导入快照</div><div class="d">会替换当前本地库</div></div>
               <span class="chev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-right"></use></svg></span></div>
           </div>
+          <div class="btnrow"><button class="btn text" id="kbClear" style="color:#C0584C">清空知识库与索引</button></div>
           <div style="height:30px"></div>
         </section>
 
@@ -775,8 +927,8 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <div id="sheetOpts"></div>
     </div>
     <div class="dialog" id="dialog">
-      <h3 id="dlgTitle">删除配置？</h3>
-      <p id="dlgBody">「工作配置」将从本机移除，知识库与历史不受影响。</p>
+      <h3 id="dlgTitle">确认操作</h3>
+      <p id="dlgBody"></p>
       <div class="actions"><button class="btn text" id="dlgCancel">取消</button>
         <button class="btn primary" id="dlgOk">删除</button></div>
     </div>

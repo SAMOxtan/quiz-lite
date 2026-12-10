@@ -1,3 +1,19 @@
+> **v0.12.5（2026-12-10）· 动画与交互重构 + 全部原生 UI 页删除**
+>
+> 联网核对了移动端动画最佳实践（web.dev / MDN / Android WebView 渲染流水线）后落地；并**删掉全部 4 个原生 UI Activity 与 8 个 XML 布局**，知识库 100% HTML 化。
+>
+> - **#1 / #6 丝滑动效**：只动 `transform` / `opacity`；从「每次重播的 `@keyframes`」换成**可中途重定向的 CSS transition**（220ms `cubic-bezier(.22,.61,.36,1)`），去掉强制同步 `offsetWidth` 重排；`will-change` 只在动画期间加、结束移除；`prefers-reduced-motion` 降级。tab 指示条改成**一条 transform 驱动的 `.seg-ind`**，点击与手指拖动共用同一状态；拖动时内容与指示条跟手阻尼位移，松手吸附。
+> - **#1 阴影残留**：`.seg button.on` 不再有 `box-shadow`，清除 tap-highlight / focus 阴影；视觉焦点全交给指示条。
+> - **#2 下拉栏**：「自动收起 / 尺寸 / 超时」三个下拉统一 `select3` 行式；**所有**底部弹层选项（含知识库、插件、模型、颜色）统一 `opt3`（radio + 选中态 + 勾），举一反三。
+> - **#3 配色**：只留「跟随主题 / 自定义」；自定义打开自绘取色面板（SV 方块 + 色相条 + HEX 输入 + 8 个预设，纯 JS，不依赖 `<input type=color>` 的 WebView 弹窗）。自定义色经 `accent_custom` 写入 `QuizPrefs`，贯穿 `OverlayPreview.Style` → 真实悬浮按钮。
+> - **#4 不透明度**：预览里的「答」按钮不再被钉在 `opacity:1`，与答案卡一起实时跟随滑块。
+> - **#5 实时生效**：删掉「应用到悬浮窗」按钮；`alpha` / `setting` / `accent` / `accent_custom` 写入时原生就 `rebuildOverlay()` + `onSettingsChanged()`。
+> - **#7 连接设置**：单选圈改用 `::before` 伪元素（空 `<button>` 也能画出来）；系统提示词改 `textarea`；删除按钮移到每行右侧、红色 Lucide `trash-2` 图标，点击弹框**点名确认「删除 xxx 配置？」**。
+> - **知识库不再跳原生页**：`MainActivity` / `KnowledgeActivity` / `HistoryActivity` / `FilterActivity` 及其布局**全部删除**；`open_native` 动作移除。导入资料、新建/编辑/删除资料、清空、RAG 片段数、快照导入导出全部在 HTML 子页完成，系统文件选择器由 `WebUiActivity` 的 SAF 无界面托管，结果走同一个 `__ql_cb` 通道。叠加层快捷入口改为 `ql_view` 深链到 HTML 子页。WebView 内核不可用时只剩崩溃诊断屏，不再有第二套界面。
+> - **删页后的悬空引用全扫**：四个 Activity 删掉后，`quiz_accessibility.xml` 的 `settingsActivity` 仍指向已删除的 `MainActivity`（系统无障碍设置点进去会崩）；已改指 `WebUiActivity`，并在契约 §19 加活代码级护栏——注释不计、Java `.class` / Manifest / 资源里任何一处指向已删类都直接构建失败。`ql_view` 深链也验了 JS 端确实消费。
+> - **验证**：契约 **699** / preflight 176 / 表面审计 **30/30 零 gap** / 真实 Chromium **88/88**（新增 10 条 v0.12.5 回归）/ 真 WebView 新增 `WEBUI_V5_OK` 硬闸门；56 个 Java、全部 XML/YAML/JS/Python 语法通过，发布 asset 两次生成字节幂等。
+> - `versionCode 37 / versionName 0.12.5`。main 仍为 v0.11.9，未改动。
+>
 > **v0.12.4（2026-12-10）· 复盘加固：举一反三清掉同类残留**
 >
 > 这轮没有新功能，只做复盘与全表面排查。结论：**前面几轮的问题不是孤立的 bug，而是 7 层系统性缺陷；按同一套根因全仓扫一遍，又查出 5 类用户没报的残留**，其中一个还是真功能缺失（`kbRebuild` / `kbExport` / `kbImportSnap` 三个可点击行有 switch case 但 `closest(TARGET)` 永远命中不到 —— 点了没反应）。详见交付的《根因复盘与全表面排查报告》。

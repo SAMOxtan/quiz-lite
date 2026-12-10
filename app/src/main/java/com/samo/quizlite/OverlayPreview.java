@@ -40,6 +40,7 @@ public final class OverlayPreview {
         public int sizeDp = TriggerStyle.SIZE_DEFAULT;
         public String shape = TriggerStyle.SHAPE_CIRCLE;
         public String colorMode = TriggerStyle.COLOR_BRAND;
+        public int customRgb = TriggerStyle.CUSTOM_DEFAULT;
         public int alpha = TriggerStyle.ALPHA_DEFAULT;
         public int cardTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
 
@@ -48,13 +49,15 @@ public final class OverlayPreview {
             t.sizeDp = s.triggerSizeDp;
             t.shape = s.triggerShape;
             t.colorMode = s.triggerColorMode;
+            t.customRgb = s.triggerCustomRgb;
             t.alpha = s.triggerAlpha;
             t.cardTextSp = s.cardButtonTextSp;
             return t;
         }
 
         public String key() {
-            return TriggerStyle.key(sizeDp, shape, colorMode, alpha) + "|" + cardTextSp;
+            return TriggerStyle.key(sizeDp, shape, colorMode, customRgb, alpha)
+                    + "|" + cardTextSp;
         }
     }
 
@@ -123,7 +126,8 @@ public final class OverlayPreview {
         int size = (int) (TriggerStyle.clampSize(style.sizeDp)
                 * c.getResources().getDisplayMetrics().density);
         int alpha = TriggerStyle.clampAlpha(style.alpha);
-        int fill = TriggerStyle.argb(style.colorMode, brandRgb, alpha);
+        int fill = TriggerStyle.argb(style.colorMode, brandRgb,
+                style.customRgb, alpha);
 
         GradientDrawable bg = new GradientDrawable();
         if (TriggerStyle.SHAPE_ROUNDED.equals(TriggerStyle.normaliseShape(style.shape))) {
@@ -164,7 +168,8 @@ public final class OverlayPreview {
         } else {
             bg.setShape(GradientDrawable.OVAL);
         }
-        bg.setColor(TriggerStyle.argb(style.colorMode, brandRgb, style.alpha));
+        bg.setColor(TriggerStyle.argb(style.colorMode, brandRgb,
+                style.customRgb, style.alpha));
         bg.setStroke((int) (2 * c.getResources().getDisplayMetrics().density),
                 Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
         b.setBackground(bg);

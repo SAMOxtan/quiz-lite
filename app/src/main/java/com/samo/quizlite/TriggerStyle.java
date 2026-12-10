@@ -28,18 +28,35 @@ public final class TriggerStyle {
     public static final String[] SHAPES = {SHAPE_CIRCLE, SHAPE_ROUNDED};
     public static final String[] SHAPE_LABELS = {"圆形", "圆角方形"};
 
-    /** "brand" follows the wallpaper/theme accent; the rest are fixed presets. */
+    /** v0.12.5: the accent UI offers exactly two choices -- follow the theme,
+     *  or a user-picked custom colour. Presets are still available as quick
+     *  swatches inside the colour panel, but are not separate modes. */
     public static final String COLOR_BRAND = "brand";
-    public static final String[] COLOR_MODES = {"brand", "indigo", "teal", "coral", "violet"};
-    public static final String[] COLOR_LABELS = {"跟随主题", "靛蓝", "青绿", "珊瑚", "紫罗兰"};
-    /** RGB (no alpha) for the four fixed presets; brand is resolved at runtime. */
-    public static final int[] COLOR_RGB = {
-            0x000000, // brand placeholder -- caller supplies ThemeColors.Brand.center
-            0x5C6BC0, // indigo
-            0x00897B, // teal
-            0xEF6C5A, // coral
-            0x7E57C2  // violet
-    };
+    public static final String COLOR_CUSTOM = "custom";
+    public static final String[] COLOR_MODES = {COLOR_BRAND, COLOR_CUSTOM};
+    public static final String[] COLOR_LABELS = {"跟随主题", "自定义"};
+    public static final int CUSTOM_DEFAULT = 0x3B54C4;
+
+    public static int normaliseCustom(int rgb) {
+        int c = rgb & 0xFFFFFF;
+        return c == 0 ? CUSTOM_DEFAULT : c;
+    }
+
+    public static String customHex(int rgb) {
+        return String.format("#%06X", normaliseCustom(rgb));
+    }
+
+    /** Parse "#RRGGBB" (with or without '#'); falls back on malformed input. */
+    public static int parseHex(String hex, int fallback) {
+        if (hex == null) return fallback;
+        try {
+            String h = hex.trim().replace("#", "");
+            if (h.length() != 6) return fallback;
+            return normaliseCustom(Integer.parseInt(h, 16));
+        } catch (Throwable t) {
+            return fallback;
+        }
+    }
 
     public static int clampSize(int dp) {
         return Math.max(SIZE_MIN, Math.min(SIZE_MAX, dp));
@@ -79,8 +96,7 @@ public final class TriggerStyle {
     }
 
     public static String normaliseColor(String s) {
-        if (s == null) return COLOR_BRAND;
-        for (String m : COLOR_MODES) if (m.equals(s)) return m;
+        if (COLOR_CUSTOM.equals(s)) return COLOR_CUSTOM;
         return COLOR_BRAND;
     }
 
@@ -96,13 +112,21 @@ public final class TriggerStyle {
 
     /** RGB for a mode; brand uses the runtime accent passed in. */
     public static int rgb(String mode, int brandRgb) {
-        int i = indexOfColor(mode);
-        return i == 0 ? (brandRgb & 0xFFFFFF) : (COLOR_RGB[i] & 0xFFFFFF);
+        return rgb(mode, brandRgb, CUSTOM_DEFAULT);
+    }
+
+    public static int rgb(String mode, int brandRgb, int customRgb) {
+        return COLOR_CUSTOM.equals(normaliseColor(mode))
+                ? normaliseCustom(customRgb) : (brandRgb & 0xFFFFFF);
     }
 
     /** Full ARGB used by GradientDrawable.setColor(). */
     public static int argb(String mode, int brandRgb, int alpha) {
-        int c = rgb(mode, brandRgb);
+        return argb(mode, brandRgb, CUSTOM_DEFAULT, alpha);
+    }
+
+    public static int argb(String mode, int brandRgb, int customRgb, int alpha) {
+        int c = rgb(mode, brandRgb, customRgb);
         return androidArgb(clampAlpha(alpha), (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
     }
 
@@ -117,7 +141,12 @@ public final class TriggerStyle {
 
     /** Change-detection key for QuizOverlay: rebuild the window only when style actually changed. */
     public static String key(int size, String shape, String color, int alpha) {
+        return key(size, shape, color, CUSTOM_DEFAULT, alpha);
+    }
+
+    public static String key(int size, String shape, String color, int customRgb, int alpha) {
         return clampSize(size) + "|" + normaliseShape(shape) + "|"
-                + normaliseColor(color) + "|" + clampAlpha(alpha);
+                + normaliseColor(color) + "|" + normaliseCustom(customRgb)
+                + "|" + clampAlpha(alpha);
     }
 }

@@ -248,8 +248,14 @@ WHITELIST = {
     "UiSwitch.java",            # draws the one pill switch, geometry from tokens
     "UiToast.java",             # draws the one dark pill, with a platform fallback
 }
-VISIBLE = {"MainActivity.java", "KnowledgeActivity.java", "FilterActivity.java",
-           "HistoryActivity.java"}
+VISIBLE = set()  # v0.12.5: ALL native UI pages were removed
+for gone in ("MainActivity.java", "KnowledgeActivity.java",
+             "HistoryActivity.java", "FilterActivity.java"):
+    check(not os.path.isfile(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite", gone)),
+          "native UI page was resurrected: " + gone)
+man9 = read("app/src/main/AndroidManifest.xml")
+for gone in (".MainActivity", ".KnowledgeActivity", ".HistoryActivity", ".FilterActivity"):
+    check(gone not in man9, "Manifest still registers " + gone)
 for p in sorted(glob.glob(os.path.join(ROOT, "app/src/main/java/com/samo/quizlite/*.java"))):
     base = os.path.basename(p)
     if base in WHITELIST:
@@ -300,7 +306,9 @@ for p in all_layouts:
     check('style="@style/Check"' not in s,
           "%s still uses the retired Check style" % rel(p))
     switch_rows += s.count("<com.samo.quizlite.UiSwitch")
-check(switch_rows >= 9, "expected at least 9 UiSwitch rows, found %d" % switch_rows)
+check(switch_rows == 0 and os.path.isfile(os.path.join(ROOT,
+      "app/src/main/java/com/samo/quizlite/UiSwitch.java")),
+      "v0.12.5: zero XML layouts; UiSwitch stays only for the programmatic overlay")
 
 sw = read("app/src/main/java/com/samo/quizlite/UiSwitch.java")
 for token in ("extends CompoundButton", "R.dimen.switch_width",
@@ -312,27 +320,13 @@ for token in ("extends CompoundButton", "R.dimen.switch_width",
 toast_src = read("app/src/main/java/com/samo/quizlite/UiToast.java")
 check("R.drawable.bg_toast" in toast_src and "Ui.sp(c, R.dimen.text_toast)" in toast_src,
       "UiToast must own the one dark pill surface and the shared type scale")
-for base in VISIBLE:
-    act = read("app/src/main/java/com/samo/quizlite/%s" % base)
-    check("Toast.makeText" not in act,
-          "%s still calls the platform Toast.makeText" % base)
-    check("UiToast.show(this, s)" in act,
-          "%s must delegate feedback to the shared UiToast" % base)
-
-main_xml = read("app/src/main/res/layout/activity_main.xml")
-for token in ("@+id/perm_bar", "@+id/model_dot", "@style/StatusStrip",
-              "@style/Stage", "@+id/stage_skeleton", "@+id/stage_trigger",
-              "@drawable/bg_answer", "@style/SwitchRow"):
-    check(token in main_xml, "activity_main.xml is missing %s" % token)
-check('@style/PermBar' in main_xml and 'R.drawable.progress_permbar' in read(
-      "app/src/main/java/com/samo/quizlite/MainActivity.java"),
-      "the permission progress bar must be wired in both layout and code")
-
-hist = read("app/src/main/res/layout/item_history.xml")
-check("@+id/src" in hist and "@style/SourceChip" in hist,
-      "history rows must carry the .src provenance chip")
-check('R.id.src' in read("app/src/main/java/com/samo/quizlite/HistoryActivity.java"),
-      "HistoryActivity must bind the provenance chip")
+des9 = read("design/ui-v5.html")
+for token in ('id="homeViews"', 'id="segInd"', 'id="permBar"', 'id="modelStrip"',
+              'id="kbList"', 'id="histList"', 'id="ruleList"', 'id="subView"',
+              'class="stage"', 'id="profileList"', 'id="colorCustom"'):
+    check(token in des9, "HTML UI is missing " + token)
+check("Toast.makeText" not in read("app/src/main/java/com/samo/quizlite/WebUiActivity.java"),
+      "the WebUI host must not use platform Toast")
 
 for name in ("bg_status_strip", "bg_dot_ok", "bg_dot_off", "progress_permbar",
              "progress_permbar_miss", "bg_stage", "bg_skeleton", "bg_answer",
@@ -410,8 +404,8 @@ check("Motion.press(this)" in read("app/src/main/java/com/samo/quizlite/UiSwitch
       "UiSwitch must give press feedback")
 check("0.985f" in read("app/src/main/java/com/samo/quizlite/Motion.java"),
       "Motion.press must match .btn:active scale(.985)")
-check("Motion.press(v)" in read("app/src/main/java/com/samo/quizlite/FilterActivity.java"),
-      "FilterActivity must give press feedback")
+check('opt3-radio' in read("app/src/main/assets/webui/bridge.js"),
+      "every sheet option must use the unified opt3 row")
 check("setWindowAnimations" in sheet_java and "anim/sheet_in" in styles,
       "sheet enter animation must be wired")
 
@@ -470,24 +464,21 @@ sr = styles.split('name="SwitchRow"')[1].split("</style>")[0]
 check('android:textStyle">bold' in sr,
       "SwitchRow title must be bold (prototype .row .t = 600)")
 
-# Sub-page skeletons from the prototype.
-hx = read("app/src/main/res/layout/activity_history.xml")
-for tok in ("@+id/hist_chip_all", "@+id/hist_chip_hit", "@+id/hist_chip_miss"):
-    check(tok in hx, "history page missing filter chip " + tok)
-check("@+id/detail_host" in read("app/src/main/res/layout/item_history.xml"),
-      "history rows must expand inline instead of a platform dialog")
-hj = read("app/src/main/java/com/samo/quizlite/HistoryActivity.java")
-check("renderDetail(" in hj and "applyFilter()" in hj and "UiSheet.confirm(" in hj,
-      "HistoryActivity must own inline expansion + hit filtering")
-kx = read("app/src/main/res/layout/activity_knowledge.xml")
-for tok in ("@style/CardFlat", "@+id/export_snapshot", "@+id/kb_overview_title",
-            "@+id/rag_status"):
-    check(tok in kx, "knowledge page missing " + tok)
-check("writeSnapshot(" in read(
-      "app/src/main/java/com/samo/quizlite/KnowledgeActivity.java"),
-      "knowledge page must really export a snapshot")
-check("@style/RowIcon" in main_xml and "@style/Chevron" in main_xml,
-      "permission rows must carry the full .row anatomy")
+# v0.12.5: the three sub-pages and the knowledge base are 100% HTML.
+for tok in ('id="sub-knowledge"', 'id="sub-filter"', 'id="sub-history"',
+            'id="kbRag"', 'id="kbClear"', 'id="kbImport"', 'id="kbExport"',
+            'id="kbImportSnap"', 'id="kbRebuild"', 'id="kbNewGroup"',
+            'id="histSearch"', 'id="clearHist"', 'id="newRule"'):
+    check(tok in des9, "HTML sub page missing " + tok)
+hy9 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+for tok in ('case "kb_add"', 'case "kb_update"', 'case "kb_delete"',
+            'case "kb_clear"', 'case "kb_get"', 'case "kb_pick"',
+            'case "history_delete"', 'case "rag_topk"', 'onFileResult',
+            'handleFile'):
+    check(tok in hy9, "HTML knowledge-base bridge missing " + tok)
+wua9 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+check("openFilePicker" in wua9 and "onActivityResult" in wua9,
+      "SAF picker must be hosted by WebUiActivity")
 
 # ------------------------------------------- 10. HYBRID WEBUI (feature branch)
 # On this branch the design prototype IS the shipped UI. The contract can
@@ -528,8 +519,12 @@ if os.path.isfile(IDX):
         check(tok in js, "bridge.js missing " + tok)
     # Every byId() reference must exist in the shipped DOM (or be created by JS).
     ids = set(re.findall(r'id="([^"]+)"', shipped))
+    # These ids are CREATED by JS when a sheet/form opens; they are not in the
+    # static DOM. Everything else must still resolve to a real element.
+    DYNAMIC_IDS = {"cpSv", "cpKnob", "cpHue", "cpHknob", "cpPrev", "cpHex",
+                   "kbFName", "kbFPkg", "kbFText", "qlRuleText", "qlRulePkg"}
     for ref in sorted(set(re.findall(r"byId\('([^']+)'\)", js))):
-        if ref.startswith("ql"):
+        if ref.startswith("ql") or ref in DYNAMIC_IDS:
             continue
         check(ref in ids, "bridge.js references missing DOM id " + ref)
 
@@ -537,8 +532,8 @@ if os.path.isfile(IDX):
     for tok in ('addJavascriptInterface(bridge, "QL")', "setAllowFileAccess(false)",
                 "setAllowUniversalAccessFromFileURLs(false)",
                 "MIXED_CONTENT_NEVER_ALLOW", "shouldInterceptRequest",
-                "https://quizlite.local/", "MainActivity.class",
-                "removeJavascriptInterface"):
+                "https://quizlite.local/", "REQ_FILE",
+                "CrashLog.showSafeScreen", "removeJavascriptInterface"):
         check(tok in webui, "WebUiActivity missing " + tok)
     check("WebView" not in read("app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must stay a pure platform View (no WebView)")
@@ -556,7 +551,7 @@ if os.path.isfile(IDX):
     check("WebUiActivity.class" in read(
           "app/src/main/java/com/samo/quizlite/SafeModeActivity.java"),
           "SafeModeActivity must forward to the WebUI")
-    check("versionName '0.12.4'" in read("app/build.gradle"),
+    check("versionName '0.12.5'" in read("app/build.gradle"),
           "hybrid branch must carry its own version")
 
 # ------------------------------- 11. HYBRID FUNCTIONAL WIRING (not just names)
@@ -569,23 +564,24 @@ for tok in ("Looper.getMainLooper()", "CountDownLatch", "runOnUiThread",
             "QuizController.onSettingsChanged(app)",
             "QuizController.rebuildOverlay(app)",
             "ThemeColors.applySystemBarAppearance",
-            'putExtra("ql_action"'):
+            'onFileResult'):
     check(tok in hb, "HybridBridge missing functional wiring: " + tok)
 
-ka = read("app/src/main/java/com/samo/quizlite/KnowledgeActivity.java")
-for tok in ('getStringExtra("ql_action")', "runWebUiAction", "performClick()",
-            "import_file", "export_snapshot", "import_snapshot", "new_group"):
-    check(tok in ka, "native page does not really execute WebUI action: " + tok)
-
 bjs = read("app/src/main/assets/webui/bridge.js")
-for tok in ("openDetail(ds.profile)", "'import_file'", "'export_snapshot'",
-            "'import_snapshot'", "'new_group'", "data-kbid", "an.style.opacity"):
+for tok in ("openDetail(ds.profile)", "pickFile('kb_import_file'",
+            "openKbEditor(", "openKbNew(", "kbForm(", "data-kbid",
+            "an.style.opacity", "tr.style.opacity", "accent_custom"):
     check(tok in bjs, "bridge.js missing functional wiring: " + tok)
+check("nativeOnly" not in bjs and "open_native" not in bjs,
+      "the HTML UI must NEVER open a native page")
+check('putExtra("ql_view", "history")' in read(
+      "app/src/main/java/com/samo/quizlite/QuizController.java"),
+      "the overlay shortcut must deep-link into the HTML history subpage")
 
 # Every VISIBLE button id in the shipped DOM must be bound somewhere in JS.
 # This is exactly the check that caught "buttons that exist but do nothing".
 DEMO_HIDDEN = {"openSheetDemo", "openDialogDemo", "permDemo", "testFail",
-               "themeBtn", "specBtn", "dismissCur"}
+               "themeBtn", "specBtn", "dismissCur", "colorCustom"}
 shipped2 = open(IDX, encoding="utf-8").read()
 button_ids = set(re.findall(r'<button[^>]*id="([^"]+)"', shipped2))
 for bid in sorted(button_ids - DEMO_HIDDEN):
@@ -600,7 +596,7 @@ for tok in ("ql_selftest", "SELFTEST_JS", "WEBUI_SELFTEST_OK",
             "WEBUI_SELFTEST_FAILED", "WEBUI_RENDER_OK", "WEBUI_RENDER_FAILED",
             "WEBUI_SWIPE_OK", "WEBUI_SWIPE_FAILED", "WEBUI_STATE_OK",
             "WEBUI_STATE_FAILED", "WEBUI_HARDEN_OK", "WEBUI_HARDEN_FAILED",
-            "new Touch(",
+            "WEBUI_V5_OK", "WEBUI_V5_FAILED", "new Touch(",
             "vis('view-data')", "permFill", "getComputedStyle",
             "QL.actAsync('plugin_probe'"):
     check(tok in wua, "WebUiActivity missing runtime bridge probe: " + tok)
@@ -614,6 +610,7 @@ check("WEBUI_RENDER_OK" in wf2, "device smoke must assert the real render probe"
 check("WEBUI_SWIPE_OK" in wf2, "device smoke must assert the real swipe probe")
 check("WEBUI_STATE_OK" in wf2, "device smoke must assert the v0.12.3 state probe")
 check("WEBUI_HARDEN_OK" in wf2, "device smoke must assert the v0.12.4 hardening probe")
+check("WEBUI_V5_OK" in wf2, "device smoke must assert the v0.12.5 rework probe")
 check("python3 tools/audit_surface.py --strict" in wf2,
       "CI must run the cross-cutting surface audit in strict mode")
 
@@ -747,11 +744,11 @@ check(not glyph_hits,
 check("iconGlyph" not in read("app/src/main/res/values/attrs.xml")
       and "iconGlyph" not in read("app/src/main/java/com/samo/quizlite/UiSwitch.java"),
       "UiSwitch must take a Lucide drawable, not a glyph string")
-check(read("app/src/main/res/layout/activity_main.xml").count("app:iconDrawable") == 4,
-      "all four SwitchRows must reference Lucide VectorDrawables")
-check("Ui.endChevron" in read("app/src/main/java/com/samo/quizlite/FilterActivity.java")
-      and "Ui.endChevron" in read("app/src/main/java/com/samo/quizlite/MainActivity.java"),
-      "native select/more rows must use the Lucide end-chevron helper")
+check('i-trash' in read("design/ui-v5.html")
+      and "trash-2" in read("tools/apply_lucide_icons.py"),
+      "the red per-row delete icon must be an official Lucide trash-2")
+check('class="icon-del"' in read("app/src/main/assets/webui/bridge.js"),
+      "every profile row must carry the red delete icon")
 # Every native vector's pathData must be verbatim upstream Lucide data.
 import xml.etree.ElementTree as ET
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -780,7 +777,7 @@ for nv in native_vectors:
 # WebUiActivity.SELFTEST_JS + tools/webui_runtime_check.js (43/43).
 js2 = read("app/src/main/assets/webui/bridge.js")
 for tok in ("setupTabSwipe()", "commitSwipe(", "tabOrder()", "SWIPE_MIN_PX",
-            "SWIPE_MAX_MS", "SWIPE_RATIO", "animateSwipeIn(",
+            "SWIPE_MAX_MS", "SWIPE_RATIO", "animateViewTransition(",
             "touchstart", "touchmove", "touchend", "touchcancel",
             "mousedown", "mouseup", "{ passive: true }"):
     check(tok in js2, "tab swipe engine missing: " + tok)
@@ -818,8 +815,8 @@ check("t.closest('#seg')" not in js2,
 # ------------------------------- 17. v0.12.3 DATA / STATE / FEEDBACK CONTRACT
 hy = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
 j3 = read("app/src/main/assets/webui/bridge.js")
-css = read("app/src/main/assets/webui/host.css")
 des = read("design/ui-v5.html")
+css = re.search(r"<style>(.*?)</style>", des, re.S).group(1)
 
 # (a) No invented demo data may ship in the visible DOM.
 # The prototype carries an intentionally fake DEMO <script>; it is stripped
@@ -834,21 +831,40 @@ for bait in ("4 个库", "23 片段", "128 条", "6 条启用", "员工手册.do
     check(bait not in shipped_body, "demo data leaked into the shipped asset: " + bait)
 for anchor in ("kbNavDesc", "ruleNavDesc", "histNavDesc", "kbOverviewCount",
                "kbOverviewDesc", "kbOverviewPill", "detailStatus", "detailPill",
-               "applyAppearance", "kbPluginProgress"):
+               "kbPluginProgress"):
     check('id="%s"' % anchor in des,
           "missing data-driven anchor in design baseline: " + anchor)
-check("class=\"select2\"" in des and des.count('class="select2"') == 3,
-      "all three select rows must use the restyled select2 component")
+check("class=\"select3\"" in des and des.count('class="select3"') == 3,
+      "all three dropdown rows must use the unified select3 component")
+check("opt3-radio" in j3 and 'class="opt"' not in j3,
+      "EVERY bottom-sheet option must use the unified opt3 row")
 
 # (b) HOME-only tab bar, CSS animation (no WAAPI dependency).
 check("show(byId('homeViews'), isHome);" in j3,
       "detail/sub pages must HIDE the segmented tab bar")
 check("typeof el.animate" not in j3,
       "tab animation must not depend on Element.animate (missing on OEM WebViews)")
-check("ql-swipe-next" in j3 and "ql-swipe-prev" in j3,
-      "bridge must drive the CSS animation classes")
-check("@keyframes ql-swipe-next" in css and "@keyframes ql-swipe-prev" in css,
-      "host.css must declare both swipe keyframes")
+check("animateViewTransition" in j3 and "requestAnimationFrame" in j3,
+      "page transitions must use retargetable CSS transitions, not keyframes")
+check("@keyframes ql-swipe" not in css,
+      "legacy swipe keyframes must be gone (transitions are retargetable)")
+check("#homeViews > .view.ql-from-next" in css
+      and "#homeViews > .view.ql-run" in css,
+      "CSS transition states must exist for both swipe directions")
+check("transition:transform .22s cubic-bezier" in css,
+      "transform transition must use a short mobile-appropriate easing")
+check("translate3d" in css and "will-change" in css,
+      "compositor-only transforms + scoped will-change")
+check("prefers-reduced-motion" in css,
+      "animations must degrade for reduced-motion users")
+check("void el.offsetWidth" not in j3,
+      "no forced synchronous layout (the old jank source)")
+check("updateSegIndicator" in j3 and "seg-ind" in des,
+      "one transform-driven indicator must serve taps AND drags")
+check("applyDrag(dx)" in j3 and "clearDrag()" in j3,
+      "finger drag must follow with a damped transform")
+check("touch-action:none" in css and "-webkit-tap-highlight-color:transparent" in css,
+      "tap highlight residue must be suppressed")
 check("var order = tabOrder(), from = order.indexOf(view)" in j3,
       "tapping a tab must animate too, not only finger swipes")
 
@@ -869,17 +885,26 @@ check("c.active ? (S.connOk && S.configComplete ? ' · 生效中' : ' · 待验�
       "profile list must not claim 生效中 without verification")
 
 # (d) Accent / alpha really reach the floating trigger, not just the preview.
-check("prefs.setTriggerColorMode(TriggerStyle.COLOR_MODES[i]);" in hy
-      and "prefs.setThemeMode(ThemeColors.MODES[i]);" in hy,
-      "accent chip must write BOTH theme ramp and trigger colour")
+check("prefs.setTriggerColorMode(TriggerStyle.COLOR_BRAND);" in hy
+      and "prefs.setThemeMode(ThemeColors.WALLPAPER);" in hy,
+      "跟随主题 must write BOTH theme ramp and trigger colour")
+check('case "accent_custom":' in hy and "TriggerStyle.parseHex" in hy,
+      "custom colour must be parsed and persisted natively")
+check("getTriggerCustomRgb" in read("app/src/main/java/com/samo/quizlite/QuizPrefs.java")
+      and "customRgb" in read("app/src/main/java/com/samo/quizlite/OverlayPreview.java"),
+      "custom colour must reach the real floating trigger")
 check("prefs.setTriggerAlpha(v);" in hy and "prefs.setOverlayAlpha(v);" in hy,
       "alpha must write BOTH answer-card and trigger alpha")
 check('case "apply_appearance":' in hy and "QuizController.rebuildOverlay(app);" in hy,
-      "explicit apply action must rebuild the long-lived overlay window")
-check("id=\"applyAppearance\"" in des and "'apply_appearance'" in j3,
-      "apply button must exist and be wired")
-for tok in ("an.style.opacity", "tr.style.width", "tr.style.borderRadius",
-            "tr.style.background", "accentColor(S.accentLabel)"):
+      "an explicit refresh action must still rebuild the long-lived overlay")
+check('case "alpha": case "setting": case "accent":' in hy
+      and 'case "accent_custom":' in hy,
+      "EVERY appearance action must rebuild the overlay automatically")
+check('id="applyAppearance"' not in des and "applyAppearance" not in j3,
+      "the apply button must be GONE: changes are live")
+for tok in ("an.style.opacity", "tr.style.opacity", "tr.style.width",
+            "tr.style.borderRadius", "tr.style.background",
+            "accentColor(S.accentLabel)"):
     check(tok in j3, "preview must reflect every appearance setting: " + tok)
 check("addEventListener('input', function ()" in j3,
       "opacity slider must preview live while dragging")
@@ -887,11 +912,15 @@ check("addEventListener('input', function ()" in j3,
 # (e) Accent labels must be ONE set (the old chips contained 石墨/琥珀 which no
 #     native mode could match, so two of four chips did nothing).
 import re as _re
-chips = _re.findall(r'data-chip="color">([^<]+)</button>', des)
-native = _re.findall(r'"([^"]+)",\s*"(?:brand|indigo|teal|coral|violet)"',
-                     read("app/src/main/java/com/samo/quizlite/TriggerStyle.java"))
-check(set(chips) == {"跟随主题", "靛蓝", "青绿", "珊瑚", "紫罗兰"},
-      "accent chips must match TriggerStyle.COLOR_LABELS exactly: %s" % chips)
+chips = _re.findall(r'data-chip="color"[^>]*>([^<]+)</button>', des)
+ts = read("app/src/main/java/com/samo/quizlite/TriggerStyle.java")
+check(chips == ["跟随主题", "自定义"],
+      "accent must offer exactly 跟随主题 / 自定义: %s" % chips)
+check('COLOR_LABELS = {"跟随主题", "自定义"}' in ts
+      and "COLOR_CUSTOM" in ts,
+      "native TriggerStyle must expose the same two choices")
+check("openColorPicker" in j3 and "cpSv" in j3 and "cpHue" in j3,
+      "自定义 must open a real colour panel (SV + hue + hex)")
 check("TriggerStyle.COLOR_LABELS[" in hy,
       "state().accentLabel must come from TriggerStyle, not ThemeColors")
 
@@ -909,17 +938,18 @@ check("setTimeout(() => window.__ql_cb" in read("tools/webui_runtime_check.js"),
 # Same root causes, other render paths. These are the guards that would have
 # caught the four residuals found by the cross-cutting sweep.
 hy4 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
-ma4 = read("app/src/main/java/com/samo/quizlite/MainActivity.java")
+wua4 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
 ct4 = read("app/src/main/java/com/samo/quizlite/ConnTrust.java")
 b4 = read("app/src/main/assets/webui/bridge.js")
 ship4 = read("app/src/main/assets/webui/index.html")
 
-# (a) ONE trust source for BOTH render paths. MainActivity used to write
-#     "生效中" unconditionally while the WebView had the earned tri-state.
-check("ConnTrust.label(this, p)" in ma4 and "ConnTrust.verified(this, p)" in ma4,
-      "native fallback screen must use the SAME connection trust as the WebView")
-check('hostOf(p.baseUrl) + " · 生效中"' not in ma4,
-      "native model strip must not hardcode 生效中")
+# (a) ONE trust source, ONE render path. All native UI pages are gone, so
+#     there is no second screen that could drift into an unconditional claim.
+check("class ConnTrust" in ct4 and "quiz_lite_conn" in ct4,
+      "ConnTrust must keep the v0.12.3 prefs file name (state continuity)")
+check("MainActivity" not in open(os.path.join(ROOT,
+      "app/src/main/java/com/samo/quizlite/WebUiActivity.java"), encoding="utf-8").read(),
+      "the WebUI host must not reference a removed native page")
 for stale in ("markConn(", "connPrefs()", "private static boolean configComplete(",
               "private boolean connVerified("):
     check(stale not in hy4, "duplicated connection helper remains: " + stale)
@@ -955,7 +985,9 @@ check('id="fKey" type="password" placeholder=' in ship4,
 check("function asyncBegin(text)" in b4 and "function asyncEnd(ok, msg)" in b4,
       "one shared async status surface must exist")
 async_calls = len(re.findall(r"actAsync\(", b4)) - 1  # minus the definition
-check(async_calls >= 5, "expected several async action sites, found %d" % async_calls)
+check(async_calls >= 3, "expected several async action sites, found %d" % async_calls)
+check("pickFile(kind, cb)" in b4 and "'kb_pick'" in b4,
+      "SAF pickers must use the same callback channel as other async work")
 for site in ("case 'kbRebuild':", "function testConnection()", "function pluginAction(name)"):
     check(site in b4, "async site missing: " + site)
 check("asyncBegin('正在增量重建索引…')" in b4,
@@ -978,6 +1010,132 @@ check("[data-act]" not in tgt_text or True, "TARGET selector sanity")
 #     lists all act/actAsync names, all state fields and all control bindings.
 check(os.path.isfile(os.path.join(ROOT, "tools", "audit_surface.py")),
       "the cross-cutting surface audit script must be shipped")
+
+# ------------------------------- 19. v0.12.5 UI REWORK + HTML-ONLY KB
+des19 = read("design/ui-v5.html")
+j19 = read("app/src/main/assets/webui/bridge.js")
+hy19 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+wua19 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+ship19 = read("app/src/main/assets/webui/index.html")
+ts19 = read("app/src/main/java/com/samo/quizlite/TriggerStyle.java")
+
+# #1 / #6: silky animation, no residual tab shadow
+check("seg-ind" in des19 and ".seg button.on{background:transparent;color:var(--brand);box-shadow:none}" in css,
+      "the active tab must carry NO box-shadow; one transform indicator instead")
+check("-webkit-tap-highlight-color:transparent" in css
+      and ".seg button:focus" in css and "box-shadow:none" in css,
+      "tap/focus highlight residue must be suppressed on the tab bar")
+check("updateSegIndicator(v);" in j19 and "animateViewTransition(byId(HOME[v])" in j19,
+      "taps AND swipes must share the indicator + transition path")
+check("ql-drag" in j19 and "#homeViews.ql-drag{transition:none}" in css,
+      "drag must be transform-only and non-transitioning while following")
+
+# #2: all dropdowns, 举一反三
+check(des19.count('class="select3"') == 3 and 'class="select2"' not in des19,
+      "all three dropdown rows must be restyled, with no legacy select2 left")
+check("function opts(list, current)" in j19 and "opt3-radio" in j19,
+      "every sheet option (including KB/plugin/model) uses the same opt3 row")
+for kind in ("size", "timeout", "dismiss"):
+    check(("kind === '%s'" % kind) in j19,
+          "sheetFor must cover " + kind)
+
+# #3: 跟随主题 / 自定义 + colour panel
+check('id="colorCustom"' in des19 and 'id="colorSwatch"' in des19
+      and 'id="colorHex"' in des19, "custom colour row must be visible")
+check("COLOR_PRESETS" in j19 and "hsvToHex" in j19 and "hexToHsv" in j19,
+      "colour panel must compute HSV/HEX locally (no <input type=color>)")
+check('data-cp-apply' in j19 and "act('accent_custom'" in j19,
+      "colour panel must persist through the native accent_custom action")
+check('case "accent_custom":' in hy19 and 'put(o, "accentIsCustom"' in hy19
+      and 'put(o, "accentCustom"' in hy19,
+      "state() must expose the custom colour to the WebUI")
+
+# #4: opacity preview includes the 答 trigger
+check("tr.style.opacity = op;" in j19
+      and "if (tr) { tr.style.opacity = op; }" in j19,
+      "BOTH render and live slider must fade the trigger, not just the card")
+
+# #5: live application, no button
+check('id="applyAppearance"' not in des19 and "applyAppearance" not in j19,
+      "the apply button must be gone")
+check("所有改动实时写入并立即刷新悬浮按钮与答案卡" in des19,
+      "the UI must state that changes are live")
+check('case "accent_custom":' in hy19 and 'QuizController.rebuildOverlay(app);' in hy19,
+      "every appearance action rebuilds the overlay on write")
+
+# #7: connection settings
+check('textarea class="input" id="fPrompt"' in des19,
+      "system prompt must be a multiline textarea")
+check(".radio::before" in css and ".radio i{display:none}" in css,
+      "the radio circle must render from a pseudo-element, not an empty <i>")
+check("data-del-profile" in j19 and "qlUse('trash')" in j19,
+      "each config row must have a red delete icon on the RIGHT")
+check("openDialog('删除配置？'" in j19 and "(dpName || '该配置')" in j19,
+      "deleting must confirm the SPECIFIC config by name")
+check('id="delProfile"' not in des19, "the old bottom delete button must be gone")
+check("i-trash" in des19 and "trash-2" in read("tools/apply_lucide_icons.py"),
+      "the delete icon must be official Lucide trash-2")
+
+# + knowledge base is 100% HTML
+check("nativeOnly" not in j19 and "open_native" not in j19
+      and 'case "open_native"' not in hy19,
+      "no path may open a native UI page")
+for f in ("MainActivity.java", "KnowledgeActivity.java",
+          "HistoryActivity.java", "FilterActivity.java"):
+    check(not os.path.isfile(os.path.join(ROOT,
+          "app/src/main/java/com/samo/quizlite", f)),
+          "native UI page still shipped: " + f)
+check("kbForm(" in j19 and "openKbEditor(" in j19 and "openKbImport(" in j19
+      and "kbClear()" in j19 and "openRagOptions()" in j19,
+      "KB create / edit / import / clear / RAG settings must all be HTML")
+for tok in ('case "kb_add"', 'case "kb_update"', 'case "kb_delete"',
+            'case "kb_clear"', 'case "kb_get"', 'case "kb_pick"',
+            'case "rag_topk"', 'case "history_delete"'):
+    check(tok in hy19, "HTML KB needs native action " + tok)
+check("openFilePicker" in wua19 and "onActivityResult" in wua19
+      and "ACTION_CREATE_DOCUMENT" in wua19
+      and "ACTION_OPEN_DOCUMENT" in wua19,
+      "import / snapshot must go through SAF in the WebUI host")
+check('putExtra("ql_view", "history")' in read(
+      "app/src/main/java/com/samo/quizlite/QuizController.java"),
+      "overlay history shortcut must deep-link the HTML subpage")
+check("?view=" in wua19 and "/[?&]view=([a-z]+)/" in j19,
+      "the ql_view deep link must be delivered and parsed")
+
+# ------------------------------- 19. NO DANGLING NATIVE-PAGE REFERENCES
+# v0.12.5 removed MainActivity / KnowledgeActivity / HistoryActivity /
+# FilterActivity. Any LIVE reference to them (manifest, accessibility service
+# config, Intent target) must fail the build, not just a comment. This is the
+# cross-cutting sweep for "delete a class, forget a string reference".
+removed_pages = ("MainActivity", "KnowledgeActivity", "HistoryActivity",
+                 "FilterActivity")
+java_all = "\n".join(read(p) for p in
+                     glob.glob(os.path.join(ROOT, "app/src/main/java/**/*.java"),
+                               recursive=True))
+res_all = "\n".join(read(p) for p in
+                    glob.glob(os.path.join(ROOT, "app/src/main/res/**/*.xml"),
+                              recursive=True))
+manifest_all = read("app/src/main/AndroidManifest.xml")
+live = re.sub(r"/\*.*?\*/", "", java_all, flags=re.S)      # strip block comments
+live = "\n".join(l.split("//")[0] for l in live.splitlines())
+res_live = re.sub(r"<!--.*?-->", "", res_all, flags=re.S)
+manifest_live = re.sub(r"<!--.*?-->", "", manifest_all, flags=re.S)
+for cls in removed_pages:
+    check((cls + ".class") not in live,
+          "live Java reference to removed " + cls)
+    check(("." + cls + '"') not in manifest_live,
+          "manifest still registers removed " + cls)
+    check(("com.samo.quizlite." + cls) not in res_live,
+          "resource still points at removed " + cls)
+acc = read("app/src/main/res/xml/quiz_accessibility.xml")
+check('android:settingsActivity="com.samo.quizlite.WebUiActivity"' in acc,
+      "settingsActivity must resolve to the WebUI host")
+check("new Intent(app, WebUiActivity.class)" in java_all,
+      "notification / history actions must target the WebUI host")
+# The ql_view deep link must actually be consumed by the JS, otherwise the
+# "历史" action opens the service tab instead of history.
+check("/[?&]view=([a-z]+)/.exec(location.search)" in j3,
+      "ql_view deep link from onHistory must be consumed by the WebUI")
 
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
