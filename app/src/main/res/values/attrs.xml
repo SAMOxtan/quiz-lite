@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- UiSwitch rich-row metadata. Keeps the XML declarative; no literals in Java. -->
+<!-- UiSwitch rich-row metadata. Icons are Lucide VectorDrawables (official
+     pathData in ic_lucide_*.xml); no unicode glyphs are ever used as icons. -->
 <resources>
     <declare-styleable name="UiSwitch">
         <attr name="summary" format="string" />
-        <attr name="iconGlyph" format="string" />
+        <attr name="iconDrawable" format="reference" />
     </declare-styleable>
 </resources>

@@ -17,6 +17,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
@@ -331,7 +332,7 @@ public class HistoryActivity extends Activity {
 
             HistoryStore.Entry e = data.get(position);
             if (e.ok) {
-                h.badge.setText("✓ 已回答");
+                h.badge.setText("已回答");
                 h.badge.setBackgroundResource(R.drawable.bg_pill_ok);
                 h.badge.setTextColor(color(R.color.success_text));
             } else {
@@ -354,7 +355,8 @@ public class HistoryActivity extends Activity {
                     e.elapsedMs / 1000f, e.model.isEmpty() ? "模型未记录" : e.model));
 
             boolean open = expanded.contains(e.id);
-            h.chevron.setText(open ? "⌃" : "⌄");
+            // Lucide chevron-down; expand rotates it 180° (same icon, one library).
+            h.chevron.setRotation(open ? 180f : 0f);
             h.detail.setVisibility(open ? View.VISIBLE : View.GONE);
             if (open) renderDetail(h.detail, e);
 
@@ -367,7 +369,8 @@ public class HistoryActivity extends Activity {
     }
 
     private static class Holder {
-        TextView badge, time, pkg, question, answer, src, meta, chevron;
+        TextView badge, time, pkg, question, answer, src, meta;
+        ImageView chevron;
         LinearLayout detail;
     }
 }

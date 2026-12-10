@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.text.TextPaint;
@@ -34,7 +35,7 @@ public class UiSwitch extends CompoundButton {
     private boolean userInitiated = false;
     private ValueAnimator animator;
     private String summary = null;
-    private String glyph = null;
+    private Drawable iconDrawable = null;
 
     public UiSwitch(Context c) { super(c); init(c, null); }
     public UiSwitch(Context c, AttributeSet a) { super(c, a); init(c, a); }
@@ -44,7 +45,13 @@ public class UiSwitch extends CompoundButton {
             TypedArray a = c.obtainStyledAttributes(attrs, R.styleable.UiSwitch, 0, 0);
             try {
                 summary = a.getString(R.styleable.UiSwitch_summary);
-                glyph = a.getString(R.styleable.UiSwitch_iconGlyph);
+                int iconRes = a.getResourceId(R.styleable.UiSwitch_iconDrawable, 0);
+                if (iconRes != 0) {
+                    iconDrawable = c.getDrawable(iconRes);
+                    if (iconDrawable != null) {
+                        iconDrawable.setTint(Ui.color(c, R.color.ricon_tint));
+                    }
+                }
             } finally {
                 a.recycle();
             }
@@ -53,7 +60,7 @@ public class UiSwitch extends CompoundButton {
         setMinimumHeight(Ui.dimen(c, R.dimen.row_min_height));
         setClickable(true);
         setFocusable(true);
-        if (glyph != null && !glyph.isEmpty()) {
+        if (iconDrawable != null) {
             setContentDescription(getText() + "，" + summary);
         }
     }
@@ -112,9 +119,11 @@ public class UiSwitch extends CompoundButton {
         float trackTop = (h - trackH) / 2f;
         track.set(trackLeft, trackTop, trackLeft + trackW, trackTop + trackH);
 
-        // .ricon: 34dp rounded tile, brand ink glyph.
+        // .ricon: 34dp rounded tile + an OFFICIAL Lucide VectorDrawable.
+        // The drawable's pathData is copied verbatim from design/lucide/*.svg;
+        // only the tint is applied at runtime (same colour as the old glyph).
         float left = getPaddingStart();
-        boolean hasIcon = glyph != null && !glyph.isEmpty();
+        boolean hasIcon = iconDrawable != null;
         if (hasIcon) {
             float top = (h - tile) / 2f;
             icon.set(left, top, left + tile, top + tile);
@@ -122,13 +131,10 @@ public class UiSwitch extends CompoundButton {
             paint.setColor(Ui.color(c, R.color.ricon_bg));
             canvas.drawRoundRect(icon, Ui.dimen(c, R.dimen.ricon_radius),
                     Ui.dimen(c, R.dimen.ricon_radius), paint);
-            TextPaint gp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-            gp.setColor(Ui.color(c, R.color.ricon_tint));
-            gp.setTextSize(Ui.dimen(c, R.dimen.text_title));
-            gp.setTextAlign(Paint.Align.CENTER);
-            Paint.FontMetrics gm = gp.getFontMetrics();
-            canvas.drawText(glyph, icon.centerX(),
-                    icon.centerY() - (gm.ascent + gm.descent) / 2f, gp);
+            int pad = Ui.dp(c, 8);
+            iconDrawable.setBounds((int) (left + pad), (int) (top + pad),
+                    (int) (left + tile - pad), (int) (top + tile - pad));
+            iconDrawable.draw(canvas);
             left += tile + rowGap;
         }
 

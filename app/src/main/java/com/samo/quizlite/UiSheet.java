@@ -13,6 +13,7 @@ import android.view.WindowManager;
 import android.widget.ScrollView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 /**
@@ -213,7 +214,7 @@ public final class UiSheet {
     }
 
     /** .radio: a 40dp hit area containing a 20dp circle from the shared layer.
-     *  No glyphs: OEM fonts used to render ◉/○ at wildly different sizes. */
+     *  No unicode glyphs: OEM fonts used to render symbol "icons" at wildly different sizes. */
     public static TextView radio(Activity a, boolean on) {
         TextView t = new TextView(a);
         int s = Ui.dimen(a, R.dimen.radio_hit);
@@ -316,10 +317,15 @@ public final class UiSheet {
         t.setLayoutParams(lp);
         top.addView(t);
         if (selected) {
-            TextView check = new TextView(a);
-            check.setText("✓");
-            check.setTextColor(Ui.color(a, R.color.accent));
-            check.setTextSize(Ui.sp(a, R.dimen.text_title));
+            // Lucide `check` (official pathData in ic_lucide_check.xml).
+            ImageView check = new ImageView(a);
+            int sz = Ui.dp(a, 18);
+            check.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+            check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            check.setImageResource(R.drawable.ic_lucide_check);
+            check.setImageTintList(android.content.res.ColorStateList.valueOf(
+                    Ui.color(a, R.color.accent)));
+            check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             top.addView(check);
         }
         row.addView(top);

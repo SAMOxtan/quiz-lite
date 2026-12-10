@@ -35,11 +35,11 @@
                 android:textColor="@color/text_hint"
                 android:textSize="@dimen/text_mini" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/chevron"
-                style="@style/Chevron"
+                style="@style/ChevronVector"
                 android:layout_marginStart="@dimen/space_1"
-                android:text="⌄" />
+                android:src="@drawable/ic_lucide_chevron_down" />
         </LinearLayout>
 
         <TextView

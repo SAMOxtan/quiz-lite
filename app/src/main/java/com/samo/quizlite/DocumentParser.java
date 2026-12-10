@@ -607,7 +607,7 @@ public final class DocumentParser {
     /** Friendly label for the import result dialog. */
     public static String qualityLabel(Quality q) {
         switch (q) {
-            case GOOD: return "✓ 完整解析";
+            case GOOD: return "完整解析";
             case BEST_EFFORT: return "! 尽力解析（质量不保证）";
             default: return "✗ 解析失败";
         }

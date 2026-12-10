@@ -12,6 +12,7 @@ import android.widget.Button;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 /**
@@ -217,18 +218,38 @@ public final class Ui {
      * The one place a dynamic-colour shape is created (theme dots, trigger
      * colour swatches). Geometry is uniform; only the fill is data-driven.
      */
+    /** Attach an OFFICIAL Lucide chevron as a TextView's end compound drawable.
+     *  Replaces the old Unicode arrow glyphs; one library, one tint. */
+    public static void endChevron(android.widget.TextView t, boolean expanded) {
+        android.content.Context c = t.getContext();
+        android.graphics.drawable.Drawable d = c.getDrawable(expanded
+                ? R.drawable.ic_lucide_chevron_up
+                : R.drawable.ic_lucide_chevron_down);
+        if (d != null) {
+            d.setTint(color(c, R.color.text_hint));
+            int sz = dp(c, 14);
+            d.setBounds(0, 0, sz, sz);
+        }
+        t.setCompoundDrawables(null, null, d, null);
+        t.setCompoundDrawablePadding(dp(c, 8));
+    }
+
     public static View dot(Context c, int argb, boolean selected, String description) {
-        TextView t = new TextView(c);
-        t.setIncludeFontPadding(false);
+        ImageView t = new ImageView(c);
         int size = dimen(c, R.dimen.touch_target);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
         lp.setMargins(0, 0, dimen(c, R.dimen.dot_gap), 0);
         t.setLayoutParams(lp);
-        t.setGravity(Gravity.CENTER);
-        t.setTextSize(sp(c, R.dimen.text_title));
-        t.setTextColor(color(c, R.color.on_brand));
+        t.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int pad = size / 4;
+        t.setPadding(pad, pad, pad, pad);
         t.setContentDescription(description);
-        t.setText(selected ? "✓" : "");
+        if (selected) {
+            // Lucide `check` (official pathData in ic_lucide_check.xml).
+            t.setImageResource(R.drawable.ic_lucide_check);
+            t.setImageTintList(android.content.res.ColorStateList.valueOf(
+                    color(c, R.color.on_brand)));
+        }
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(argb);

@@ -157,3 +157,23 @@ CSS 线宽从猜测的 `1.9` 改成官方 `2`；深色模式靠 `currentColor` �
 - 静态契约 **463** 项（含 §14 逐字节溯源）
 - `tools/webui_runtime_check.js` 真实 Chromium **30/30**：新增 4 条来源断言 —— 15 个 symbol 全部解出非零 `getBBox()`、每个都有 `icon-source: Lucide/` 注释、每个都含官方路径数据、`stroke-width` 实测 `2px`
 - CI 的 `WEBUI_RENDER_OK` 硬闸门保持不变；`<use href="#i-...">` 语义 id 未改，所以桥接层、权限门、动态列表、CI 探针都无需改动
+
+### 补充审计：原生兜底页的字符图标也全部清零
+
+第一版 v0.12.2 只换了 WebView 里的 15 个 `.ricon` / `.chev`，复查发现**原生兜底页仍在用 Unicode 字符冒充图标** —— 这些页面在「WebView 创建失败回退」「文件选择器转发」「安全诊断页」「跨应用悬浮答案卡回退」路径上真机可见：
+
+| 位置 | 原来 | 现在 |
+|---|---|---|
+| `activity_main.xml` 4 个 `UiSwitch` | `app:iconGlyph="◉"/"▤"/"⌫"`（`canvas.drawText` 画字符） | `app:iconDrawable="@drawable/ic_lucide_*"`，`UiSwitch.onDraw` 用 `Drawable.draw(canvas)`；attrs.xml 新增 `iconDrawable` reference 属性，删掉 `iconGlyph` |
+| `activity_main.xml` / `item_knowledge.xml` / `item_history.xml` | `◉ ▢ ▣ › ⌄` 共 9 个 TextView | `<ImageView style="@style/RowIconVector|ChevronVector">` + Lucide vector |
+| `Ui.dot()` / `UiSheet.option()` | `setText("✓")` | `ImageView` + `ic_lucide_check` + `setImageTintList`；MainActivity 两处 `TextView` 强转改成 `View` |
+| `HistoryActivity` 展开箭头 | `setText(open ? "⌃" : "⌄")` | `ImageView` + `ic_lucide_chevron_down` + `setRotation(180f)` |
+| `FilterActivity` 选择行 / `MainActivity` 更多设置 | 文字尾随 `"  ⌄"` / `"  ⌃"` | 新增 `Ui.endChevron(TextView, expanded)`：Lucide `chevron-down` / `chevron-up` 作 end compound drawable，统一 tint |
+| 状态文案前缀 | `"✓ 完整解析"` / `"○ 停用"` / `"● 已开启"` 等 8 处 | 去掉符号，只留文字（徽标本身已有背景色表达状态） |
+| 原型演示 script | `⌄ / ⌃ / ✓` | 改用同一 SVG sprite 的 `<use href="#i-chev-down">` / `#i-check` |
+
+**10 个 native VectorDrawable**（`ic_lucide_check/chevron_down/chevron_up/chevron_right/scan_text/layers/file_text/library/list_filter/mouse_pointer_click`）由 `tools/apply_lucide_native_icons.py` 从 `design/lucide/*.svg` 生成，`android:pathData` 与官方 `d` 属性**逐字节一致**；只用纯 `<path>` 图标（含 circle/rect 的需转 arc 几何，沙盒无 Android 编译器无法验证，故不用于原生侧）。尺寸统一 `@dimen/lucide_vector_size=24dp`，tint 用 `ricon_tint` / `text_hint` / `on_brand` / `accent`。
+
+`tools/ui_contract.py` §15 扫全部 Java / XML / asset / HTML，命中 `⌃⌄✓›◉▢▣◷▤✦⌫○●` 任一即失败；同时断言 10 个 vector 的 pathData 与上游文件一致、`UiSwitch` 不再有 `iconGlyph`、4 个 SwitchRow 都用 `iconDrawable`。当前**全仓零字符图标**。
+
+**例外（明确不算界面功能图标）**：launcher adaptive icon 是品牌 logo（自绘 vector，平台惯例）、`ic_empty_book`/`ic_empty_history` 是空态插画、`.dot` 状态点与 `.badge`/`.rule-scope` 是形状和文字标签、悬浮触发按钮上的「答」是按钮文字而非图标。

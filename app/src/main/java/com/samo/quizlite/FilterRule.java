@@ -112,7 +112,7 @@ public final class FilterRule {
         String scope = scopePkg.isEmpty() ? "全部 App" : shortPkg(scopePkg);
         String body = pattern == null ? "" : pattern;
         if (body.length() > 42) body = body.substring(0, 42) + "…";
-        return (enabled ? "● " : "○ ") + typeLabel(type) + " · " + scope + " · " + body;
+        return (enabled ? "" : "停用 · ") + typeLabel(type) + " · " + scope + " · " + body;
     }
 
     public static String shortPkg(String p) {

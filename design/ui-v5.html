@@ -1015,7 +1015,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     const cur = target ? (isInput ? target.value.trim() : target.textContent.trim()) : '';
     $('#sheetOpts').innerHTML = s.opts.map(([t,d]) =>
       `<div class="opt" data-val="${t}"><div class="body"><div class="t">${t}</div><div class="d">${d}</div></div>`+
-      `<span class="check">${t===cur?'✓':''}</span></div>`).join('');
+      `<span class="check">${t===cur?'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"></use></svg>':''}</span></div>`).join('');
     $$('#sheetOpts .opt').forEach(o => o.onclick = () => {
       if(target){ if(isInput) target.value = o.dataset.val; else target.textContent = o.dataset.val; }
       closeOverlays(); toast('已选择 ' + o.dataset.val);
@@ -1375,7 +1375,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
   /* history */
   $$('#histList .hist > .row').forEach(r => r.onclick = () => {
     const d = r.nextElementSibling;
-    if(d){ d.hidden = !d.hidden; r.querySelector('.chev').textContent = d.hidden ? '⌄' : '⌃'; }
+    if(d){ d.hidden = !d.hidden; var ch=r.querySelector('.chev'); if(ch){ch.innerHTML='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"></use></svg>'; ch.style.transform=d.hidden?'':'rotate(180deg)';} }
   });
   $$('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); toast('已复制答案'); });
   let histFilter='all';

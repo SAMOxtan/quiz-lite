@@ -70,7 +70,7 @@ public final class ExtractionQuality {
                 case EMPTY: return "✗ 无内容";
                 case NO_TEXT_LAYER: return "✗ 无文字层（疑似扫描件）";
                 case GARBLED: return "! 乱码过多，已拦截";
-                default: return "✓ 文字层正常";
+                default: return "文字层正常";
             }
         }
     }

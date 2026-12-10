@@ -271,11 +271,13 @@ public class MainActivity extends Activity {
         // screen: the prototype shows exactly three rich rows under 答题方式.
         View moreBox = findViewById(R.id.more_box);
         TextView moreToggle = findViewById(R.id.more_toggle);
+        Ui.endChevron(moreToggle, false);
         moreToggle.setOnClickListener(v -> {
             Motion.press(v);
             boolean expand = moreBox.getVisibility() != View.VISIBLE;
             moreBox.setVisibility(expand ? View.VISIBLE : View.GONE);
-            moreToggle.setText(expand ? "收起更多设置  ⌃" : "更多设置  ⌄");
+            moreToggle.setText(expand ? "收起更多设置" : "更多设置");
+            Ui.endChevron(moreToggle, expand);
             moreToggle.setContentDescription(expand ? "收起更多设置" : "展开更多设置");
         });
         findViewById(R.id.detail_back).setOnClickListener(v -> closeConnection());
@@ -409,7 +411,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < ThemeColors.MODES.length; i++) {
             final int index = i;
             boolean on = ThemeColors.MODES[i].equals(current);
-            TextView dot = (TextView) Ui.dot(this, ThemeColors.DOT_COLORS[i], on,
+            View dot = Ui.dot(this, ThemeColors.DOT_COLORS[i], on,
                     ThemeColors.LABELS[i]);
             dot.setOnClickListener(v -> {
                 Motion.press(v);
@@ -655,7 +657,7 @@ public class MainActivity extends Activity {
             boolean on = TriggerStyle.COLOR_MODES[i].equals(triggerColorMode);
             int rgb = TriggerStyle.COLOR_MODES[i].equals(TriggerStyle.COLOR_BRAND)
                     ? brandRgb() : TriggerStyle.COLOR_RGB[i];
-            TextView dot = (TextView) Ui.dot(this, 0xFF000000 | (rgb & 0xFFFFFF), on,
+            View dot = Ui.dot(this, 0xFF000000 | (rgb & 0xFFFFFF), on,
                     TriggerStyle.COLOR_LABELS[i]);
             dot.setOnClickListener(v -> {
                 Motion.press(v);
@@ -1143,8 +1145,8 @@ public class MainActivity extends Activity {
         boolean overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || Settings.canDrawOverlays(this);
         StringBuilder b = new StringBuilder();
-        b.append(a11y ? "● 无障碍读屏已开启" : "○ 无障碍读屏未开启").append('\n');
-        b.append(overlay ? "● 悬浮窗权限已开启" : "○ 悬浮窗权限未开启").append('\n');
+        b.append(a11y ? "无障碍读屏已开启" : "无障碍读屏未开启").append('\n');
+        b.append(overlay ? "悬浮窗权限已开启" : "悬浮窗权限未开启").append('\n');
         b.append("请求端点：").append(safeEndpoint(prefs.snapshot())).append('\n');
         b.append("当前配置：").append(prefs.activeProfile().displayName())
                 .append("（共 ").append(prefs.profileCount()).append(" 套）").append('\n');

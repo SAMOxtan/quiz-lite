@@ -20,10 +20,10 @@
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
-            <TextView
+            <ImageView
                 android:id="@+id/row_icon"
-                style="@style/RowIcon"
-                android:text="▣" />
+                style="@style/RowIconVector"
+                android:src="@drawable/ic_lucide_file_text" />
 
             <TextView
                 android:id="@+id/name"
@@ -48,10 +48,10 @@
                 android:textSize="@dimen/text_mini"
                 android:textStyle="bold" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/chevron"
-                style="@style/Chevron"
-                android:text="›" />
+                style="@style/ChevronVector"
+                android:src="@drawable/ic_lucide_chevron_right" />
         </LinearLayout>
 
         <TextView

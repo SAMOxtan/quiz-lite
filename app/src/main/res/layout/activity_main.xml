@@ -145,7 +145,7 @@
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
                             android:background="@drawable/bg_row_ripple">
-                            <TextView style="@style/RowIcon" android:text="◉" />
+                            <ImageView style="@style/RowIconVector" android:src="@drawable/ic_lucide_scan_text" />
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
@@ -177,7 +177,7 @@
                                 android:text="@string/ui_main_09"
                                 android:textColor="@color/success_text"
                                 android:textSize="@dimen/text_caption" />
-                            <TextView style="@style/Chevron" android:text="›" />
+                            <ImageView style="@style/ChevronVector" android:src="@drawable/ic_lucide_chevron_right" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -188,7 +188,7 @@
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
                             android:background="@drawable/bg_row_ripple">
-                            <TextView style="@style/RowIcon" android:text="▢" />
+                            <ImageView style="@style/RowIconVector" android:src="@drawable/ic_lucide_layers" />
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
@@ -220,7 +220,7 @@
                                 android:text="@string/ui_main_12"
                                 android:textColor="@color/success_text"
                                 android:textSize="@dimen/text_caption" />
-                            <TextView style="@style/Chevron" android:text="›" />
+                            <ImageView style="@style/ChevronVector" android:src="@drawable/ic_lucide_chevron_right" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -287,7 +287,7 @@
                         <com.samo.quizlite.UiSwitch
                             android:id="@+id/enabled"
                             style="@style/SwitchRow"
-                            app:iconGlyph="◉"
+                            app:iconDrawable="@drawable/ic_lucide_check"
                             app:summary="总开关 · 关闭后所有触发方式停用"
                             android:text="@string/ui_main_18" />
                     </LinearLayout>
@@ -300,7 +300,7 @@
                         <com.samo.quizlite.UiSwitch
                             android:id="@+id/floating_trigger"
                             style="@style/SwitchRow"
-                            app:iconGlyph="◉"
+                            app:iconDrawable="@drawable/ic_lucide_mouse_pointer_click"
                             app:summary="点一下读取界面并作答"
                             android:text="@string/ui_main_20" />
                         <View style="@style/RowDivider" />
@@ -308,7 +308,7 @@
                         <com.samo.quizlite.UiSwitch
                             android:id="@+id/knowledge_enabled"
                             style="@style/SwitchRow"
-                            app:iconGlyph="▤"
+                            app:iconDrawable="@drawable/ic_lucide_library"
                             app:summary="从知识库挑相关片段"
                             android:text="@string/ui_main_21" />
                         <View style="@style/RowDivider" />
@@ -316,7 +316,7 @@
                         <com.samo.quizlite.UiSwitch
                             android:id="@+id/filter_enabled"
                             style="@style/SwitchRow"
-                            app:iconGlyph="⌫"
+                            app:iconDrawable="@drawable/ic_lucide_list_filter"
                             app:summary="跳过重复的界面文字"
                             android:text="@string/ui_main_22" />
                     </LinearLayout>

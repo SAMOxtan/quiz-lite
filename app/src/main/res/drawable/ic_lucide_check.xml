@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- icon-source: Lucide/check.svg — ISC License, Copyright (c) 2026 Lucide Icons and Contributors.
+     Path data copied VERBATIM from design/lucide/check.svg (official upstream
+     https://github.com/lucide-icons/lucide/tree/main/icons/check.svg).
+     Full ISC + Feather MIT notices: assets/webui/LICENSE-ICONS.txt.
+     Runtime colour is applied via ImageView.setImageTintList / setColorFilter. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="@dimen/lucide_vector_size"
+    android:height="@dimen/lucide_vector_size"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M20 6 9 17l-5-5"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

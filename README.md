@@ -7,7 +7,9 @@
 > - **语义映射**：无障碍读取→`scan-text`、悬浮窗权限→`picture-in-picture-2`、悬浮答按钮→`mouse-pointer-click`、资料检索→`text-search`、读屏过滤→`list-filter`、知识库→`library`、过滤规则→`sliders-horizontal`、历史问答→`rotate-ccw-clock`（Lucide 新版 `history` 名）、生效/未生效配置→`circle-check` / `circle`、文档→`file-text`、建议→`lightbulb`、权限门→`lock`、箭头→`chevron-right` / `chevron-down`。
 > - **线宽对齐**：CSS 从猜测的 `1.9` 改成官方 `2`，round caps / joins 不变；深色模式靠 `currentColor` 自动反色。
 > - **许可合规**：`design/lucide/LICENSE.txt` 与随 APK 分发的 `app/src/main/assets/webui/LICENSE-ICONS.txt` 含 ISC 全文 + Feather 派生图标的 MIT 全文；HTML sprite 前也有版权注释。
-> - **验证**：静态契约 **463** 项（含 §14 逐字节溯源）；真实 Chromium 渲染 **30/30**（新增：15 个 symbol 全部解出非零 `getBBox()`、每个都有来源注释、每个都有官方路径数据、`stroke-width` 实测 2px）；CI 的 `WEBUI_RENDER_OK` 硬闸门保持。
+> - **原生兜底页同样清零**（审计后补）：`UiSwitch` 的 `iconGlyph` 改成 `iconDrawable`，另生成 **10 个 Android VectorDrawable**，pathData 逐字节取自同一批官方 SVG；`Ui.dot` / `UiSheet` / `HistoryActivity` / `FilterActivity` / `MainActivity` 的 `✓ ⌄ ⌃ ◉ ▢ ▣ ● ○` 全部换成图标或纯文字；`Ui.endChevron()` 统一右侧箭头。**全仓零字符图标**，契约 §15 扫全部 Java / XML / asset / HTML。
+> - **不属于界面图标的例外**：launcher adaptive icon（品牌 logo，自绘 vector）、`ic_empty_book` / `ic_empty_history`（空态插画）、`.dot` 状态点 / `.badge` / `.rule-scope`（形状与文字标签）、悬浮触发按钮上的「答」（按钮文字）。
+> - **验证**：静态契约 **498** 项（含 §14 WebUI 逐字节溯源 + §15 零字符图标 + 10 个 native vector 逐字节溯源）；真实 Chromium 渲染 **30/30**；preflight 263；CI 的 `WEBUI_RENDER_OK` 硬闸门保持。
 > - `versionCode 34 / versionName 0.12.2`。main 仍为 v0.11.9，未改动。
 >
 > **v0.12.1（2026-12-10）· Hybrid WebUI 真机回归修复**

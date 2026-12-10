@@ -94,6 +94,8 @@
     <!-- v0.11.3: every remaining literal geometry becomes a token -->
     <dimen name="page_gutter">20dp</dimen>
     <dimen name="ricon_size">34dp</dimen>
+    <!-- Official Lucide 24x24 grid, used by every ic_lucide_* vector. -->
+    <dimen name="lucide_vector_size">24dp</dimen>
     <dimen name="ricon_radius">11dp</dimen>
     <dimen name="select_height">50dp</dimen>
     <dimen name="input_pad_v">11dp</dimen>

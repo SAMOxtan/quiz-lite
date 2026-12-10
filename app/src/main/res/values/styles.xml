@@ -434,6 +434,26 @@
         <item name="android:importantForAccessibility">no</item>
     </style>
 
+    <!-- Lucide vector carriers for the NATIVE fallback screens. Same 24x24
+         grid / 2px stroke as the WebUI sprite; tint follows the text colours. -->
+    <style name="RowIconVector">
+        <item name="android:layout_width">@dimen/ricon_size</item>
+        <item name="android:layout_height">@dimen/ricon_size</item>
+        <item name="android:layout_marginEnd">@dimen/row_gap</item>
+        <item name="android:background">@drawable/bg_ricon</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:tint">@color/ricon_tint</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="ChevronVector">
+        <item name="android:layout_width">18dp</item>
+        <item name="android:layout_height">18dp</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:tint">@color/text_hint</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
     <style name="RowDivider">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">1dp</item>

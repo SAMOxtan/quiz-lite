@@ -966,7 +966,7 @@ public class KnowledgeActivity extends Activity {
             Motion.press(btn);
             prefs.bumpScanDeepTap();
             toast("已记录一次端侧 OCR 需求（本地计数，不联网）");
-            deep.setText("✓ 需求已记录（" + prefs.getScanDeepTaps() + " 次）");
+            deep.setText("需求已记录（" + prefs.getScanDeepTaps() + " 次）");
         });
         d.show();
     }
@@ -1179,11 +1179,11 @@ public class KnowledgeActivity extends Activity {
             KnowledgeStore.Entry e = data.get(position);
             h.name.setText(e.name);
             if (e.enabled) {
-                h.badge.setText("✓ 启用");
+                h.badge.setText("启用");
                 h.badge.setBackgroundResource(R.drawable.bg_pill_ok);
                 h.badge.setTextColor(color(R.color.success_text));
             } else {
-                h.badge.setText("○ 停用");
+                h.badge.setText("停用");
                 h.badge.setBackgroundResource(R.drawable.bg_chip);
                 h.badge.setTextColor(color(R.color.text_secondary));
             }

@@ -714,6 +714,59 @@ for sid, name in MANIFEST.items():
     check(sm is not None and sm.group(1).strip("\n") == lucide_inner(name),
           "symbol i-%s is not a verbatim copy of Lucide/%s" % (sid, name))
 
+# ------------------------------- 15. ZERO GLYPH ICONS (v0.12.2 audit)
+# The WebUI sprite was fully Lucide, but the NATIVE fallback screens still
+# painted unicode glyphs as icons. This scans EVERY shipped source file and
+# fails on any symbol that was used as a pseudo-icon.
+GLYPHS = ["⌃", "⌄", "✓", "›", "◉", "▢", "▣", "◷", "▤", "✦", "⌫", "○", "●"]
+glyph_paths = (glob.glob("app/src/main/java/**/*.java", recursive=True)
+               + glob.glob("app/src/main/res/**/*.xml", recursive=True)
+               + glob.glob("app/src/main/assets/**/*", recursive=True)
+               + glob.glob("design/**/*.html", recursive=True))
+glyph_hits = []
+for gp in glyph_paths:
+    if not os.path.isfile(gp):
+        continue
+    try:
+        txt = open(gp, encoding="utf-8").read()
+    except (UnicodeDecodeError, OSError):
+        continue
+    for g in GLYPHS:
+        if g in txt:
+            glyph_hits.append((os.path.basename(gp), g))
+check(not glyph_hits,
+      "unicode glyphs still used as icons: %s" % glyph_hits[:8])
+check("iconGlyph" not in read("app/src/main/res/values/attrs.xml")
+      and "iconGlyph" not in read("app/src/main/java/com/samo/quizlite/UiSwitch.java"),
+      "UiSwitch must take a Lucide drawable, not a glyph string")
+check(read("app/src/main/res/layout/activity_main.xml").count("app:iconDrawable") == 4,
+      "all four SwitchRows must reference Lucide VectorDrawables")
+check("Ui.endChevron" in read("app/src/main/java/com/samo/quizlite/FilterActivity.java")
+      and "Ui.endChevron" in read("app/src/main/java/com/samo/quizlite/MainActivity.java"),
+      "native select/more rows must use the Lucide end-chevron helper")
+# Every native vector's pathData must be verbatim upstream Lucide data.
+import xml.etree.ElementTree as ET
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+native_vectors = sorted(glob.glob("app/src/main/res/drawable/ic_lucide_*.xml"))
+check(len(native_vectors) >= 10,
+      "native Lucide vector set looks truncated (%d)" % len(native_vectors))
+for nv in native_vectors:
+    txt = open(nv, encoding="utf-8").read()
+    mm = re.search(r"icon-source: Lucide/([\w-]+)\.svg", txt)
+    check(mm is not None, "native vector lacks its upstream source comment: " + nv)
+    if not mm:
+        continue
+    up = os.path.join(ROOT, "design", "lucide", mm.group(1) + ".svg")
+    check(os.path.isfile(up), "native vector references a missing upstream SVG: " + up)
+    if not os.path.isfile(up):
+        continue
+    upstream_ds = re.findall(r'<path\s+d="([^"]+)"',
+                             open(up, encoding="utf-8").read())
+    root = ET.parse(nv).getroot()
+    got_ds = [e.get(ANDROID_NS + "pathData") for e in root.iter("path")]
+    check(upstream_ds == got_ds,
+          "native vector pathData is not verbatim Lucide: " + os.path.basename(nv))
+
 # ------------------------------------------------------------------ verdict
 # Methodological guard (v0.11.6). A single "N checks agree" number used to be
 # reported as if it proved the UI was correct. It does not: most checks are

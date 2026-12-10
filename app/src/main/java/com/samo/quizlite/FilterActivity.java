@@ -290,7 +290,7 @@ public class FilterActivity extends Activity {
             UiSheet.select(this, "规则类型",
                 FilterRule.TYPE_LABELS, typeIdx[0], i -> {
                     typeIdx[0] = i;
-                    typeRow.setText("类型：" + FilterRule.TYPE_LABELS[i] + "  ⌄");
+                    typeRow.setText("类型：" + FilterRule.TYPE_LABELS[i]);
                 });
         });
         box.addView(typeRow);
@@ -304,7 +304,7 @@ public class FilterActivity extends Activity {
             UiSheet.select(this, "分组",
                 new CharSequence[]{"全部 App", "按 App"}, appScoped[0] ? 1 : 0, i -> {
                     appScoped[0] = i == 1;
-                    groupRow.setText("分组：" + (i == 1 ? "按 App" : "全部 App") + "  ⌄");
+                    groupRow.setText("分组：" + (i == 1 ? "按 App" : "全部 App"));
                     scope.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
                 });
         });
@@ -355,7 +355,8 @@ public class FilterActivity extends Activity {
 
     private TextView selectRow(String text) {
         TextView t = new TextView(this);
-        t.setText(text + "  ⌄");
+        t.setText(text);
+        Ui.endChevron(t, false);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setMinHeight(Ui.dimen(this, R.dimen.touch_target));
         t.setBackgroundResource(R.drawable.bg_input);
