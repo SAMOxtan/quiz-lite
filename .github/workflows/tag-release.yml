@@ -94,6 +94,15 @@ jobs:
             PLUGIN=$(find dist -type f -name 'QuizLite-enhanced-parser.apk' -print -quit)
             HASH=$(find dist -type f -name 'QuizLite-enhanced-parser.apk.sha256' -print -quit)
             PVER=$(find dist -type f -name 'QuizLite-enhanced-parser.version' -print -quit)
+            if [ -z "$PVER" ] || [ ! -s "$PVER" ]; then
+              # Older artifacts predate the manifest. Derive it from source so
+              # an immutable release is never published without it.
+              PV=$(grep -oP "versionName '\K[0-9]+(\.[0-9]+)+" enhanced/build.gradle | head -1)
+              : "${PV:=1.5.5}"
+              PVER="QuizLite-enhanced-parser.version"
+              printf '%s\n' "$PV" > "$PVER"
+              echo "已从 pinned 源码补生成 $PVER: $PV"
+            fi
             # Read the version from the checked-out source so release notes can
             # never claim a stale versionCode again.
             VC=$(grep -oP 'versionCode\s+\K\d+' app/build.gradle | head -1)

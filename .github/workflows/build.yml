@@ -705,6 +705,20 @@ jobs:
             || { echo "::error::LAUNCHER 不是 SafeModeActivity"; exit 1; }
           echo "LAUNCH_BADGING_OK SafeModeActivity is the launcher"
 
+      - name: Ensure plugin version manifest is in the artifact
+        # The plugin is usually restored from cache; that cache predates the
+        # .version manifest. Generate it from the pinned enhanced/build.gradle
+        # BEFORE upload-artifact so tag-release (which only reads the artifact)
+        # can publish it too. Without it the app can never answer "已是最新版".
+        shell: bash
+        run: |
+          if [ ! -s QuizLite-enhanced-parser.version ]; then
+            PV=$(grep -oP "versionName '\K[0-9]+(\.[0-9]+)+" enhanced/build.gradle | head -1)
+            : "${PV:=1.5.5}"
+            printf '%s\n' "$PV" > QuizLite-enhanced-parser.version
+          fi
+          cat QuizLite-enhanced-parser.version
+
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
