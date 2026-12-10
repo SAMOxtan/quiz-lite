@@ -805,9 +805,21 @@ jobs:
           # the downloaded APK against this exact file before loading any code.
           PLUGIN_UPLOADED=false
           if [ -s QuizLite-enhanced-parser.apk ] && [ -s QuizLite-enhanced-parser.apk.sha256 ]; then
-            gh release upload "$TAG" \
-              QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256 \
-              QuizLite-enhanced-parser.version --clobber
+            # v0.12.10: the plugin is often restored from the build CACHE, and
+            # that cache predates the .version manifest. Regenerate it from the
+            # pinned enhanced/build.gradle so `gh release upload` never fails
+            # on a missing file and the app can always answer "已是最新版".
+            if [ ! -s QuizLite-enhanced-parser.version ]; then
+              PV=$(grep -oP "versionName '\K[0-9]+(\.[0-9]+)+" enhanced/build.gradle | head -1)
+              : "${PV:=1.5.5}"
+              printf '%s\n' "$PV" > QuizLite-enhanced-parser.version
+              echo "已从 pinned 源码补生成 .version: $PV"
+            fi
+            PLUGIN_FILES=(QuizLite-enhanced-parser.apk QuizLite-enhanced-parser.apk.sha256)
+            if [ -s QuizLite-enhanced-parser.version ]; then
+              PLUGIN_FILES+=(QuizLite-enhanced-parser.version)
+            fi
+            gh release upload "$TAG" "${PLUGIN_FILES[@]}" --clobber
             PLUGIN_UPLOADED=true
             echo "插件包已发布：$(stat -c%s QuizLite-enhanced-parser.apk) bytes"
             NOTES=$(printf '%s\n\n- 可选增强解析插件：`QuizLite-enhanced-parser.apk`（xberg 1.5.5）+ `.sha256`，在知识库页点击下载，主 APK 不受影响。' "$NOTES")
