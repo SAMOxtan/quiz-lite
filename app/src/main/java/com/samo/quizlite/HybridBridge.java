@@ -822,14 +822,31 @@ public final class HybridBridge {
                     }
                 }
                 if (found == null) return result(false, "建议已失效，请刷新后重试");
+                String note = "";
                 if ("rule_accept".equals(name)) {
+                    // G3: the master switch off means NO rule can fire. Match
+                    // rule_add's honesty instead of silently storing one.
+                    if (!prefs.isFilterEnabled()) {
+                        return result(false, "「读屏过滤」当前已关闭，开启后才会生效");
+                    }
                     String err = found.rule.validate();
                     if (err != null) return result(false, err);
-                    if (!adviceAlreadyRule(found, FilterRuleStore.load(app))) {
+                    FilterRule existing = matchingRule(found, FilterRuleStore.load(app));
+                    if (existing == null) {
                         if (!FilterRuleStore.upsert(app, found.rule)) {
                             return result(false, "规则已达上限（" + FilterRuleStore.MAX_RULES
                                     + " 条），请先删除不用的规则");
                         }
+                        note = "已添加规则";
+                    } else if (!existing.enabled) {
+                        // G1: re-enable the SAME rule. Inserting found.rule
+                        // here would leave a disabled + an enabled duplicate
+                        // with identical content.
+                        existing.enabled = true;
+                        FilterRuleStore.upsert(app, existing);
+                        note = "已启用已有规则";
+                    } else {
+                        note = "规则已存在";
                     }
                 }
                 FilterStatsStore st = null;
@@ -841,8 +858,8 @@ public final class HybridBridge {
                 } finally {
                     if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
                 }
-                return result(true, "rule_accept".equals(name)
-                        ? "已添加规则" : "已忽略建议");
+                return result(true, note.isEmpty()
+                        ? "已忽略建议" : note);
             }
             case "rule_delete": {
                 FilterRuleStore.remove(app, str(p, "id", ""));
@@ -1062,15 +1079,22 @@ public final class HybridBridge {
     /** C4: ONE definition of "this advice is already a rule", used both when
         hiding suggestions in state() and when accepting one. Two copies of
         this predicate used to be able to drift apart. */
+    /** v0.12.22 G1: the FIRST rule with the same content, enabled or not. */
+    private static FilterRule matchingRule(ScreenFilter.Advice ad,
+                                           List<FilterRule> rules) {
+        if (ad == null || ad.rule == null || rules == null) return null;
+        for (FilterRule r : rules) {
+            if (r != null && ScreenFilter.sameContent(ad.rule, r)) return r;
+        }
+        return null;
+    }
+
+    /** G1: a DISABLED rule must NOT suppress the suggestion card -- the user
+        may want it back. The old comparison ignored r.enabled entirely. */
     private static boolean adviceAlreadyRule(ScreenFilter.Advice ad,
                                              List<FilterRule> rules) {
-        if (ad == null || ad.rule == null || rules == null) return false;
-        for (FilterRule r : rules) {
-            if (r != null && r.type.equals(ad.rule.type)
-                    && r.scopePkg.equals(ad.rule.scopePkg)
-                    && r.pattern.equals(ad.rule.pattern)) return true;
-        }
-        return false;
+        FilterRule r = matchingRule(ad, rules);
+        return r != null && r.enabled;
     }
 
     /** F5: has the accessibility service ever read this foreground package? */

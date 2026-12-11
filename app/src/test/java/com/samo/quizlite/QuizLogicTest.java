@@ -1128,6 +1128,30 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void filterSuggestionDuplicatePolicyIsEnabledAware() {
+        FilterRule on = FilterRule.create(FilterRule.EXACT_TEXT, "com.foo", "首页", "底部导航");
+        FilterRule off = FilterRule.create(FilterRule.EXACT_TEXT, "com.foo", "首页", "底部导航");
+        off.enabled = false;
+        FilterRule other = FilterRule.create(FilterRule.EXACT_TEXT, "", "首页", "底部导航");
+        FilterRule otherPattern = FilterRule.create(FilterRule.EXACT_TEXT, "com.foo", "广告", "");
+
+        // G1: content identity is independent of the ON/OFF state, so a
+        // disabled rule can be found and re-enabled instead of duplicated.
+        assertTrue(ScreenFilter.sameContent(on, off));
+        assertFalse(ScreenFilter.sameContent(on, other));
+        assertFalse(ScreenFilter.sameContent(on, otherPattern));
+        assertFalse(ScreenFilter.sameContent(on, null));
+        assertFalse(ScreenFilter.sameContent(null, on));
+
+        java.util.List<FilterRule> rules = new java.util.ArrayList<>();
+        rules.add(off);
+        ScreenFilter f = new ScreenFilter(rules, "com.foo");
+        assertEquals(0, f.ruleCount());
+        off.enabled = true;
+        assertEquals(1, f.ruleCount());
+    }
+
+    @Test
     public void knowledgeGateDropsDisabledLibraryChunks() {
         assertEquals("kb12", KnowledgeGate.docIdOf("kb12:3"));
         assertEquals("kb12", KnowledgeGate.docIdOf("kb12"));
@@ -1169,6 +1193,9 @@ public class QuizLogicTest {
         assertEquals(FilterRule.TEXT_REGEX, back.get(0).type);
         assertEquals("com.foo", back.get(0).scopePkg);
         assertEquals("^(广告|推广|首页)$", back.get(0).pattern);
+        // G4: the codec round-trip must preserve the OFF state, not just
+        // default everything back to enabled.
+        assertFalse(back.get(1).enabled);
         assertEquals("底部导航", back.get(0).label);
         assertFalse(back.get(1).enabled);
     }

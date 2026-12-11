@@ -621,7 +621,12 @@
     var kc = k.count || 0, chunks = k.chunks || 0;
     var rc = r.count || 0, ren = r.enabled || 0, hc = h.count || 0;
     setText('kbNavDesc', kc ? (kc + ' 个库 · ' + chunks + ' 片段') : '暂无资料');
-    setText('ruleNavDesc', rc ? (ren + ' 条启用 · 共 ' + rc + ' 条') : '暂无规则');
+    // G2: the master switch OFF means runOnce passes an EMPTY rule list, so
+    // claiming "N 条启用" here is a lie. Say what actually happens.
+    var filterOff = S.filterEnabled === false;
+    setText('ruleNavDesc', rc
+      ? (filterOff ? '已暂停 · 共 ' + rc + ' 条'
+                   : ren + ' 条启用 · 共 ' + rc + ' 条') : '暂无规则');
     setText('histNavDesc', hc ? ('共 ' + hc + ' 条记录') : '暂无记录');
     setText('kbOverviewCount', kc + ' 个库 · ' + chunks + ' 片段');
     var engineMode = eng.backend === 'js' ? 'JS 兼容引擎'
@@ -636,7 +641,8 @@
       kp.textContent = !kc ? '待导入' : (eng.ready ? '就绪' : '待重建');
       kp.className = 'pill ' + (eng.ready && kc ? '' : 'off');
     }
-    setText('ruleCount', rc + ' 条 · ' + ren + ' 条启用');
+    setText('ruleCount', rc + ' 条 · '
+      + (filterOff ? '读屏过滤已关闭' : ren + ' 条启用'));
   }
   function row(title, desc, extra, iconId) {
     return '<div class="row"><span class="ricon">' + qlUse(iconId || 'file') +
@@ -1810,7 +1816,9 @@
         case 'acceptSuggest': {
           var sugA = (S.suggestions || [])[0] || {};
           var ar = act('rule_accept', { id: sugA.id || '' });
-          if (ar.ok) { refresh(); toast('已添加规则'); }
+          // G3: the native result knows whether it ADDED, RE-ENABLED or
+          // refused. Never hardcode a success message the bridge did not send.
+          if (ar.ok) { refresh(); toast(ar.msg || '已添加规则'); }
           else { toast(ar.msg || '添加失败'); }
           break;
         }

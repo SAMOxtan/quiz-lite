@@ -404,6 +404,26 @@ def main():
     rec("CONTROLS", "hidden demo controls have no dead JS branch (S10)",
         "case 'themeBtn'" not in b)
 
+    # -------------------------- v0.12.22 filter sweep G1..G3
+    _h22 = open(os.path.join(JAVA, "HybridBridge.java"), encoding="utf-8").read()
+    _sf22 = open(os.path.join(JAVA, "ScreenFilter.java"), encoding="utf-8").read()
+    _acc22 = _h22.split('case "rule_accept": case "rule_ignore": {')[1].split('case "rule_delete":')[0]
+    rec("STATE", "a disabled rule does not suppress its own suggestion (G1)",
+        "public static boolean sameContent(FilterRule a, FilterRule b)" in _sf22 and
+        "return r != null && r.enabled;" in
+        _h22.split("private static boolean adviceAlreadyRule(")[1].split("}")[0] and
+        "existing.enabled = true;" in _acc22)
+    rec("STATE", "filter OFF is visible in nav row and group title (G2)",
+        "var filterOff = S.filterEnabled === false;" in b and
+        "filterOff ? '已暂停 · 共 '" in b and "'读屏过滤已关闭'" in b)
+    rec("ACTIONS", "rule_accept has the master-switch guard and native note (G3)",
+        "if (!prefs.isFilterEnabled())" in _acc22 and
+        "「读屏过滤」当前已关闭，开启后才会生效" in _acc22 and
+        "toast(ar.msg || '已添加规则')" in b)
+    rec("ACTIONS", "accepting an advice re-enables instead of duplicating (G1)",
+        "FilterRule existing = matchingRule(found, FilterRuleStore.load(app))" in _acc22 and
+        "note = \"已启用已有规则\"" in _acc22)
+
     # -------------------------- v0.12.21 disabled means disabled
     _q21 = open(os.path.join(JAVA, "QuizController.java"), encoding="utf-8").read()
     _g21 = open(os.path.join(JAVA, "KnowledgeGate.java"), encoding="utf-8").read()

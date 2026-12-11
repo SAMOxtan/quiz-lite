@@ -1,3 +1,23 @@
+> **v0.12.22（2026-12-11）· 过滤规则开关：没有知识库那个问题，但有 4 项同类残留**
+>
+> 起因是用户问「过滤规则开关有这个问题吗？」。逐环节查完的结论是**没有**：规则没有持久索引快照，每次答题 `p.filterEnabled ? FilterRuleStore.load(app) : 空列表` 现读现用；`FilterRule.matches()` 第一行就 `if (!enabled) return false`；`encode/decode` 持久化 `e` 字段；没有编辑器硬编码 `enabled:true` 悄悄重开。知识库那个病根（漏重建 → 旧 chunk 残留 → 检索期不校验）在架构上不成立。
+>
+> 但按同类模式扫出 4 项残留，全部修掉：
+>
+> | # | 问题 | 修法 |
+> |---|---|---|
+> | **G1** | `adviceAlreadyRule()` 只比 type/scopePkg/pattern，**不看 `r.enabled`** —— 一条被禁用的规则仍被当成「已有规则」把建议卡挡掉。方向和知识库正好相反：那边「禁用了还命中」，这里「禁用了还被当作存在」 | 抽纯 JDK 的 `ScreenFilter.sameContent()` 作唯一内容判定；`matchingRule()` 找出第一条同内容规则（不管开关），`adviceAlreadyRule = r != null && r.enabled`。**配套修掉修复本身会引入的新问题**：`rule_accept` 现在遇到已存在的禁用规则是**启用同一条**（`existing.enabled = true; upsert`）而不是 `upsert(found.rule)` 插一条重复的新规则，并返回「已启用已有规则」 |
+> | **G2** | 总开关「读屏过滤」关闭时，`ruleNavDesc` / `ruleCount` 仍显示「N 条启用」，运行时却是 0 条生效 | `var filterOff = S.filterEnabled === false`，导航行改「已暂停 · 共 N 条」，规则子页分组标题改「读屏过滤已关闭」 |
+> | **G3** | `rule_accept` 没有 `isFilterEnabled()` 守卫也没有诚实 note（不像 `rule_add`）；JS 的 accept toast 硬编码「已添加规则」，忽略 native 结果 | 守卫 + 「「读屏过滤」当前已关闭，开启后才会生效」；toast 改 `toast(ar.msg || '已添加规则')`，如实反映「已添加 / 已启用已有规则 / 规则已存在」 |
+> | **G4** | 契约 1020 项 / 浏览器 141 项里**没有一条**覆盖「toggle 单条规则 → 落盘 → 下次读屏不再过滤」的完整序列；编解码单测设了 `r2.enabled=false` 却没断言 decode 回来仍是 false | 新增 §36 行为级不变量（精确检查 case body，不是文件级字符串）、JVM 单测 `filterSuggestionDuplicatePolicyIsEnabledAware`、补 `assertFalse(back.get(1).enabled)`、3 条真实 Chromium 用例（G2 文案、禁用规则→建议卡重现→accept 发出正确 id、native 消息透传） |
+>
+> **又一次「旧护栏阻止正确修复」**：§25 的 `"if (!adviceAlreadyRule(found, ...))"` 和 C4 的数 `adviceAlreadyRule(` 调用次数，都是锁上一版实现字面量的文本断言，正确修法一落地就判违规。两条都升级成语义断言（单一内容判定来源、accept 的 restore-or-insert 分支、native note）。这跟 v0.12.19 的 5 条旧护栏是同一个病。
+>
+> - **验证**：preflight / 契约 / 表面审计 / 举一反三 / 孤儿审计 / 安全闸门 / 两套引擎冒烟 / 真实 Chromium / 真 javac + JVM 单测 + 签名 APK。`versionCode 54 / versionName 0.12.22`，main 仍 v0.11.9，覆盖安装即可。
+> - **一次自我纠错（不抹掉）**：写 §36 时又写出一个恒真断言（`"independent of enabled" not in ""`）—— 和 v0.12.21、v0.12.18 的 `or True` 是同一个病，本地复核时改成「比全三个字段」的真实断言；G3 的第一版浏览器用例试图覆盖 `window.QL.toast`，但 `toast()` 是模块内函数，改用 DOM 节点读取后通过。
+>
+> ⚠️ **边界**：AOSP 模拟器无法真实读屏，G1–G3 是代码级 + JVM 单测 + 浏览器 fake 桥验证，**不是真机读屏验证**；native 守卫由 §36 的 case-body 断言保证，浏览器用例证明的是 UI 渲染与消息透传，两者分工不混为一谈。B 类遗留（规则编辑、统计清空/撤销、删除二次确认、多条建议切换、示例规则）按之前决定**一项没动**。三个附带链接（Maven Central `io.xberg:xberg-android` 依赖页、ima-skills zip、`Zhou-Shilin/Aether`）解析服务仍失败，未纳入依据。
+>
 > **v0.12.21（2026-12-11）· 「关闭分组/关闭资料」到底关掉了什么**
 >
 > 起因是用户问「知识库关闭了分组，还会索引这个片段吗？」。查下来答案比问题本身更糟：**会，而且「分组」根本不是索引开关；连真正的「资料开关」都因为漏了一条重建路径而失效。**

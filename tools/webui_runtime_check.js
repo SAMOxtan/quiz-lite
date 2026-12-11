@@ -2060,6 +2060,57 @@ function ok(name, cond, detail) {
      /2 片段/.test(k21.countBefore) && /0 片段/.test(k21.countAfter) &&
      k21.switchOff && k21.toggleSent, JSON.stringify(k21));
 
+  // ---- 4i. v0.12.22: filter-switch analogues G1..G3 --------------------
+  const g22 = await page.evaluate(() => {
+    const orig = window.QL.act;
+    const out = {};
+
+    // ---- G2: master switch OFF -> honest counts in nav row + group title.
+    window.__fresh({ filterEnabled: false, rules: { count: 2, enabled: 2 },
+      suggestions: [], rulesList: [
+        { id: 'r1', type: 'text_regex', typeLabel: '文本正则', scopePkg: '',
+          pattern: '^广告.*$', label: '^广告.*$', enabled: true },
+        { id: 'r2', type: 'exact_text', typeLabel: '精确文本',
+          scopePkg: 'com.tencent.mm', pattern: '升级', label: '升级', enabled: false }
+      ] });
+    document.querySelector('[data-sub="filter"]').click();
+    out.nav = window.__txt('ruleNavDesc');
+    out.group = window.__txt('ruleCount');
+
+    // ---- G1 + G3: a DISABLED rule must no longer suppress its suggestion,
+    // and accept must forward the native message (added / re-enabled / refused).
+    window.__fresh({ filterEnabled: true, rules: { count: 1, enabled: 0 },
+      rulesList: [
+        { id: 'r1', type: 'exact_text', typeLabel: '精确文本', scopePkg: '',
+          pattern: '首页', label: '首页', enabled: false }
+      ],
+      suggestions: [{ id: 'com.foo|id:btn_home', pattern: '首页',
+        typeLabel: '精确文本', reason: '在 3 次读屏里内容始终是「首页」' }] });
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      (window.__acts = window.__acts || []).push({ n: n, p: pl });
+      if (n === 'rule_accept') return JSON.stringify({ ok: true, msg: '已启用已有规则' });
+      return orig(n, p);
+    };
+    document.querySelector('[data-sub="filter"]').click();
+    out.suggestVisible = !document.getElementById('suggestCard').hidden;
+    const btn = document.getElementById('acceptSuggest');
+    if (btn) btn.click();
+    out.acceptSent = window.__acts.some(a => a.n === 'rule_accept' &&
+      a.p.id === 'com.foo|id:btn_home');
+    out.toast = window.__txt('toast');
+    window.QL.act = orig;
+    return out;
+  });
+  ok('v0.12.22 G2: counts say 已暂停 when the master switch is off',
+     /已暂停/.test(g22.nav) && /读屏过滤已关闭/.test(g22.group),
+     JSON.stringify({ nav: g22.nav, group: g22.group }));
+  ok('v0.12.22 G1: a disabled rule no longer suppresses the suggestion',
+     g22.suggestVisible && g22.acceptSent, JSON.stringify(g22));
+  ok('v0.12.22 G3: accept forwards the native message',
+     g22.toast === '已启用已有规则', JSON.stringify(g22));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

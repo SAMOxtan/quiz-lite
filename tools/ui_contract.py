@@ -1648,8 +1648,14 @@ check("raw.length() > DocumentParser.MAX_FILE_BYTES" in h25
 check("restorePendingImports();" in h25 and "import_clean_" in h25
       and "PENDING_SP" in h25,
       "orphaned staged import files must be cleaned on bridge creation")
-check("if (!adviceAlreadyRule(found, FilterRuleStore.load(app)))" in h25,
-      "accepting the same advice twice must not create a duplicate rule")
+# v0.12.22 G1: this was a literal-expression guard that BLOCKED the correct
+# fix. Upgrade to the behavioural invariant: accept resolves the existing rule
+# first, re-enables it when off, and only inserts a new rule when there is none.
+check("FilterRule existing = matchingRule(found, FilterRuleStore.load(app))" in h25
+      and "if (existing == null)" in h25
+      and "existing.enabled = true;" in h25
+      and "if (!adviceAlreadyRule(found, FilterRuleStore.load(app)))" not in h25,
+      "accepting an advice re-enables the same rule or creates ONE new rule (no duplicate)")
 # Real javac caught this: state() already declares `LlmProfile a`, so naming
 # the advice loop variable `a` is a COMPILE ERROR that javalang cannot see.
 check("for (ScreenFilter.Advice ad : currentAdvices())" in h25
@@ -1745,10 +1751,16 @@ check(fr26.count("public static final String[] TYPE_HINTS") == 1
       "C3: typeHint must not normalise unknown types into TEXT_REGEX")
 
 # C4 -- ONE dedup predicate
-check(h26.count("adviceAlreadyRule(") >= 3
+# v0.12.22 G1: counting call sites of one helper is a TEXT-CONSISTENCY guard.
+# The real invariant is ONE content-identity policy shared by state() and
+# rule_accept, with no second hand-rolled predicate.
+sf26 = read("app/src/main/java/com/samo/quizlite/ScreenFilter.java")
+check("public static boolean sameContent(FilterRule a, FilterRule b)" in sf26
+      and "ScreenFilter.sameContent(ad.rule, r)" in h26
+      and h26.count("matchingRule(") >= 3
       and "boolean dup = false" not in h26
       and "boolean exists = false" not in h26,
-      "C4: one advice-dedup helper, used on both paths")
+      "C4: one content-identity policy shared by state() and rule_accept")
 
 # C5 -- snapshot streaming
 check("loadSnapshot(java.io.File file)" in ms26
@@ -2518,6 +2530,62 @@ check("if (labels.isEmpty()) labels.add(RagLabels.GLOBAL);" in
 # K5 -- UI state after a toggle must be visible
 check("v0.12.21 K5: toggling a library updates the chunk count" in rt35,
       "K5: a real Chromium case proves the count/switch repaint")
+
+
+
+
+# ------------------------------- 36. v0.12.22 FILTER SWEEP G1..G4
+h36 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+sf36 = read("app/src/main/java/com/samo/quizlite/ScreenFilter.java")
+b36 = read("app/src/main/assets/webui/bridge.js")
+b36c = re.sub(r"/\*.*?\*/", "", b36, flags=re.S)
+b36c = re.sub(r"(?m)^\s*//[^\n]*", "", b36c)
+t36 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+rt36 = read("tools/webui_runtime_check.js")
+
+# G1 -- a DISABLED rule is not "already have it"; accept must restore it.
+_adv36 = h36.split("private static boolean adviceAlreadyRule(")[1].split("}")[0]
+check("return r != null && r.enabled;" in _adv36
+      and "matchingRule(ad, rules)" in _adv36
+      and "ScreenFilter.sameContent(ad.rule, r)" in h36,
+      "G1: advice dedup is enabled-aware and uses the shared content policy")
+check("public static boolean sameContent(FilterRule a, FilterRule b)" in sf36
+      and "return eq(a.type, b.type) && eq(a.scopePkg, b.scopePkg)" in sf36
+      and "&& eq(a.pattern, b.pattern);" in sf36,
+      "G1: one pure-JDK content policy compares all three identity fields")
+check("filterSuggestionDuplicatePolicyIsEnabledAware" in t36,
+      "G1: the content policy is JVM-tested on an OFF rule")
+_acc36 = h36.split('case "rule_accept": case "rule_ignore": {')[1].split('case "rule_delete":')[0]
+check("existing.enabled = true;" in _acc36
+      and "FilterRuleStore.upsert(app, existing);" in _acc36
+      and "note = \"已启用已有规则\"" in _acc36
+      and "FilterRuleStore.upsert(app, found.rule)" in _acc36,
+      "G1: accepting an advice RESTORES the disabled rule (no duplicate insert)")
+
+# G2 -- the master switch off must be visible in BOTH the nav row and the group title.
+check("var filterOff = S.filterEnabled === false;" in b36
+      and "filterOff ? '已暂停 · 共 '" in b36
+      and "'读屏过滤已关闭'" in b36,
+      "G2: rule counts never claim 'N 条启用' while filtering is off")
+check("v0.12.22 G2: counts say 已暂停 when the master switch is off" in rt36,
+      "G2: proven by a real Chromium render, not a string assertion alone")
+
+# G3 -- accept has the same guard/note as add, and the JS uses the native message.
+check("if (!prefs.isFilterEnabled())" in _acc36
+      and "「读屏过滤」当前已关闭，开启后才会生效" in _acc36,
+      "G3: rule_accept refuses (with a reason) when the master switch is off")
+check("return result(true, note.isEmpty()" in _acc36
+      and "toast(ar.msg || '已添加规则')" in b36
+      and "toast('已添加规则')" not in b36c,
+      "G3: the accept toast comes from the native result, never hardcoded")
+check("v0.12.22 G3: accept forwards the native message" in rt36,
+      "G3: proven by a real Chromium accept -> toast sequence")
+
+# G4 -- the missing behavioural coverage
+check("assertFalse(back.get(1).enabled);" in t36,
+      "G4: the codec round-trip asserts the OFF state survives")
+check("v0.12.22 G1: a disabled rule no longer suppresses the suggestion" in rt36,
+      "G4: the disabled-rule -> suggestion -> accept path is browser-tested")
 
 
 def proof_breakdown():

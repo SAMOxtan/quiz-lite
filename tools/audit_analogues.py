@@ -460,6 +460,30 @@ chk("M4", "the complete disable/edit sequence is proven in a real browser (K3/K5
     "v0.12.21 K5: toggling a library updates the chunk count" in _rt21)
 
 
+# -------------------------- v0.12.22 filter switch sweep (G1..G4)
+_h22 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_sf22 = _r16("../app/src/main/java/com/samo/quizlite/ScreenFilter.java")
+_b22 = _r16("../app/src/main/assets/webui/bridge.js")
+_t22 = _r16("../app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+_rt22 = _r16("../tools/webui_runtime_check.js")
+_acc22 = _h22.split('case "rule_accept": case "rule_ignore": {')[1].split('case "rule_delete":')[0]
+chk("M3", "ONE content-identity policy for state() and accept (G1)",
+    "public static boolean sameContent(FilterRule a, FilterRule b)" in _sf22 and
+    "ScreenFilter.sameContent(ad.rule, r)" in _h22)
+chk("M3", "every writer respects the master switch (G3)",
+    "if (!prefs.isFilterEnabled())" in _acc22 and
+    "「读屏过滤」当前已关闭，开启后才会生效" in _acc22)
+chk("M4", "the UI never claims rules are active while filtering is off (G2)",
+    "var filterOff = S.filterEnabled === false;" in _b22 and
+    "filterOff ? '已暂停 · 共 '" in _b22 and "'读屏过滤已关闭'" in _b22)
+chk("M4", "feedback comes from the real result, not a hardcoded success (G3)",
+    "toast(ar.msg || '已添加规则')" in _b22 and "toast('已添加规则')" not in _b22)
+chk("M4", "the disable -> suggestion -> accept sequence is browser-proven (G1/G3/G4)",
+    "v0.12.22 G1: a disabled rule no longer suppresses the suggestion" in _rt22 and
+    "v0.12.22 G3: accept forwards the native message" in _rt22 and
+    "assertFalse(back.get(1).enabled);" in _t22)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

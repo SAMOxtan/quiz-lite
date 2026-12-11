@@ -40,6 +40,19 @@ public final class ScreenFilter {
         return out;
     }
 
+    /** v0.12.22 G1: content identity of two rules, INDEPENDENT of enabled.
+        Shared by the suggestion card (state) and rule_accept so "already have
+        this rule" and "restore this rule" can never drift apart. Pure JDK. */
+    public static boolean sameContent(FilterRule a, FilterRule b) {
+        if (a == null || b == null) return false;
+        return eq(a.type, b.type) && eq(a.scopePkg, b.scopePkg)
+                && eq(a.pattern, b.pattern);
+    }
+
+    private static boolean eq(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
     public int ruleCount() {
         int c = 0;
         for (FilterRule r : rules) if (r != null && r.enabled) c++;
