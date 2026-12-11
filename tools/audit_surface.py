@@ -294,6 +294,33 @@ def main():
         "captureRuleDraft();" in b and
         "closeOverlays(); ruleDraft = null;" in b)
 
+    # -------------------------- v0.12.16 drag + 401 chain
+    _qo = open(os.path.join(JAVA, "QuizOverlay.java"), encoding="utf-8").read()
+    _qp = open(os.path.join(JAVA, "QuizPrefs.java"), encoding="utf-8").read()
+    _tg = open(os.path.join(JAVA, "TriggerGeometry.java"), encoding="utf-8").read()
+    _ds = open(os.path.join(ROOT, "design/ui-v5.html"), encoding="utf-8").read()
+    rec("CONTROLS", "floating trigger is draggable AND still tappable (#1)",
+        "triggerDragListener()" in _qo and "v.performClick();" in _qo and
+        "getScaledTouchSlop()" in _qo)
+    rec("STATE", "dragged position is clamped and persisted (#1)",
+        "TriggerGeometry.clamp(" in _qo and "public static int[] clamp(" in _tg and
+        "setTriggerPos(int x, int y)" in _qp)
+    rec("ACTIONS", "test_connection uses the form probe + shared helpers (#2)",
+        "return testConnection(p);" in h and
+        "EndpointNormalizer.modelsEndpoint(probe.baseUrl, probe.fullEndpoint)" in h and
+        "ModelListParser.parse(body)" in h and
+        "actAsync('test_connection', payload, function (r)" in b)
+    rec("STATE", "401 diagnosis + unsaved-probe honesty (#2)",
+        "diagnoseHttp(code, probe, urlText)" in h and
+        "点「保存并启用」后生效" in h and "携带 Key" in h)
+    rec("CONTROLS", "failed global banner is dismissable and retires (#2)",
+        'id="globalTaskClose"' in _ds and "pointer-events:auto" in _ds and
+        "case 'globalTaskClose': dismissGlobalTask(); break;" in b and
+        "}, 8000);" in b)
+    rec("STATE", "answer card has a loading watchdog (#2 F)",
+        "startLoadingWatchdog()" in _qo and
+        "if (root == null) return;" in _qo)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)

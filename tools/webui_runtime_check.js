@@ -1653,6 +1653,28 @@ function ok(name, cond, detail) {
      f6.back.label === '底部广告' && f6.back.pkgFieldShown,
      JSON.stringify(f6));
 
+  // ---- 4c. v0.12.16 #2: a failed global banner must be dismissable -----
+  const dismiss16 = await page.evaluate(() => {
+    const box = document.getElementById('globalTaskProgress');
+    const close = document.getElementById('globalTaskClose');
+    if (!box || !close) return { hasClose: false };
+    // Reproduce the exact state an actAsync FAILURE leaves behind: an
+    // absolutely-positioned, err-classed banner covering the content.
+    box.hidden = false;
+    box.style.display = 'block';
+    box.classList.add('err');
+    const before = !box.hidden && box.classList.contains('err');
+    const pointer = getComputedStyle(close).pointerEvents;
+    close.click();                       // the path the user actually taps
+    return { hasClose: true, before, pointer,
+             hidden: box.hidden,
+             after: box.hidden || getComputedStyle(box).display === 'none' };
+  });
+  ok('v0.12.16 #2: a failed 401 banner can actually be closed',
+     dismiss16.hasClose && dismiss16.pointer === 'auto' &&
+     dismiss16.before && dismiss16.after,
+     JSON.stringify(dismiss16));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

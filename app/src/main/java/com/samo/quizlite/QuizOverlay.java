@@ -11,6 +11,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -70,12 +71,20 @@ public class QuizOverlay {
     private int triggerDefaultY = -1;
     private OverlayPreview.Style triggerStyle;
     private String triggerStyleKey = "";
+    /** v0.12.16: user-dragged BOTTOM|END offsets, persisted in QuizPrefs. */
+    private int triggerUserX = -1;
+    private int triggerUserY = -1;
+    private boolean showingLoading = false;
+    private Runnable loadingWatchdog;
     private int cardButtonTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
 
     public QuizOverlay(Context context) {
         Context app = context.getApplicationContext();
         this.context = ThemeAppearance.wrap(app == null ? context : app);
         this.wm = (WindowManager) this.context.getSystemService(Context.WINDOW_SERVICE);
+        QuizPrefs saved = new QuizPrefs(this.context);
+        triggerUserX = saved.triggerPosX();
+        triggerUserY = saved.triggerPosY();
     }
 
     public boolean canDraw() {
@@ -147,6 +156,9 @@ public class QuizOverlay {
                 buildTriggerWindow();
                 triggerStyleKey = key;
                 Motion.appear(triggerRoot);   // FAB-style scale + fade
+            } else {
+                // A rotation / density change may have invalidated saved offsets.
+                clampTriggerPosition();
             }
             if (root != null) liftTriggerAboveCard();
             else resetTriggerPosition();
@@ -165,6 +177,9 @@ public class QuizOverlay {
             Motion.press(v);
             if (onTriggerClick != null) onTriggerClick.run();
         });
+        // v0.12.16 #1: the trigger is draggable. A tap still performs the
+        // click; only a gesture beyond the platform touch slop moves it.
+        button.setOnTouchListener(triggerDragListener());
         // P5: QuizController.trigger() owns the global 600 ms throttle; no
         // second, divergent throttle is needed here.
 
@@ -177,8 +192,19 @@ public class QuizOverlay {
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.x = dp(12);
-        lp.y = triggerDefaultY;
+        if (triggerUserX >= 0 && triggerUserY >= 0) {
+            lp.x = triggerUserX;
+            lp.y = triggerUserY;
+        } else {
+            lp.x = dp(12);
+            lp.y = triggerDefaultY;
+        }
+        int[] c = TriggerGeometry.clamp(lp.x, lp.y,
+                context.getResources().getDisplayMetrics().widthPixels,
+                context.getResources().getDisplayMetrics().heightPixels,
+                size, dp(8));
+        lp.x = c[0];
+        lp.y = c[1];
 
         try {
             wm.addView(button, lp);
@@ -186,6 +212,82 @@ public class QuizOverlay {
             triggerParams = lp;
         } catch (Throwable t) {
             toast("悬浮按钮添加失败：请检查「显示在其他应用上层」权限");
+        }
+    }
+
+    /** v0.12.16 #1: drag the persistent "答" button. Coordinates are
+        BOTTOM|END offsets, so a rightward gesture DECREASES x and an upward
+        gesture INCREASES y (same convention as the answer card). */
+    private View.OnTouchListener triggerDragListener() {
+        return new View.OnTouchListener() {
+            int startX, startY;
+            float downRawX, downRawY;
+            boolean dragging = false;
+            int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (triggerParams == null) return false;
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = triggerParams.x;
+                        startY = triggerParams.y;
+                        downRawX = e.getRawX();
+                        downRawY = e.getRawY();
+                        dragging = false;
+                        return true;               // own the gesture, issue click on UP
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - downRawX;
+                        float dy = e.getRawY() - downRawY;
+                        if (!dragging && Math.abs(dx) < slop && Math.abs(dy) < slop) {
+                            return true;
+                        }
+                        dragging = true;
+                        v.setAlpha(0.88f);
+                        int[] c = TriggerGeometry.clamp(
+                                (int) (startX - dx), (int) (startY - dy),
+                                context.getResources().getDisplayMetrics().widthPixels,
+                                context.getResources().getDisplayMetrics().heightPixels,
+                                v.getWidth() > 0 ? v.getWidth() : triggerParams.width,
+                                dp(8));
+                        triggerParams.x = c[0];
+                        triggerParams.y = c[1];
+                        try { wm.updateViewLayout(v, triggerParams); }
+                        catch (Throwable ignored) {}
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL: {
+                        v.setAlpha(1f);
+                        if (dragging) {
+                            // Remember where the user put it, across restarts.
+                            triggerUserX = triggerParams.x;
+                            triggerUserY = triggerParams.y;
+                            new QuizPrefs(context).setTriggerPos(triggerUserX, triggerUserY);
+                        } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                            v.performClick();      // preserves the tap-to-answer path
+                        }
+                        dragging = false;
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        };
+    }
+
+    /** Re-clamp saved offsets after a rotation / density change. */
+    private void clampTriggerPosition() {
+        if (triggerRoot == null || triggerParams == null) return;
+        int[] c = TriggerGeometry.clamp(triggerParams.x, triggerParams.y,
+                context.getResources().getDisplayMetrics().widthPixels,
+                context.getResources().getDisplayMetrics().heightPixels,
+                triggerParams.width, dp(8));
+        if (c[0] != triggerParams.x || c[1] != triggerParams.y) {
+            triggerParams.x = c[0];
+            triggerParams.y = c[1];
+            try { wm.updateViewLayout(triggerRoot, triggerParams); }
+            catch (Throwable ignored) {}
         }
     }
 
@@ -216,8 +318,17 @@ public class QuizOverlay {
     private void resetTriggerPosition() {
         if (triggerRoot == null || triggerParams == null) return;
         if (triggerDefaultY < 0) triggerDefaultY = navigationBarHeight() + dp(12);
-        if (triggerParams.y != triggerDefaultY) {
-            triggerParams.y = triggerDefaultY;
+        // v0.12.16 #1: after the answer card closes, go back to where the USER
+        // put the button -- not the factory bottom-right corner.
+        int targetX = triggerUserX >= 0 ? triggerUserX : dp(12);
+        int targetY = triggerUserY >= 0 ? triggerUserY : triggerDefaultY;
+        int[] c = TriggerGeometry.clamp(targetX, targetY,
+                context.getResources().getDisplayMetrics().widthPixels,
+                context.getResources().getDisplayMetrics().heightPixels,
+                triggerParams.width, dp(8));
+        if (triggerParams.x != c[0] || triggerParams.y != c[1]) {
+            triggerParams.x = c[0];
+            triggerParams.y = c[1];
             try { wm.updateViewLayout(triggerRoot, triggerParams); } catch (Throwable ignored) {}
         }
     }
@@ -229,6 +340,7 @@ public class QuizOverlay {
         this.cardButtonTextSp = TriggerStyle.clampCardText(prefs.cardButtonTextSp);
         main.post(() -> {
             cancelAutoDismiss();
+            showingLoading = loading;
             boolean justBuilt = root == null;
             if (justBuilt) buildWindow();
             // Live opacity: the user's slider must change the REAL card too.
@@ -242,25 +354,37 @@ public class QuizOverlay {
             fitBodyHeight();
             if (justBuilt && root != null) Motion.popIn(root, 0);
             if (triggerEnabled) liftTriggerAboveCard();
-            scheduleAutoDismiss(loading);
+            if (!loading) scheduleAutoDismiss(false);
+            else startLoadingWatchdog();
         });
     }
 
     public void update(String text, boolean loading) {
         main.post(() -> {
+            // F: root == null means the card was closed or this instance was
+            // retired by rebuildOverlay(). QuizController.currentCard() always
+            // writes to the CURRENT instance, so caching a stale result here
+            // would only leak it into the NEXT answer -- drop it deliberately.
             if (root == null) return;
+            showingLoading = loading;
             if (body != null) body.setText(text);
             if (title != null) title.setText(loading ? "正在作答…" : "答案");
             renderSources();
             fitBodyHeight();
             if (triggerEnabled) liftTriggerAboveCard();
-            scheduleAutoDismiss(loading);
+            if (!loading) scheduleAutoDismiss(false);
+            else startLoadingWatchdog();
         });
     }
 
     public void hide() {
         main.post(() -> {
             cancelAutoDismiss();
+            showingLoading = false;
+            if (loadingWatchdog != null) {
+                main.removeCallbacks(loadingWatchdog);
+                loadingWatchdog = null;
+            }
             resetTriggerPosition();
             if (root != null) {
                 try { wm.removeViewImmediate(root); } catch (Throwable ignored) {}
@@ -434,8 +558,29 @@ public class QuizOverlay {
         }
     }
 
+    /** F: a request can hang or its result can be lost. Never leave the card
+        stuck in the non-dismissing "正在作答…" state forever. */
+    private void startLoadingWatchdog() {
+        if (loadingWatchdog != null) main.removeCallbacks(loadingWatchdog);
+        loadingWatchdog = () -> {
+            loadingWatchdog = null;
+            if (!showingLoading) return;
+            showingLoading = false;
+            if (title != null) title.setText("答案");
+            if (body != null) body.setText("请求未完成，请重试或检查网络与模型配置。");
+            // Even with "常驻" selected, an unfinished request must not pin a
+            // loading card over the foreground app indefinitely.
+            if (autoDismissSeconds > 0) scheduleAutoDismiss(false);
+        };
+        main.postDelayed(loadingWatchdog, 95_000L);
+    }
+
     private void scheduleAutoDismiss(boolean loading) {
         cancelAutoDismiss();
+        if (loadingWatchdog != null && !loading) {
+            main.removeCallbacks(loadingWatchdog);
+            loadingWatchdog = null;
+        }
         if (loading || autoDismissSeconds <= 0) return;
         autoDismiss = this::hide;
         main.postDelayed(autoDismiss, autoDismissSeconds * 1000L);

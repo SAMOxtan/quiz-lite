@@ -1,3 +1,26 @@
+> **v0.12.16（2026-12-11）· 悬浮按钮可拖动 + 401 根因完整修复**
+>
+> 两条反馈各自做完整链路分析后修复，没有引入新依赖。
+>
+> ### #1 「答」按钮允许移动
+>
+> 原来 `buildTriggerWindow()` 只有 `setOnClickListener`（答案卡本身早就能拖，按钮不能）。现在按**平台 touch slop** 区分点击与拖动：单击仍走 `performClick()` → 原有 600ms 节流答题；超过阈值才用 `wm.updateViewLayout` 移动，坐标是 BOTTOM|END 偏移（向右拖 x 减小、向上拖 y 增大，与答案卡同约定）。位置存进 `QuizPrefs`，**重启、重建悬浮窗、答案卡收起后都回到用户放的位置**；旋转 / 密度变化由纯 JDK 的 `TriggerGeometry.clamp()` 重新夹回屏内（已加 JVM 单测）。
+>
+> ### #2 正确 Key 仍 401、错误弹窗不消失 —— 根因不是「Key 错了」
+>
+> | 根因 | 证据 | 修法 |
+> |---|---|---|
+> | **A · 测的不是你看到的 Key** | `testConnection()` 读 `new QuizPrefs(app).activeProfile()`，JS 传 `{}`。表单里刚填的正确 Key 只要没点「保存并启用」，测试用的还是旧配置 | JS 传当前表单值；native `probeFromForm()` 构造**临时 profile 只测不存**（空 Key 字段沿用已存 Key）；`ConnTrust.mark(true, probe)` 绑定探针指纹 —— 未保存时状态条**保持「待验证」**，并明确提示「当前表单可连通；点保存并启用后生效」，不撒谎 |
+> | **B · 模型地址拼错（更硬的 401 主因）** | `testConnection()` 手写 `base + "models"`，**完全绕过** `EndpointNormalizer.modelsEndpoint()`（写好了、有 JVM 单测、**零调用点**）。`/v1/chat/completions` → `.../chat/completions/models`；`fullEndpoint=true` → 对只收 POST 的聊天端点发 GET；只填 host → `host/models` 而非 `host/v1/models` | 统一走 `modelsEndpoint()`；这类「正确实现没人调用」与之前 `kbRebuild` 死代码、过滤 F1 同源 |
+> | **C · 模型列表解析也断线** | `ModelListParser`（支持 `data` / `models` / 裸数组 / 字符串数组）同样**有单测零调用点**，原实现只认 `{"data":[...]}` | 接入 `ModelListParser.parse()` |
+> | **D · 401 无法自查** | 原提示只有「HTTP 401，可手动填写模型名」 | 现在给出实际请求地址、是否携带 Key（仅长度+尾 4 位，不泄露明文）、以及「若刚改过 Key 先保存再重试」；404/405 单独说明端点不支持 GET |
+> | **E ·「一直悬浮不消失」的确证** | 全局失败横幅 `.global-task` 是 `position:absolute` 浮在内容上、`pointer-events:none`（点都点不到）、**只有成功态有 1s 收起定时器，失败态没有关闭按钮也没有超时**。v0.12.13「失败保留到用户处理」的设计没给任何处理入口 | 加可点击的 × 关闭（`pointer-events:auto`）+ 失败态 8s 自动收起；**完整错误原因留在页面内的 `connResult` 多行框**（不丢信息、不遮挡）。符合 M3/NN-g「完成态不该留在屏幕上」 |
+> | **F · 悬浮答案卡可能永久停在「正在作答…」** | `show(loading=true)` 不启动自动收起计时；`resolveKnowledge` 等路径一旦抛出未捕获异常，就没有任何 `update()` 来启动它，卡片会一直盖在前台 App 上 | 新增 95s `loadingWatchdog`：超时把卡片改成可关闭的「请求未完成」并启动收起计时（即使选了「常驻」也不会永久钉住 loading 卡）。`update()` 在 `root==null` 时**明确丢弃过期结果**而非缓存——`currentCard()` 保证新实例接收答案，缓存只会把上一条错误泄漏进下一次答题；`hide()` 同步清理 watchdog |
+>
+> - **验证**：preflight / 契约（新增 §30 行为级不变量，并把一条「字符串存在即通过」的旧 `ConnTrust` 护栏升级为方法体断言）/ 表面审计 / 举一反三 / 安全闸门 / 两套引擎冒烟 / 真实 Chromium（新增失败横幅关闭用例）/ JVM 单测 +2（拖动边界、共享 helper 行为）/ 真 javac + 签名 APK；`versionCode 48 / versionName 0.12.16`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：AOSP 模拟器没有授 `SYSTEM_ALERT_WINDOW`，**按钮拖动是代码级 + JVM 几何单测验证，不是真机拖动验证**；CI 也没有真实网关，401 诊断是逻辑级验证。请在 BRA-AL00 上验：① 长按拖动「答」按钮后松手、杀掉 App 重开看位置是否保留、点一下看是否仍能答题；② 填好 Key 不保存直接点「获取模型」看是否 200、故意填错看错误条能否 × 关掉 / 8 秒后消失。若之前把「自动收起」设成「常驻」，答案卡本就不会自动消失（有 × 按钮），属预期配置。
+>
 > **v0.12.15（2026-12-11）· 过滤规则整条链路修复**
 >
 > 上一轮逐环节审出的 F1–F3、F5–F7 全部处理，**F4（B 类遗留）按之前决定不动**；F8 把护栏补成行为级。没有引入新依赖、没有改悬浮窗链路。

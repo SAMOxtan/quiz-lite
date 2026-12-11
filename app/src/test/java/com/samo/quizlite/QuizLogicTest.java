@@ -1028,6 +1028,41 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void triggerGeometryClampsToVisibleScreen() {
+        // v0.12.16 #1: BOTTOM|END offsets must survive rotation / density
+        // changes without pushing the button off-screen.
+        int[] a = TriggerGeometry.clamp(-40, 99999, 1080, 2400, 168, 24);
+        assertEquals(0, a[0]);
+        assertEquals(2400 - 168 - 24, a[1]);
+        int[] c = TriggerGeometry.clamp(30, 40, 1080, 2400, 168, 24);
+        assertEquals(30, c[0]);
+        assertEquals(40, c[1]);
+        // A tiny / degenerate display must not produce negative bounds.
+        int[] z = TriggerGeometry.clamp(500, 500, 100, 100, 168, 24);
+        assertEquals(0, z[0]);
+        assertEquals(0, z[1]);
+        int[] def = TriggerGeometry.defaultPosition(1080, 2400, 168, 24, 48);
+        assertEquals(24, def[0]);
+        assertEquals(48 + 24, def[1]);
+    }
+
+    @Test
+    public void modelsEndpointAndParserAreTheSharedImplementations() {
+        // v0.12.16 #2: these two helpers had tests but ZERO production callers
+        // before this release. Re-assert the behaviours test_connection needs.
+        assertEquals("https://api.deepseek.com/v1/models",
+                EndpointNormalizer.modelsEndpoint("https://api.deepseek.com/v1", false));
+        assertEquals("https://host/v1/models",
+                EndpointNormalizer.modelsEndpoint("https://host/v1/chat/completions", false));
+        assertEquals("https://host/api/models",
+                EndpointNormalizer.modelsEndpoint("https://host/api/generate", true));
+        assertEquals(Arrays.asList("qwen2.5:7b", "llama3"),
+                ModelListParser.parse("{\"models\":[\"qwen2.5:7b\",\"llama3\"]}"));
+        assertEquals(Arrays.asList("gpt-4o-mini"),
+                ModelListParser.parse("{\"data\":[{\"id\":\"gpt-4o-mini\"}]}"));
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

@@ -571,6 +571,15 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
   margin:0;padding:9px 20px 10px;background:var(--surface);
   border-bottom:1px solid var(--line);
   box-shadow:0 6px 16px rgba(22,27,46,.09);pointer-events:none}
+/* v0.12.16: a FAILED global banner used to be undismissable -- the container
+   is pointer-events:none and only SUCCESS had a retire timer. Opt the close
+   button back in, and retire errors after 8 s (the full reason stays in the
+   page's own result area). */
+.global-task .tp-close{pointer-events:auto;position:absolute;right:10px;top:7px;
+  width:30px;height:30px;border:0;border-radius:50%;background:transparent;
+  color:var(--text-2);font-size:19px;line-height:30px;text-align:center;cursor:pointer}
+.global-task .tp-close:hover{background:var(--surface-2);color:var(--text)}
+.global-task.err .tp-close{color:#B23A3A}
 /* detail / sub pages show the back bar too: drop below it, never cover it. */
 #backbar.show ~ .global-task{top:76px}
 .global-task .tp-head{margin:0 0 6px}
@@ -1148,6 +1157,15 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
   margin:0;padding:9px 20px 10px;background:var(--surface);
   border-bottom:1px solid var(--line);
   box-shadow:0 6px 16px rgba(22,27,46,.09);pointer-events:none}
+/* v0.12.16: a FAILED global banner used to be undismissable -- the container
+   is pointer-events:none and only SUCCESS had a retire timer. Opt the close
+   button back in, and retire errors after 8 s (the full reason stays in the
+   page's own result area). */
+.global-task .tp-close{pointer-events:auto;position:absolute;right:10px;top:7px;
+  width:30px;height:30px;border:0;border-radius:50%;background:transparent;
+  color:var(--text-2);font-size:19px;line-height:30px;text-align:center;cursor:pointer}
+.global-task .tp-close:hover{background:var(--surface-2);color:var(--text)}
+.global-task.err .tp-close{color:#B23A3A}
 /* detail / sub pages show the back bar too: drop below it, never cover it. */
 #backbar.show ~ .global-task{top:76px}
 .global-task .tp-head{margin:0 0 6px}
@@ -1272,7 +1290,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <button id="backBtn">‹ 返回</button><div class="title" id="detailTitle">连接设置</div>
     </div>
 
-    <div class="task-progress global-task" id="globalTaskProgress" hidden role="progressbar" aria-label="后台任务状态" aria-valuemin="0" aria-valuemax="100"><div class="tp-head"><span class="tp-label" id="globalTaskProgressText">准备中…</span><span class="tp-pct" id="globalTaskProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="globalTaskProgressFill"></div></div><div class="tp-detail" id="globalTaskProgressDetail"></div></div>
+    <div class="task-progress global-task" id="globalTaskProgress" hidden role="progressbar" aria-label="后台任务状态" aria-valuemin="0" aria-valuemax="100"><div class="tp-head"><span class="tp-label" id="globalTaskProgressText">准备中…</span><span class="tp-pct" id="globalTaskProgressPct">0%</span></div><div class="tp-track"><div class="tp-fill" id="globalTaskProgressFill"></div></div><div class="tp-detail" id="globalTaskProgressDetail"></div><button class="tp-close" id="globalTaskClose" type="button" aria-label="关闭提示">×</button></div>
           <div class="scroll" id="scroll">
 
       <!-- ---------- HOME VIEWS ---------- -->

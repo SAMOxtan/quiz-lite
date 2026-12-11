@@ -295,6 +295,11 @@
       label: (byId('qlRuleLabel') || {}).value || ''
     };
   }
+  function dismissGlobalTask() {
+    // v0.12.16 #2: give the user an immediate way to clear a failed banner.
+    clearTimeout(taskDoneTimers['globalTaskProgress']);
+    taskProgress('globalTaskProgress', null);
+  }
   function closeOverlays() {
     // F6: capture BEFORE the sheet is hidden, for scrim / Back / Esc alike.
     captureRuleDraft();
@@ -687,7 +692,19 @@
     var box = byId('connResult'), t = byId('connResultT'), d = byId('connResultD');
     show(box, true); t.textContent = '测试中…'; d.textContent = '正在连接网关';
     asyncBegin('正在连接网关并拉取模型列表…');
-    actAsync('test_connection', {}, function (r) {
+    // v0.12.16 #2: the OLD call sent {} and native tested the SAVED profile,
+    // so a freshly typed (correct) key was never used. Send the form values;
+    // native probes them WITHOUT saving (testing is not saving).
+    var payload = {};
+    var map = { fUrl: 'baseUrl', fModel: 'model', fPrompt: 'systemPrompt' };
+    Object.keys(map).forEach(function (id) {
+      var el = byId(id); if (el) { payload[map[id]] = el.value || ''; }
+    });
+    var typedKey = (byId('fKey') || {}).value || '';
+    if (typedKey) { payload.apiKey = typedKey; }
+    var fe = byId('fFullEndpoint');
+    if (fe) { payload.fullEndpoint = fe.classList.contains('on'); }
+    actAsync('test_connection', payload, function (r) {
       t.textContent = r.ok ? '连接成功' : '获取失败，可手动填写';
       d.textContent = r.msg || ''; box.classList.toggle('err', !r.ok);
       // The host persists the result, so the service-page strip must leave
@@ -743,13 +760,19 @@
       if (fill) { fill.style.transform = 'scaleX(1)'; }
       if (det) { det.textContent = opt.detail || (st === 'err' ? '请检查后重试' : ''); }
       // Material 3 / NN/g: a completed indicator must NOT stay on screen.
-      // Success is expressed by the RESULT itself, so retire the bar shortly;
-      // a failure stays until the user acts on it.
+      // v0.12.16 #2: an ERROR is not allowed to hover forever either. The
+      // full reason stays in the page's own result area (connResult / the KB
+      // progress strip); the GLOBAL overlay is only a brief heads-up, and it
+      // also has an explicit × close for immediate dismissal.
       clearTimeout(taskDoneTimers[which]);
       if (st === 'ok') {
         taskDoneTimers[which] = setTimeout(function () {
           if (box && box.classList.contains('ok')) { show(box, false); }
         }, 1000);
+      } else if (which === 'globalTaskProgress') {
+        taskDoneTimers[which] = setTimeout(function () {
+          if (box && box.classList.contains('err')) { show(box, false); }
+        }, 8000);
       }
       return;
     }
@@ -1242,7 +1265,7 @@
     '#kbRebuild, #kbExport, #kbImportSnap, #kbImport, #kbNewGroup, ' +
     '#kbRag, #kbClear, ' +
     '[data-cp-preset], [data-cp-apply], [data-kb-save], ' +
-    '[data-del-profile], [data-hist-del], #scrim';
+    '[data-del-profile], [data-hist-del], #scrim, #globalTaskClose';
 
   // ---------------------------------------------------------------- tab swipe
   // Horizontal swipe switches the three top-level tabs. Touch is the primary
@@ -1609,6 +1632,7 @@
       if (ds.profile) { openDetail(ds.profile); return; }
 
       switch (el.id) {
+        case 'globalTaskClose': dismissGlobalTask(); break;
         case 'backBtn': goBack(); break;
         case 'modelStrip': case 'openConn': openDetail(S.active.id); break;
         case 'saveEdit': saveForm(); break;

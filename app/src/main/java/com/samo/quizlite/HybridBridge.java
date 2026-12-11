@@ -977,7 +977,7 @@ public final class HybridBridge {
 
     private JSONObject runAsync(String name, JSONObject p) {
         switch (name) {
-            case "test_connection": return testConnection();
+            case "test_connection": return testConnection(p);
             case "rebuild":
                 // Manual rebuild uses the SAME single-flight scheduler, so it
                 // cannot race with an automatic one. The result reaches WebUI
@@ -1513,54 +1513,116 @@ public final class HybridBridge {
         return sanitizeName("导入的资料");
     }
 
-    private JSONObject testConnection() {
+    /** v0.12.16 #2: test the CONFIGURATION THE USER IS LOOKING AT, derive the
+        /models URL from the SAME normaliser the chat client uses, and parse the
+        reply with the shared parser. Previously all three were disconnected:
+        saved profile only, hand-built `base + "models"`, org.json-data-only. */
+    private JSONObject testConnection(JSONObject p) {
         HttpURLConnection conn = null;
+        LlmProfile probe = null;
+        String urlText = "";
         try {
-            LlmProfile a = new QuizPrefs(app).activeProfile();
-            String base = a.baseUrl.endsWith("/") ? a.baseUrl : a.baseUrl + "/";
-            URL url = new URL(a.fullEndpoint ? base : base + "models");
+            QuizPrefs prefs = new QuizPrefs(app);
+            LlmProfile saved = prefs.activeProfile();
+            probe = probeFromForm(p, saved);
+            // B: EndpointNormalizer.modelsEndpoint() had JVM tests but ZERO
+            // callers. Use it; chat/completions -> /models, /v1 -> /v1/models,
+            // custom full endpoints keep their parent path.
+            urlText = EndpointNormalizer.modelsEndpoint(probe.baseUrl, probe.fullEndpoint);
+            URL url = new URL(urlText);
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(8000);
             conn.setRequestMethod("GET");
             conn.setRequestProperty("Accept", "application/json");
-            if (!a.apiKey.isEmpty()) {
-                conn.setRequestProperty("Authorization", "Bearer " + a.apiKey);
+            if (probe.apiKey != null && !probe.apiKey.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + probe.apiKey);
             }
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                ConnTrust.mark(app, false, a);
+                ConnTrust.mark(app, false, saved);
                 ConnTrust.setTested(app);
-                return result(false, "HTTP " + code + "，可手动填写模型名");
+                return result(false, diagnoseHttp(code, probe, urlText));
             }
             String body = readAll(conn.getInputStream());
-            ConnTrust.mark(app, true, a);
+            // ConnTrust is bound to the EXACT probe fingerprint. If the user
+            // tested unsaved form values, the saved profile deliberately does
+            // NOT turn green (it was never tested) -- no lying status strip.
+            ConnTrust.mark(app, true, probe);
             ConnTrust.setTested(app);
-            JSONObject o = result(true, "网关可达");
-            try {
-                JSONObject parsed = new JSONObject(body);
-                JSONArray data = parsed.optJSONArray("data");
-                JSONArray models = new JSONArray();
-                if (data != null) {
-                    for (int i = 0; i < data.length() && i < 40; i++) {
-                        JSONObject m = data.optJSONObject(i);
-                        if (m != null && m.optString("id") != null) models.put(m.optString("id"));
-                    }
-                }
-                put(o, "models", models);
-            } catch (Throwable ignored) {
-                // Non-JSON gateway: still reachable, just no model list.
-            }
+            JSONObject o = result(true, unsavedProbe(p, saved)
+                    ? "当前表单可连通；点「保存并启用」后生效"
+                    : "网关可达");
+            // C: ModelListParser accepts {"data":...}, {"models":...}, bare
+            // arrays and string arrays. It too had tests but no caller.
+            JSONArray models = new JSONArray();
+            for (String id : ModelListParser.parse(body)) models.put(id);
+            put(o, "models", models);
             return o;
         } catch (Throwable t) {
-            LlmProfile a2 = new QuizPrefs(app).activeProfile();
-            ConnTrust.mark(app, false, a2);
+            ConnTrust.mark(app, false, new QuizPrefs(app).activeProfile());
             ConnTrust.setTested(app);
-            return result(false, "连接失败：" + (t.getMessage() == null
-                    ? t.getClass().getSimpleName() : t.getMessage()));
+            String reason = t.getMessage() == null
+                    ? t.getClass().getSimpleName() : t.getMessage();
+            return result(false, "连接失败：" + reason
+                    + (urlText.isEmpty() ? "" : "\n地址：" + urlText));
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /** Form values are used for the probe but NEVER persisted: testing is not
+        saving. An empty key field means "keep the stored key" (same rule as
+        config_save). */
+    private static LlmProfile probeFromForm(JSONObject p, LlmProfile saved) {
+        LlmProfile a = saved.copy();
+        String url = str(p, "baseUrl", "").trim();
+        if (!url.isEmpty()) a.baseUrl = url;
+        String model = str(p, "model", "").trim();
+        if (!model.isEmpty()) a.model = model;
+        String prompt = str(p, "systemPrompt", "");
+        if (!prompt.isEmpty()) a.systemPrompt = prompt;
+        // Empty key field means "keep the stored key" (same rule as config_save).
+        String typedKey = str(p, "apiKey", "");
+        if (!typedKey.isEmpty()) a.apiKey = typedKey;
+        if (p.has("fullEndpoint")) a.fullEndpoint = p.optBoolean("fullEndpoint", false);
+        return a;
+    }
+
+    private static boolean unsavedProbe(JSONObject p, LlmProfile saved) {
+        if (!str(p, "apiKey", "").isEmpty()) return true;
+        String url = str(p, "baseUrl", "").trim();
+        if (!url.isEmpty() && !url.equals(saved.baseUrl)) return true;
+        String model = str(p, "model", "").trim();
+        if (!model.isEmpty() && !model.equals(saved.model)) return true;
+        return p.has("fullEndpoint")
+                && p.optBoolean("fullEndpoint", false) != saved.fullEndpoint;
+    }
+
+    /** Never print the full key: length + last-4 hint only. */
+    private static String maskKey(String k) {
+        if (k == null || k.trim().isEmpty()) return "否（请填写 API Key）";
+        String v = k.trim();
+        if (v.length() <= 8) return "是（长度仅 " + v.length() + "，疑似不完整）";
+        return "是（…" + v.substring(v.length() - 4) + "，长度 " + v.length() + "）";
+    }
+
+    /** D: 401 used to say only "可手动填写模型名" with no way to self-check. */
+    private static String diagnoseHttp(int code, LlmProfile a, String url) {
+        StringBuilder b = new StringBuilder("HTTP ").append(code);
+        if (code == 401 || code == 403) {
+            b.append("：密钥未被接受");
+        } else if (code == 404 || code == 405) {
+            b.append("：该地址不支持 GET 模型列表，可手动填写模型名");
+        } else {
+            b.append("，可手动填写模型名");
+        }
+        b.append("\n地址：").append(url);
+        b.append("\n携带 Key：").append(maskKey(a.apiKey));
+        if (code == 401 || code == 403) {
+            b.append("\n若刚改过 Key，先点「保存并启用」再重试；本次测试用的是当前表单值");
+        }
+        return b.toString();
     }
 
     private static String readAll(InputStream in) throws Exception {

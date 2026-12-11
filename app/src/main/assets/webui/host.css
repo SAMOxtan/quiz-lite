@@ -104,3 +104,6 @@ html, body {
   max-height: 100dvh !important;
   overflow: hidden !important;
 }
+
+/* v0.12.16: the 401 diagnosis is multi-line (URL / key hint / next step). */
+#connResultD{white-space:pre-line}

@@ -40,6 +40,19 @@ public class QuizPrefs {
     public boolean isEnabled() { return safeBoolean("enabled", true); }
     public void setEnabled(boolean v) { sp.edit().putBoolean("enabled", v).commit(); }
 
+    // ---- draggable floating trigger ----------------------------------------
+    // BOTTOM|END offsets in pixels. -1 = never moved (use the default corner).
+    // apply() is deliberate: this is cosmetic state, a synchronous commit on
+    // every ACTION_MOVE would stall the main thread (INP).
+    public int triggerPosX() { return safeInt("trigger_pos_x", -1); }
+    public int triggerPosY() { return safeInt("trigger_pos_y", -1); }
+    public void setTriggerPos(int x, int y) {
+        sp.edit().putInt("trigger_pos_x", x).putInt("trigger_pos_y", y).apply();
+    }
+    public void clearTriggerPos() {
+        sp.edit().remove("trigger_pos_x").remove("trigger_pos_y").apply();
+    }
+
     // ---- multiple LLM profiles --------------------------------------------------
     //
     // All the "which model / which endpoint" getters below now resolve against the

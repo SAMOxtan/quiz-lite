@@ -305,6 +305,32 @@ chk("M1", "rule draft survives any dismiss path (F6)",
     "captureRuleDraft();" in _bj29 and "closeOverlays(); ruleDraft = null;" in _bj29)
 
 
+# -------------------------- v0.12.16 (M4 / M1 / M2 analogues)
+_r16 = lambda p: open(os.path.join(_root29, p), encoding="utf-8").read()
+_qo16 = _r16("../app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+_hb16 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_bj16 = _r16("../app/src/main/assets/webui/bridge.js")
+_ds16 = _r16("../design/ui-v5.html")
+chk("M4", "test_connection is wired to the helpers that already had tests (#2 B/C)",
+    "EndpointNormalizer.modelsEndpoint(probe.baseUrl, probe.fullEndpoint)" in _hb16 and
+    "ModelListParser.parse(body)" in _hb16 and
+    'base + "models"' not in java_code(_hb16))
+chk("M4", "a failed global banner is never undismissable (#2 E)",
+    'id="globalTaskClose"' in _ds16 and
+    "case 'globalTaskClose': dismissGlobalTask(); break;" in _bj16 and
+    "}, 8000);" in _bj16)
+chk("M4", "unsaved form values are probed but never silently saved (#2 A)",
+    "probeFromForm(p, saved)" in _hb16 and
+    "actAsync('test_connection', payload, function (r)" in _bj16)
+chk("M1", "a drag gesture has ONE dismiss/tap path, like every other overlay (#1)",
+    "triggerDragListener()" in _qo16 and "v.performClick();" in _qo16)
+chk("M2", "geometry is clamped by a pure helper, not inline magic numbers (#1)",
+    "TriggerGeometry.clamp(" in _qo16)
+chk("M4", "a loading card cannot stay forever if its update is lost (#2 F)",
+    "startLoadingWatchdog()" in _qo16 and
+    "if (root == null) return;" in _qo16)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

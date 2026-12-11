@@ -885,8 +885,14 @@ ct = read("app/src/main/java/com/samo/quizlite/ConnTrust.java")
 check('put(o, "configComplete", ConnTrust.complete(a));' in hy
       and 'put(o, "connOk", ConnTrust.verified(app, a));' in hy,
       "host must expose config + connection verification state")
-check("ConnTrust.mark(app, true, a)" in hy and "ConnTrust.mark(app, false, a)" in hy,
-      "test_connection must persist BOTH success and failure")
+# v0.12.16: this used to be a file-level string check ("a" appears somewhere)
+# and stayed green even when the method tested the WRONG profile. Lock the
+# actual method body instead.
+_tc30 = hy.split("private JSONObject testConnection(")[1].split("private static String readAll")[0]
+check("ConnTrust.mark(app, true, probe);" in _tc30
+      and "ConnTrust.mark(app, false, saved);" in _tc30
+      and "ConnTrust.mark(app, false, a2)" not in _tc30,
+      "test_connection must persist BOTH outcomes, bound to the PROBE fingerprint")
 check("public static String key(LlmProfile a)" in ct,
       "verification must be bound to the exact profile (edits invalidate it)")
 check("public static String label(Context c, LlmProfile a)" in ct,
@@ -1973,6 +1979,89 @@ check("public static boolean isValidType(String t)" in fr29
 # F8 -- the guards themselves must be behavioural, not file-level existence
 check("_stat29" in open(os.path.abspath(__file__), encoding="utf-8").read(),
       "F8: this section must ship with the contract")
+
+# ------------------------------- 30. v0.12.16 DRAG + 401 CHAIN
+qo30 = read("app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+qp30 = read("app/src/main/java/com/samo/quizlite/QuizPrefs.java")
+tg30 = read("app/src/main/java/com/samo/quizlite/TriggerGeometry.java")
+hb30 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+bj30 = read("app/src/main/assets/webui/bridge.js")
+sh30 = read("app/src/main/assets/webui/index.html")
+ds30 = read("design/ui-v5.html")
+cs30 = read("app/src/main/assets/webui/host.css")
+tst30 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+
+# #1 -- the persistent 答 button is draggable, tappable and persistent
+check("button.setOnTouchListener(triggerDragListener());" in qo30
+      and "private View.OnTouchListener triggerDragListener()" in qo30
+      and "ViewConfiguration.get(context).getScaledTouchSlop()" in qo30
+      and "v.performClick();" in qo30,
+      "#1: the trigger must distinguish a TAP from a DRAG via platform touch slop")
+check("wm.updateViewLayout(v, triggerParams)" in qo30
+      and "TriggerGeometry.clamp(" in qo30
+      and "new QuizPrefs(context).setTriggerPos(triggerUserX, triggerUserY)" in qo30,
+      "#1: a drag must move the window, stay on screen and be persisted")
+check("public int triggerPosX()" in qp30 and "public void setTriggerPos(int x, int y)" in qp30,
+      "#1: position must survive a restart")
+check("triggerUserX >= 0 ? triggerUserX : dp(12)" in qo30,
+      "#1: closing the answer card restores the USER position, not the factory corner")
+check("class TriggerGeometry" in tg30 and "public static int[] clamp(" in tg30
+      and "triggerGeometryClampsToVisibleScreen" in tst30,
+      "#1: bounds rules must be pure JDK and JVM-tested")
+
+# #2 -- 401 root causes
+check("case \"test_connection\": return testConnection(p);" in hb30
+      and "private JSONObject testConnection(JSONObject p)" in hb30,
+      "#2: the bridge must accept the form payload")
+check("EndpointNormalizer.modelsEndpoint(probe.baseUrl, probe.fullEndpoint)" in hb30
+      and "base + \"models\"" not in _tc30
+      and "new URL(a.fullEndpoint ? base" not in _tc30,
+      "#2 B: derive /models with the SHARED normaliser, never hand-concatenate")
+check("ModelListParser.parse(body)" in _tc30
+      and "parsed.optJSONArray(\"data\")" not in _tc30,
+      "#2 C: parse the reply with the SHARED parser (data / models / arrays)")
+check("probeFromForm(p, saved)" in _tc30 and "String typedKey = str(p, \"apiKey\", \"\")" in hb30,
+      "#2 A: a freshly typed key must be used WITHOUT being saved")
+check("unsavedProbe(p, saved)" in _tc30
+      and "点「保存并启用」后生效" in _tc30,
+      "#2 A: an unsaved probe must NOT turn the saved profile green")
+check("diagnoseHttp(code, probe, urlText)" in _tc30
+      and "密钥未被接受" in hb30 and "maskKey(a.apiKey)" in hb30
+      and "携带 Key" in hb30,
+      "#2 D: 401 must say which URL was hit and whether a key was attached")
+check("actAsync('test_connection', payload, function (r)" in bj30
+      and "payload.apiKey = typedKey" in bj30
+      and "payload.fullEndpoint" in bj30,
+      "#2 A: the WebUI must actually SEND the form values")
+
+# #2 -- the stuck dialog
+check('id="globalTaskClose"' in sh30 and 'id="globalTaskClose"' in ds30
+      and "pointer-events:auto" in ds30,
+      "#2 E: the failed global banner must have a clickable close button")
+check("clearTimeout(taskDoneTimers['globalTaskProgress']);" in bj30
+      and "case 'globalTaskClose': dismissGlobalTask(); break;" in bj30
+      and "#globalTaskClose" in bj30,
+      "#2 E: closing must cancel the timer AND hide the banner")
+check("}, 8000);" in bj30 and "which === 'globalTaskProgress'" in bj30,
+      "#2 E: an error banner must retire after 8 s instead of hovering forever")
+check("function dismissGlobalTask()" in bj30
+      and "taskProgress('globalTaskProgress', null);" in bj30,
+      "#2 E: one explicit dismiss path")
+check("#connResultD{white-space:pre-line}" in cs30,
+      "#2 D: the multi-line 401 diagnosis must remain readable INSIDE the page")
+
+# #2 F -- the answer card can never stay stuck on "正在作答…"
+check("private Runnable loadingWatchdog;" in qo30
+      and "startLoadingWatchdog()" in qo30
+      and "if (!loading) scheduleAutoDismiss(false);" in qo30
+      and "if (root == null) return;" in qo30,
+      "#2 F: a hung request must not pin a loading card; a stale result must not leak into the next answer")
+check("showingLoading = false;" in qo30 and "请求未完成" in qo30,
+      "#2 F: the watchdog must leave an actionable, dismissable state")
+
+check("modelsEndpointAndParserAreTheSharedImplementations" in tst30,
+      "#2: the shared helpers must be JVM-tested, not merely present")
+
 rt29 = read("tools/webui_runtime_check.js")
 check("v0.12.15 F6: scrim dismiss keeps the rule draft" in rt29
       and "document.getElementById('scrim').click()" in rt29,
