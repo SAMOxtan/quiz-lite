@@ -228,6 +228,28 @@ def main():
         'id="kbFImportId"' in body and "S.ragTopKOptions" in b)
 
     # -------------------------- v0.12.12 A/C/D sweep
+    # -------------------------- v0.12.13 auto-index + INP
+    rec("ACTIONS", "auto index rebuild reports its result (no manual press)",
+        'callback.deliver("__index"' in h and "id === '__index'" in b and
+        "scheduleIndexRebuild();" in h and "indexRunning" in h)
+    rec("STATE", "act() does not hop+wait for every click",
+        "private static boolean needsMain(String name)" in h and
+        "if (needsMain(name))" in h)
+    rec("STATE", "state() calls status() once",
+        h.count("MoonseekIndex.get(app).status()") == 1)
+    rec("CONTROLS", "no forced layout in surfaceVisible",
+        "getBoundingClientRect" not in b.split(
+            "function surfaceVisible(id) {")[1].split("\n  function ")[0])
+    rec("CONTROLS", "success feedback retires, failure persists",
+        "taskDoneTimers[which] = setTimeout" in b and
+        "完成 · " not in b and
+        "if (ok) { toast(msg || '已完成'); return; }" in b)
+    rec("CONTROLS", "refresh coalescing + memoised heavy DOM",
+        "function scheduleRefresh()" in b and "changed('lists'" in b)
+    rec("CONTROLS", "overlay rebuild is debounced",
+        "scheduleOverlayRebuild();" in h and
+        "postDelayed(pendingOverlayRebuild, 120)" in h)
+
     rec("STATE", "version from APK manifest, not a literal",
         "getPackageInfo(app.getPackageName(), 0).versionName" in h and
         'put(o, "version", "0.12.11")' not in h)
@@ -235,7 +257,9 @@ def main():
         all('put(o, "%s",' % f not in h
             for f in ("connTested", "accent", "enabled", "volumeTrigger")))
     rec("STATE", "ONE import limit for UI and native (A5)",
-        'put(o, "importMaxMb", EnhancedParser.usable(app)' in h and
+        'put(o, "importMaxMb", usableCached()' in h and
+        "usableCacheVal = EnhancedParser.usable(app)" in h and
+        "long maxBytes = EnhancedParser.usable(app)" in h and
         "S.importMaxMb" in b)
     rec("STATE", "plugin size is real (C2)",
         "pluginSizeLabel(app)" in h and "9.0 MB" not in b

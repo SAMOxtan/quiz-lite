@@ -44,6 +44,7 @@
     if (!el) { return; }
     el.hidden = !on;
     el.style.display = on ? '' : 'none';
+    el.dataset.visible = on ? '1' : '';
     // .backbar, .scrim, .sheet and .dialog are all CSS state-driven
     // (display/transform/opacity + `.show`), not attribute-driven.
     if (el.classList.contains('backbar') || el.classList.contains('scrim') ||
@@ -80,10 +81,31 @@
     else { window.__ql_cb(id, JSON.stringify({ ok: false, msg: '原生桥未就绪' })); }
   }
   window.__ql_cb = function (id, json) {
+    // v0.12.13: the background index rebuild reports its REAL result here.
+    // Previously it ran silently, so the on-screen chunk count never changed
+    // and the user had to press "重建索引" manually just to see a number.
+    // Update only the numbers, never a full refresh (INP: minimise DOM scope).
+    if (id === '__index') {
+      var ix = parse(json, {});
+      if (S && S.engine) {
+        S.engine.indexing = !!ix.indexing;
+        if (ix.chunks != null) {
+          S.engine.docs = ix.chunks;
+          S.engine.ready = true;
+          if (S.kb) { S.kb.chunks = ix.chunks; }
+        }
+      }
+      if (typeof renderCounts === 'function') { renderCounts(); }
+      if (ix.ok === false) { toast(ix.msg || '索引重建失败'); }
+      return;
+    }
     // v0.12.6 task progress: the native download emits a stream of
     // "__progress" events on the SAME bridge channel. pct<0 means the
     // server did not send Content-Length -> indeterminate bar.
     if (id === '__progress') {
+      // A real byte-progress event means the task IS long; paint the surface
+      // immediately and cancel asyncBegin's 220 ms "instant" grace period.
+      clearTimeout(asyncTimer); asyncPainted = true;
       if (!installRunning) { return; }
       var q = parse(json, {});
       taskProgress('kbPluginProgress', {
@@ -113,7 +135,31 @@
     return '0';
   }
   window.__qlBack = function () { return dismissOrBack(); };
+  // Diagnostic surface for the automated browser checks. Pure function
+  // references only; no internal state is exposed. Keeps the performance
+  // invariants measurable without duplicating UI flows in the harness.
+  window.__qlDiag = {
+    taskProgress: taskProgress, persistNotice: persistNotice,
+    scheduleRefresh: scheduleRefresh, render: render,
+    surfaceVisible: surfaceVisible
+  };
   function refresh() { if (window.QL) { S = parse(QL.state(), S); render(); } }
+  // INP: coalesce bursts of refreshes (slider / chip / switch) into ONE
+  // state() call and ONE render per frame.
+  var refreshQueued = false;
+  function scheduleRefresh() {
+    if (refreshQueued) { return; }
+    refreshQueued = true;
+    (window.requestAnimationFrame || function (f) { setTimeout(f, 16); })(function () {
+      refreshQueued = false; refresh();
+    });
+  }
+  var renderSig = {};
+  function changed(key, value) {
+    var v = JSON.stringify(value === undefined ? null : value);
+    if (renderSig[key] === v) { return false; }
+    renderSig[key] = v; return true;
+  }
   /* The knowledge subpage already has its own in-card progress surfaces.
      Everywhere else the ONLY visible status surface is the global bar, so an
      async result must never be written into a DOM node the user cannot see. */
@@ -127,10 +173,12 @@
     taskProgress('globalTaskProgress', globalWanted() ? opt : null);
   }
   function persistNotice(ok, msg) {
+    // v0.12.13: success no longer leaves a permanent "已完成" banner.
+    // Only failures need a persistent, actionable surface.
+    if (ok) { toast(msg || '已完成'); return; }
     taskProgress('globalTaskProgress', {
-      state: ok ? 'ok' : 'err',
-      label: msg || (ok ? '操作完成' : '操作失败'),
-      detail: ok ? '' : '操作未完成，请检查后重试'
+      state: 'err', label: msg || '操作失败',
+      detail: '操作未完成，请检查后重试'
     });
   }
   function cleanName(x) {
@@ -139,8 +187,20 @@
     return t.slice(0, 120) || '导入的资料';
   }
   function surfaceVisible(id) {
+    // v0.12.13 INP: a geometry read here used to force a synchronous layout
+    // on EVERY showView / asyncBegin. show() already maintains hidden and
+    // style.display, so this is a cheap property read with no layout flush.
     var e = byId(id);
-    return !!e && !e.hidden && e.getBoundingClientRect().width > 0;
+    // Zero-layout: `show()` maintains hidden + style.display. An ancestor
+    // view can be hidden without this node's own styles changing, so walk up
+    // the (short) parent chain -- property reads only, no layout flush.
+    if (!e || e.hidden || e.style.display === 'none') { return false; }
+    var p = e.parentElement;
+    while (p) {
+      if (p.hidden || p.style.display === 'none') { return false; }
+      p = p.parentElement;
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- views
@@ -225,8 +285,17 @@
   function render() {
     if (!S) { return; }
     window.__qlApplyTheme(S.effectiveDark);
+    // Light scalar blocks are cheap. The three heavy innerHTML rebuilds are
+    // memoised by their data signature: changing one switch no longer
+    // replaces every knowledge / rule / history / profile row in the DOM.
     renderPerm(); renderModel(); renderAppearance(); renderPlugin();
-    renderCounts(); renderLists(); renderDetailStatus(); renderSuggestions();
+    renderCounts();
+    if (changed('lists', [S.knowledgeList, S.rulesList, S.historyList,
+                          S.configs, S.suggestions, S.active,
+                          S.connOk, S.configComplete,
+                          kbFilter])) { renderLists(); }
+    renderDetailStatus();
+    if (changed('suggestions', S.suggestions)) { renderSuggestions(); }
     // C1/D2: version is read, not just written; it comes from BuildConfig.
     setText('appVersionNote', '当前版本 v' + (S.version || '?')
       + ' · 所有改动实时写入并立即刷新悬浮按钮与答案卡，无需额外操作。');
@@ -620,10 +689,19 @@
      ABOVE a fixed track, a determinate 0->100 fill (transform only), a
      supporting detail with units BELOW, and MANDATORY success/error text.
      Success/error never show a percentage. ARIA values are kept live. */
+  var taskDoneTimers = {}, asyncTimer = null, asyncPainted = false;
   function taskProgress(which, opt) {
     var box = byId(which);
     if (!box) { return; }
-    if (!opt) { show(box, false); return; }
+    if (!opt) {
+      clearTimeout(taskDoneTimers[which]);
+      show(box, false); return;
+    }
+    clearTimeout(taskDoneTimers[which]);
+    // A new ACTIVE task supersedes a previous success bar.
+    if (opt.state !== 'ok' && opt.state !== 'err') {
+      box.classList.remove('ok', 'err');
+    }
     show(box, true);
     box.classList.remove('ok', 'err', 'indeterminate');
     var lab = byId(which + 'Text'), pctEl = byId(which + 'Pct');
@@ -640,9 +718,18 @@
         box.removeAttribute('aria-valuenow');
         box.setAttribute('aria-valuetext', '失败：' + (opt.label || '未知原因'));
       }
-      if (lab) { lab.textContent = (st === 'ok' ? '完成 · ' : '失败 · ') + (opt.label || ''); }
+      if (lab) { lab.textContent = (st === 'ok' ? '' : '失败 · ') + (opt.label || ''); }
       if (fill) { fill.style.transform = 'scaleX(1)'; }
       if (det) { det.textContent = opt.detail || (st === 'err' ? '请检查后重试' : ''); }
+      // Material 3 / NN/g: a completed indicator must NOT stay on screen.
+      // Success is expressed by the RESULT itself, so retire the bar shortly;
+      // a failure stays until the user acts on it.
+      clearTimeout(taskDoneTimers[which]);
+      if (st === 'ok') {
+        taskDoneTimers[which] = setTimeout(function () {
+          if (box && box.classList.contains('ok')) { show(box, false); }
+        }, 1000);
+      }
       return;
     }
     box.removeAttribute('aria-valuetext');
@@ -661,11 +748,22 @@
   }
   // v0.12.6 task progress: keep the original signatures the surface audit
   // asserts, but route them through the single component above.
-  function asyncBegin(text) { mirrorTask({ label: text, pct: null }); }
+  function asyncBegin(text) {
+    // An in-flight surface must be visible IMMEDIATELY (NN/g: >0.1 s needs
+    // feedback). "Instant needs no indicator" is applied at the END instead:
+    // a fast success never leaves a completion banner on screen.
+    asyncPainted = true;
+    clearTimeout(asyncTimer);
+    mirrorTask({ label: text, pct: null });
+  }
   function asyncEnd(ok, msg) {
     // Optional 3rd argument via `arguments` keeps the shared 2-arg contract
     // intact while letting one caller supply a precise result detail.
     var detail = arguments.length > 2 ? arguments[2] : null;
+    clearTimeout(asyncTimer);
+    // Success goes through taskProgress, which RETIRES the bar after 1 s.
+    // The result itself (rows, counts, status) is the feedback; no permanent
+    // "最近已完成" banner. Failures stay until the user acts on them.
     mirrorTask({
       state: ok ? 'ok' : 'err', label: msg || '未知原因',
       detail: detail || (ok ? '' : '操作未完成，请检查后重试')
@@ -770,18 +868,24 @@
     openSheet('自定义配色', html, null, '拖动取色，或直接输入 HEX');
     cpFromHex(start);
     var sv = byId('cpSv'), hue = byId('cpHue');
+    // INP: reading a rect on every touchmove interleaves a layout read with
+    // style writes. Cache geometry once per gesture instead.
+    var svRect = null, hueRect = null;
     if (sv) {
       var svMove = function (e) {
         var t = e.touches ? e.touches[0] : e;
         if (e.cancelable) { e.preventDefault(); }
-        var r = sv.getBoundingClientRect();
+        var r = svRect || (svRect = sv.getBoundingClientRect());
         cp.s = Math.max(0, Math.min(1, (t.clientX - r.left) / r.width));
         cp.v = 1 - Math.max(0, Math.min(1, (t.clientY - r.top) / r.height));
         cpPaint();
       };
-      sv.addEventListener('touchstart', svMove, { passive: false });
+      sv.addEventListener('touchstart', function (e) {
+        svRect = sv.getBoundingClientRect(); svMove(e);
+      }, { passive: false });
       sv.addEventListener('touchmove', svMove, { passive: false });
       sv.addEventListener('mousedown', function (e) {
+        svRect = sv.getBoundingClientRect();
         svMove(e);
         var mm = function (ev) { svMove(ev); };
         var up = function () {
@@ -796,13 +900,16 @@
       var hMove = function (e) {
         var t = e.touches ? e.touches[0] : e;
         if (e.cancelable) { e.preventDefault(); }
-        var r = hue.getBoundingClientRect();
+        var r = hueRect || (hueRect = hue.getBoundingClientRect());
         cp.h = Math.max(0, Math.min(1, (t.clientX - r.left) / r.width));
         cpPaint();
       };
-      hue.addEventListener('touchstart', hMove, { passive: false });
+      hue.addEventListener('touchstart', function (e) {
+        hueRect = hue.getBoundingClientRect(); hMove(e);
+      }, { passive: false });
       hue.addEventListener('touchmove', hMove, { passive: false });
       hue.addEventListener('mousedown', function (e) {
+        hueRect = hue.getBoundingClientRect();
         hMove(e);
         var mm = function (ev) { hMove(ev); };
         var up = function () {
@@ -1437,7 +1544,7 @@
       }
       if (ds.chip === 'shape') {
         var sh = act('setting', { trigger_shape: el.textContent.trim() });
-        if (sh.ok) { refresh(); } else { toast(sh.msg || '设置失败'); }
+        if (sh.ok) { scheduleRefresh(); } else { toast(sh.msg || '设置失败'); }
         return;
       }
       if (ds.sw !== undefined && ds.sw !== '') {
@@ -1454,7 +1561,7 @@
           var rr = act('rule_toggle', { id: key.slice(5) }); if (rr.ok) { refresh(); } return;
         }
         var sw = act('toggle', { key: key });
-        if (sw.ok) { refresh(); } else { toast(sw.msg || '设置失败'); }
+        if (sw.ok) { scheduleRefresh(); } else { toast(sw.msg || '设置失败'); }
         return;
       }
       if (ds.plugin !== undefined) { openPluginPanel(); return; }
@@ -1524,11 +1631,17 @@
 
     var hs = byId('histSearch');
     if (hs) {
+      // INP: a keystroke must not walk every row synchronously. 120 ms
+      // debounce, and one batched write in a frame.
+      var hsTimer = null;
       hs.addEventListener('input', function () {
-        var kw = hs.value.trim().toLowerCase();
-        $$('#histList .hist').forEach(function (r) {
-          r.style.display = !kw || r.textContent.toLowerCase().indexOf(kw) >= 0 ? '' : 'none';
-        });
+        clearTimeout(hsTimer);
+        hsTimer = setTimeout(function () {
+          var kw = hs.value.trim().toLowerCase();
+          $$('#histList .hist').forEach(function (r) {
+            r.style.display = !kw || r.textContent.toLowerCase().indexOf(kw) >= 0 ? '' : 'none';
+          });
+        }, 120);
       });
     }
     var ai = byId('alphaInput');

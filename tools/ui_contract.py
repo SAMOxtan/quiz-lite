@@ -1655,8 +1655,9 @@ check("ExtractionQuality.ofReader(q)" in h26
       "A4: import must run a real quality gate and surface its verdict")
 
 # A5 -- ONE predicate for the UI hint and the native stage limit
-check('put(o, "importMaxMb", EnhancedParser.usable(app)' in h26
+check('put(o, "importMaxMb", usableCached()' in h26
       and "long maxBytes = EnhancedParser.usable(app)" in h26
+      and "usableCacheVal = EnhancedParser.usable(app)" in h26
       and "S.importMaxMb" in b26
       and "public static boolean usable(Context c)" in ep26,
       "A5: one predicate must drive both the UI hint and native stage limit")
@@ -1748,6 +1749,64 @@ check("onAccessibilityEvent" in read(
 # B is explicitly OUT OF SCOPE this round.
 check("可中途取消" not in b26,
       "B4: do not claim a cancel affordance that was not implemented")
+
+# ------------------------------- 27. v0.12.13 AUTO-INDEX + PERFORMANCE
+# User reports: (1) import still needs a manual "重建索引" press;
+# (2) a permanent "最近已完成" banner is noise; (3) find click-to-lag points.
+# Authoritative guidance applied: Android Developers (addJavascriptInterface
+# is SYNCHRONOUS -- JS blocks until Java returns), Material 3 progress
+# indicators (completed state must not persist), NN/g 0.1/1/10 s limits,
+# and INP (<50 ms tasks, no forced synchronous layout, batch DOM writes).
+h27 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+b27 = read("app/src/main/assets/webui/bridge.js")
+
+# 1 -- the background rebuild must REPORT its result, or the UI number never changes
+check('callback.deliver("__index"' in h27
+      and "id === '__index'" in b27
+      and "S.engine.docs = ix.chunks" in b27
+      and "renderCounts();" in b27,
+      "auto index rebuild must deliver its result and update the visible count")
+check("indexRunning" in h27 and "indexDirty" in h27
+      and "compareAndSet(false, true)" in h27
+      and 'scheduleIndexRebuild();' in h27
+      and "case \"rebuild\":" in h27,
+      "index rebuild must be single-flight and coalescing (manual == auto)")
+check('io.execute(() -> {\n                        try { rebuildIndex(); }' not in h27,
+      "silent fire-and-forget rebuild must be gone")
+
+# 2 -- completed feedback must retire, failures must persist
+check("taskDoneTimers[which] = setTimeout" in b27
+      and "box.classList.contains('ok')" in b27
+      and "(st === 'ok' ? '' : '失败 · ')" in b27
+      and "完成 · " not in b27,
+      "success banner must auto-retire and carry no '完成 ·' boilerplate")
+check("if (ok) { toast(msg || '已完成'); return; }" in b27,
+      "persistNotice(success) must not write a permanent global bar")
+
+# 3 -- INP: sync bridge, coalescing, memo, zero forced layout
+check("private static boolean needsMain(String name)" in h27
+      and "if (needsMain(name))" in h27
+      and "return dispatchAndApply(name, p).toString();" in h27,
+      "act() must not hop+wait on the UI thread for every click")
+check("function scheduleRefresh()" in b27 and "function changed(key, value)" in b27
+      and "changed('lists'" in b27,
+      "refresh bursts must coalesce and heavy DOM rebuilds must be memoised")
+sv27 = b27.split("function surfaceVisible(id) {")[1].split("\n  function ")[0]
+check("getBoundingClientRect" not in sv27
+      and "e.style.display === 'none'" in sv27
+      and "p.parentElement" in sv27,
+      "surfaceVisible() must not force a synchronous layout")
+check("hsTimer = setTimeout" in b27 and "}, 120);" in b27,
+      "history search must be debounced")
+check("svRect = sv.getBoundingClientRect()" in b27
+      and "svRect || (svRect" in b27
+      and "hueRect || (hueRect" in b27,
+      "colour picker geometry must be cached per gesture")
+check("MoonseekIndex.get(app).status()" in h27
+      and len([x for x in h27.split("MoonseekIndex.get(app).status()")]) == 2,
+      "state() must call status() exactly ONCE")
+check("scheduleOverlayRebuild();" in h27 and "postDelayed(pendingOverlayRebuild, 120)" in h27,
+      "floating-window rebuilds must be coalesced across slider ticks")
 
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():

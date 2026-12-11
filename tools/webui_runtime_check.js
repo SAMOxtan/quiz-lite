@@ -689,8 +689,12 @@ function ok(name, cond, detail) {
      !/正在下载/.test(plug.during.text) &&
      /安装中/.test(plug.during.button) && plug.during.disabled === true,
      JSON.stringify(plug.during));
-  ok('install result stays ON SCREEN and re-enables the button',
-     /完成/.test(plug.after.text) && /ok/.test(plug.after.cls) &&
+  // v0.12.13: success is expressed by the RESULT, not a permanent
+  // "完成 · ..." banner. The bar is still visible at 260 ms (NN/g: users
+  // need to see the outcome), then retires itself; see the dismissal case.
+  ok('install result shows the REAL outcome (no "完成" boilerplate) and re-enables the button',
+     /已安装|已是最新版|已更新/.test(plug.after.text) &&
+     !/完成 ·/.test(plug.after.text) && /ok/.test(plug.after.cls) &&
      plug.after.disabled === false, JSON.stringify(plug.after));
 
   const plugFail = await page.evaluate(async () => {
@@ -1522,6 +1526,84 @@ function ok(name, cond, detail) {
   });
   ok('v0.12.12 D1: no JS runtime errors after removing dead branches',
      d1.ok && errors.length === 0, JSON.stringify(errors.slice(0, 3)));
+
+  // ---- 4m. v0.12.13 AUTO-INDEX + TRANSIENT RESULT + INP ----------------
+  const idx13 = await page.evaluate(() => {
+    window.__fresh({ engine: { ready: true, docs: 0, terms: 0, backend: 'js' },
+                     kb: { count: 1, chunks: 0 } });
+    let reads = 0;
+    const saved = window.QL.state;
+    window.QL.state = function () { reads++; return saved.apply(this, arguments); };
+    window.__ql_cb('__index', JSON.stringify({
+      ok: true, chunks: 42, indexing: false, msg: '索引重建完成，共 42 个片段'
+    }));
+    const out = { reads, nav: window.__txt('kbNavDesc'),
+                  overview: window.__txt('kbOverviewCount') };
+    window.QL.state = saved;
+    return out;
+  });
+  ok('v0.12.13: auto-index callback updates the visible count WITHOUT a full refresh',
+     idx13.reads === 0 && /42 片段/.test(idx13.nav) && /42 片段/.test(idx13.overview),
+     JSON.stringify(idx13));
+
+  const retire13 = await page.evaluate(async () => {
+    // The local progress surface lives INSIDE the knowledge subpage; open it
+    // first, otherwise its ancestors are hidden and __visible() reads false.
+    document.querySelector('[data-sub="knowledge"]').click();
+    // A completed success bar must retire itself; a failure must stay.
+    window.__qlDiag.taskProgress('kbPluginProgress', { state: 'ok', label: '已安装并校验 v1.5.5' });
+    const immediate = window.__visible('kbPluginProgress');
+    await new Promise(r => setTimeout(r, 1150));
+    const afterOk = window.__visible('kbPluginProgress');
+    window.__qlDiag.taskProgress('kbPluginProgress', { state: 'err', label: '网络不可达' });
+    await new Promise(r => setTimeout(r, 1150));
+    return { immediate, afterOk, afterErr: window.__visible('kbPluginProgress'),
+             text: window.__txt('kbPluginProgressText') };
+  });
+  ok('v0.12.13: success banner retires, failure reason persists',
+     retire13.immediate === true && retire13.afterOk === false &&
+     retire13.afterErr === true && /网络不可达/.test(retire13.text),
+     JSON.stringify(retire13));
+
+  const notice13 = await page.evaluate(() => {
+    window.__qlDiag.taskProgress('globalTaskProgress', null);
+    window.__qlDiag.persistNotice(true, '已保存');
+    return window.__visible('globalTaskProgress');
+  });
+  ok('v0.12.13: a successful operation leaves NO permanent global banner',
+     notice13 === false, JSON.stringify({ notice13: notice13 }));
+
+  const coalesce13 = await page.evaluate(async () => {
+    let reads = 0;
+    const saved = window.QL.state;
+    window.QL.state = function () { reads++; return saved.apply(this, arguments); };
+    window.__qlDiag.scheduleRefresh(); window.__qlDiag.scheduleRefresh();
+    window.__qlDiag.scheduleRefresh();
+    await new Promise(r => setTimeout(r, 40));
+    window.QL.state = saved;
+    return reads;
+  });
+  ok('v0.12.13: a burst of refreshes collapses into ONE state() read',
+     coalesce13 === 1, JSON.stringify({ coalesce13: coalesce13 }));
+
+  const memo13 = await page.evaluate(() => {
+    const kb = document.getElementById('kbList');
+    const first = kb.firstElementChild;
+    window.__qlDiag.render(); window.__qlDiag.render();
+    return first === kb.firstElementChild;
+  });
+  ok('v0.12.13: identical state does NOT rebuild heavy list DOM',
+     memo13 === true, JSON.stringify({ memo13: memo13 }));
+
+  const zeroLayout13 = await page.evaluate(() => {
+    // Static invariant is enforced by ui_contract §27; here we assert the
+    // runtime helper is cheap to call repeatedly.
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) { window.__qlDiag.surfaceVisible('kbPluginProgress'); }
+    return performance.now() - t0;
+  });
+  ok('v0.12.13: 200 visibility probes stay under one frame budget',
+     zeroLayout13 < 16, JSON.stringify({ ms: zeroLayout13 }));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

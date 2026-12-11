@@ -50,6 +50,36 @@ public final class HybridBridge {
     private final Context app;
     private final Callback callback;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** v0.12.13: ONE index job at a time. A save during a rebuild sets
+        indexDirty; the worker loops instead of starting concurrent rebuilds
+        (two rebuilds used to race and could tear down the Wasm/JS engine). */
+    private final java.util.concurrent.atomic.AtomicBoolean indexRunning =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean indexDirty =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile long usableCacheTs = 0L;
+    private volatile boolean usableCacheVal = false;
+    /** Drag / slider writes used to tear down and recreate the long-lived
+        SYSTEM_ALERT_WINDOW on every tick. Coalesce to one rebuild per 120 ms. */
+    private final android.os.Handler uiHandler =
+            new android.os.Handler(Looper.getMainLooper());
+    private Runnable pendingOverlayRebuild = null;
+
+    private void scheduleOverlayRebuild() {
+        if (pendingOverlayRebuild != null) {
+            uiHandler.removeCallbacks(pendingOverlayRebuild);
+        }
+        pendingOverlayRebuild = () -> {
+            try {
+                QuizController.rebuildOverlay(app);
+                QuizController.onSettingsChanged(app);
+            } catch (Throwable t) {
+                Log.w(TAG, "overlay rebuild", t);
+            }
+            pendingOverlayRebuild = null;
+        };
+        uiHandler.postDelayed(pendingOverlayRebuild, 120);
+    }
 
     /** A parsed document waiting for the HTML form's Save. `preview` is what
         the user saw; if they leave it unchanged we persist the FULL staged
@@ -180,7 +210,7 @@ public final class HybridBridge {
             // A5: ONE predicate drives both the UI hint and the native stage
             // limit. `plugin.enabled` alone promised 64 MB even when the .so
             // was missing, so big files were accepted then refused.
-            put(o, "importMaxMb", EnhancedParser.usable(app)
+            put(o, "importMaxMb", usableCached()
                     ? 64 : DocumentParser.MAX_FILE_BYTES / 1024 / 1024);
             JSONArray topKOpts = new JSONArray();
             for (int v : QuizPrefs.RAG_TOP_K_OPTIONS) topKOpts.put(v);
@@ -217,22 +247,24 @@ public final class HybridBridge {
             put(o, "overlay", overlayGranted);
 
             JSONObject engine = new JSONObject();
+            int chunks = 0;
             try {
+                // v0.12.13: status() used to be called TWICE per refresh.
                 MoonseekIndex.Status s = MoonseekIndex.get(app).status();
+                chunks = s.docs;
                 put(engine, "ready", s.ready);
                 put(engine, "docs", s.docs);
                 put(engine, "terms", s.terms);
                 put(engine, "restored", s.restored);
                 put(engine, "backend", s.backend);
                 put(engine, "message", s.message);
+                put(engine, "indexing", indexRunning.get());
             } catch (Throwable t) {
                 put(engine, "ready", false);
                 put(engine, "message", "引擎状态不可读");
+                put(engine, "indexing", indexRunning.get());
             }
             put(o, "engine", engine);
-
-            int chunks = 0;
-            try { chunks = MoonseekIndex.get(app).status().docs; } catch (Throwable ignored) {}
             KnowledgeStore ks = new KnowledgeStore(app);
             try {
                 put(o, "kb", new JSONObject()
@@ -381,37 +413,109 @@ public final class HybridBridge {
         try {
             final JSONObject p = payloadJson == null ? new JSONObject()
                     : new JSONObject(payloadJson);
-            // addJavascriptInterface methods run on the WebView "JavaBridge"
-            // thread, NOT the UI thread. startActivity, window appearance and
-            // QuizController all require main. Hop over and wait synchronously
-            // (bridge.js expects a return value); the main thread never waits
-            // on JavaBridge, so this cannot deadlock. Timeout is a safety net.
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                return dispatchAndApply(name, p).toString();
+            // Android docs: addJavascriptInterface is SYNCHRONOUS -- the JS
+            // execution environment blocks until this method returns.
+            // v0.12.13: the old code ALWAYS hopped to the UI thread and waited
+            // on a CountDownLatch, so every click paid a thread hop + waited
+            // behind whatever the main thread was doing (up to 6 s). Only
+            // actions that touch an Activity/Window still need that hop.
+            if (needsMain(name)) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    return dispatchAndApply(name, p).toString();
+                }
+                final AtomicReference<String> out = new AtomicReference<>();
+                final CountDownLatch latch = new CountDownLatch(1);
+                activity.runOnUiThread(() -> {
+                    try { out.set(dispatchAndApply(name, p).toString()); }
+                    catch (Throwable t) { out.set(err(t)); }
+                    finally { latch.countDown(); }
+                });
+                if (!latch.await(6, TimeUnit.SECONDS)) {
+                    return result(false, "主线程响应超时").toString();
+                }
+                String v = out.get();
+                return v == null ? result(false, "无响应").toString() : v;
             }
-            final AtomicReference<String> out = new AtomicReference<>();
-            final CountDownLatch latch = new CountDownLatch(1);
-            activity.runOnUiThread(() -> {
-                try { out.set(dispatchAndApply(name, p).toString()); }
-                catch (Throwable t) { out.set(err(t)); }
-                finally { latch.countDown(); }
-            });
-            if (!latch.await(6, TimeUnit.SECONDS)) {
-                return result(false, "主线程响应超时").toString();
-            }
-            String v = out.get();
-            return v == null ? result(false, "无响应").toString() : v;
+            return dispatchAndApply(name, p).toString();
         } catch (Throwable t) {
             Log.e(TAG, "act " + name + " failed", t);
             return err(t);
         }
     }
 
-    /** Settings written by the WebUI must reach the NATIVE floating windows too. */
+    /** Only these dispatch paths call startActivity / touch the Activity window. */
+    private static boolean needsMain(String name) {
+        return "open_permission".equals(name) || "appearance".equals(name);
+    }
+
+    /** Settings written by the WebUI must reach the NATIVE floating windows too.
+        Window / notifier work is posted to main asynchronously: it no longer
+        blocks the synchronous JS bridge call. */
     private JSONObject dispatchAndApply(String name, JSONObject p) {
         JSONObject r = dispatch(name, p);
-        if (r.optBoolean("ok", false)) applySideEffects(name);
+        if (r.optBoolean("ok", false)) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                applySideEffects(name);
+            } else {
+                activity.runOnUiThread(() -> {
+                    try { applySideEffects(name); }
+                    catch (Throwable t) { Log.w(TAG, "side effect " + name, t); }
+                });
+            }
+        }
         return r;
+    }
+
+    /** v0.12.13: ONE source of truth for "is the plugin really loadable".
+        state() is called on every refresh; listing the lib dir each time is
+        wasteful, so cache for 600 ms. */
+    private boolean usableCached() {
+        long now = System.currentTimeMillis();
+        if (now - usableCacheTs > 600L) {
+            usableCacheVal = EnhancedParser.usable(app);
+            usableCacheTs = now;
+        }
+        return usableCacheVal;
+    }
+
+    /** Single-flight, coalescing index rebuild with a REAL result delivered
+        back to the WebUI. Previously the background rebuild had no callback
+        at all, so S.engine.docs never changed and users had to press the
+        manual "重建索引" button just to see the number update. */
+    private void scheduleIndexRebuild() {
+        indexDirty.set(true);
+        if (!indexRunning.compareAndSet(false, true)) return;
+        io.execute(() -> {
+            try {
+                while (indexDirty.compareAndSet(true, false)) {
+                    JSONObject r = rebuildIndex();
+                    JSONObject out = new JSONObject();
+                    put(out, "ok", r.optBoolean("ok", false));
+                    put(out, "msg", r.optString("msg", ""));
+                    put(out, "chunks", chunksFromIndexResult(r));
+                    put(out, "indexing", true);
+                    try { callback.deliver("__index", out.toString()); }
+                    catch (Throwable t) { Log.w(TAG, "index deliver", t); }
+                }
+            } finally {
+                indexRunning.set(false);
+                JSONObject out = new JSONObject();
+                put(out, "ok", true);
+                put(out, "indexing", false);
+                put(out, "done", true);
+                try { callback.deliver("__index", out.toString()); }
+                catch (Throwable ignored) {}
+                // A save that arrived exactly while we were flipping the flag.
+                if (indexDirty.get()) scheduleIndexRebuild();
+            }
+        });
+    }
+
+    private static int chunksFromIndexResult(JSONObject r) {
+        String m = r.optString("msg", "");
+        java.util.regex.Matcher x = java.util.regex.Pattern
+                .compile("(\\d+) 个片段").matcher(m);
+        return x.find() ? Integer.parseInt(x.group(1)) : 0;
     }
 
     private void applySideEffects(String name) {
@@ -426,11 +530,9 @@ public final class HybridBridge {
                     break;
                 case "alpha": case "setting": case "accent":
                 case "accent_custom":
-                    // These change the bubble's geometry/colour: rebuilding is
-                    // stronger than onSettingsChanged (which only re-applies
-                    // the trigger button on the existing window).
-                    QuizController.rebuildOverlay(app);
-                    QuizController.onSettingsChanged(app);
+                    // These change the bubble's geometry/colour. One rebuild
+                    // per gesture, not one per slider tick (INP).
+                    scheduleOverlayRebuild();
                     break;
                 case "toggle":
                 case "config_save": case "config_active": case "config_delete":
@@ -440,10 +542,9 @@ public final class HybridBridge {
                     break;
                 case "kb_add": case "kb_update": case "kb_delete": case "kb_clear":
                     QuizController.onSettingsChanged(app);
-                    // Keep the local index honest without blocking the tap.
-                    io.execute(() -> {
-                        try { rebuildIndex(); } catch (Throwable ignored) {}
-                    });
+                    // v0.12.13: coalesced + reported. No silent fire-and-forget,
+                    // no concurrent rebuilds, no swallowed failures.
+                    scheduleIndexRebuild();
                     break;
                 default:
                     break;
@@ -829,7 +930,13 @@ public final class HybridBridge {
     private JSONObject runAsync(String name, JSONObject p) {
         switch (name) {
             case "test_connection": return testConnection();
-            case "rebuild": return rebuildIndex();
+            case "rebuild":
+                // Manual rebuild uses the SAME single-flight scheduler, so it
+                // cannot race with an automatic one. The result reaches WebUI
+                // through the __index channel; this return value is a fallback
+                // for older callers only.
+                scheduleIndexRebuild();
+                return result(true, "索引重建已开始");
             case "plugin_install": case "plugin_update": {
                 // A freshly installed plugin must be usable immediately: the
                 // old code left `enabled=false`, so the very next import
