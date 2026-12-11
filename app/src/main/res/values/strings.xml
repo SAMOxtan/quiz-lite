@@ -108,7 +108,6 @@
     <string name="ui_main_63">用当前填写的地址与 Key 发一条最小请求。</string>
     <string name="ui_main_64">测试连接</string>
     <string name="ui_main_65">无障碍读屏</string>
-    <string name="ui_main_66">保存并启用</string>
     <string name="ui_dlgkb_01">名称</string>
     <string name="ui_dlgkb_02">例如：高数公式速查</string>
     <string name="ui_dlgkb_03">绑定前台 App 包名（逗号 / 换行分隔）</string>

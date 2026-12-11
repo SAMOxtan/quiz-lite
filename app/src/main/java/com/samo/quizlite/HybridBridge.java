@@ -715,30 +715,30 @@ public final class HybridBridge {
                 return result(true, "");
             }
             case "config_save": {
-                ConnTrust.mark(app, false, new QuizPrefs(app).activeProfile());
+                // v0.12.19 #2: DO NOT invalidate here. v0.12.3's "editing
+                // invalidates the old test" rule was written BEFORE the
+                // test-the-form-then-save flow existed, and it destroyed the
+                // very result the user had just obtained.
                 String id = str(p, "id", "");
-                LlmProfile profile = null;
+                LlmProfile base = null;
                 for (LlmProfile c : prefs.listProfiles()) {
-                    if (c.id.equals(id)) { profile = c.copy(); break; }
+                    if (c.id.equals(id)) { base = c; break; }
                 }
-                if (profile == null) profile = LlmProfile.defaults(LlmProfile.newId(), "新配置");
+                LlmProfile profile = formProfile(p, base);
                 profile.name = str(p, "name", profile.name);
-                profile.baseUrl = str(p, "baseUrl", profile.baseUrl);
-                profile.apiKey = str(p, "apiKey", profile.apiKey);
-                profile.model = str(p, "model", profile.model);
-                profile.systemPrompt = str(p, "systemPrompt", profile.systemPrompt);
-                // A2: fullEndpoint was returned by profileJson() but never
-                // written back. A complete /v1/chat/completions URL could not
-                // be enabled from the HTML form at all.
-                // R7: preserve the stored value when the payload omits the
-                // key, exactly like every other field in this method.
-                profile.fullEndpoint = p.optBoolean("fullEndpoint", profile.fullEndpoint);
+                // A2/R7: fullEndpoint is persisted; an omitted key keeps the
+                // stored value (formProfile already applied it when present).
+                profile.fullEndpoint = p.has("fullEndpoint")
+                        ? p.optBoolean("fullEndpoint", false) : profile.fullEndpoint;
                 profile.normalise();
                 prefs.upsertProfile(profile);
                 prefs.setActiveProfileId(profile.id);
-                // R8: "保存并启用" must actually enable the service switch.
+                // R8: saving really enables the service switch.
                 prefs.setEnabled(true);
-                return result(true, "已保存并启用");
+                // Adopt the successful test ONLY if the saved profile is
+                // exactly the form that was tested; otherwise stay 待验证.
+                boolean verified = ConnTrust.adopt(app, profile);
+                return result(true, verified ? "已保存，配置已生效" : "已保存");
             }
             case "config_new": {
                 LlmProfile c = LlmProfile.defaults(LlmProfile.newId(), "新配置");
@@ -1546,6 +1546,17 @@ public final class HybridBridge {
         try {
             QuizPrefs prefs = new QuizPrefs(app);
             LlmProfile saved = prefs.activeProfile();
+            // v0.12.19: the probe's base MUST be the profile being edited,
+            // not the active one. config_save resolves `base` by payload id;
+            // using activeProfile() here made "empty field => keep stored
+            // value" resolve against a DIFFERENT config whenever the user
+            // edited a non-active profile, so the two fingerprints diverged.
+            String editingId = str(p, "id", "");
+            if (!editingId.isEmpty()) {
+                for (LlmProfile c : prefs.listProfiles()) {
+                    if (c.id.equals(editingId)) { saved = c; break; }
+                }
+            }
             probe = probeFromForm(p, saved);
             // B: EndpointNormalizer.modelsEndpoint() had JVM tests but ZERO
             // callers. Use it; chat/completions -> /models, /v1 -> /v1/models,
@@ -1574,9 +1585,10 @@ public final class HybridBridge {
             // tested unsaved form values, the saved profile deliberately does
             // NOT turn green (it was never tested) -- no lying status strip.
             ConnTrust.mark(app, true, probe);
+            ConnTrust.rememberProbe(app, probe);
             ConnTrust.setTested(app);
             JSONObject o = result(true, unsavedProbe(p, saved)
-                    ? "当前表单可连通；点「保存并启用」后生效"
+                    ? "当前表单可连通；点「保存」后生效"
                     : "网关可达");
             // C: ModelListParser accepts {"data":...}, {"models":...}, bare
             // arrays and string arrays. It too had tests but no caller.
@@ -1596,25 +1608,41 @@ public final class HybridBridge {
         }
     }
 
-    /** Form values are used for the probe but NEVER persisted: testing is not
-        saving. An empty key field means "keep the stored key" (same rule as
-        config_save). */
-    private static LlmProfile probeFromForm(JSONObject p, LlmProfile saved) {
-        LlmProfile a = saved.copy();
+    /** v0.12.19 #2: ONE form-application policy for BOTH test_connection and
+        config_save. Previously the probe only overrode non-empty fields while
+        save used str(p,k,old) (which could blank a field), so the two
+        ConnTrust fingerprints drifted apart. An empty key means "keep the
+        stored key"; an empty url/model means "keep the stored value". */
+    private static LlmProfile formProfile(JSONObject p, LlmProfile base) {
+        LlmProfile a = base == null
+                ? LlmProfile.defaults(LlmProfile.newId(), "新配置") : base.copy();
+        String id = str(p, "id", "");
+        if (!id.isEmpty()) a.id = id;
         String url = str(p, "baseUrl", "").trim();
         if (!url.isEmpty()) a.baseUrl = url;
         String model = str(p, "model", "").trim();
         if (!model.isEmpty()) a.model = model;
         String prompt = str(p, "systemPrompt", "");
         if (!prompt.isEmpty()) a.systemPrompt = prompt;
-        // Empty key field means "keep the stored key" (same rule as config_save).
         String typedKey = str(p, "apiKey", "");
         if (!typedKey.isEmpty()) a.apiKey = typedKey;
         if (p.has("fullEndpoint")) a.fullEndpoint = p.optBoolean("fullEndpoint", false);
         return a;
     }
 
+    /** Form values are used for the probe but NEVER persisted: testing is not
+        saving. The payload now carries the editing id, so the probe's
+        fingerprint matches the profile config_save will write. */
+    private static LlmProfile probeFromForm(JSONObject p, LlmProfile saved) {
+        return formProfile(p, saved);
+    }
+
     private static boolean unsavedProbe(JSONObject p, LlmProfile saved) {
+        // v0.12.19: the JS now sends the editing id. Testing a non-active
+        // profile is still an "unsaved form" even when its fields equal the
+        // active one, because config_save will write a different id.
+        String pid = str(p, "id", "");
+        if (!pid.isEmpty() && !pid.equals(saved.id)) return true;
         if (!str(p, "apiKey", "").isEmpty()) return true;
         String url = str(p, "baseUrl", "").trim();
         if (!url.isEmpty() && !url.equals(saved.baseUrl)) return true;
@@ -1645,7 +1673,7 @@ public final class HybridBridge {
         b.append("\n地址：").append(url);
         b.append("\n携带 Key：").append(maskKey(a.apiKey));
         if (code == 401 || code == 403) {
-            b.append("\n若刚改过 Key，先点「保存并启用」再重试；本次测试用的是当前表单值");
+            b.append("\n若刚改过 Key，先点「保存」再重试；本次测试用的是当前表单值");
         }
         return b.toString();
     }

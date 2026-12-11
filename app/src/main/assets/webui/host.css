@@ -87,9 +87,6 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
-/* The save bar is pinned by the prototype; keep it above the home indicator. */
-#savebar { padding-bottom: env(safe-area-inset-bottom, 0px); }
-
 /* Reduced motion: the prototype already declares transitions; honour the OS
    preference here without touching the baseline stylesheet. */
 @media (prefers-reduced-motion: reduce) {

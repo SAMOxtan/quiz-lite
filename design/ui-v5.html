@@ -158,13 +158,6 @@ html[data-theme="dark"] .stage{background:linear-gradient(160deg,#252C40,#1E2434
 .src{font-size:11px;background:var(--surface-2);color:var(--text-2);
   border-radius:var(--r-pill);padding:5px 10px}
 
-/* fixed bottom save bar (only in editor) */
-.savebar{position:absolute;left:0;right:0;bottom:0;padding:12px 20px 22px;
-  background:var(--surface);border-top:1px solid var(--line);display:none;gap:8px;
-  box-shadow:0 -6px 22px rgba(22,27,46,.06)}
-.savebar.show{display:flex}
-.savebar .btn{flex:1}
-
 /* back bar in detail view */
 .backbar{display:none;align-items:center;gap:10px;padding:6px 20px 8px;flex:none}
 .backbar.show{display:flex}
@@ -875,6 +868,10 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
             <div class="t" id="connResultT" style="font-size:13px;font-weight:700"></div>
             <div class="d" id="connResultD" style="font-size:12px;color:var(--text-2);margin-top:4px"></div>
           </div>
+          <!-- Inline, gated by a SUCCESSFUL 测试连接. Same .btnrow language
+               as every other card action; no fixed bottom bar anywhere. -->
+          <div class="btnrow" id="saveRow" hidden style="margin:12px 0 0">
+            <button class="btn primary" id="saveEdit">保存</button></div>
         </div>
         <div style="height:80px"></div>
       </div>
@@ -901,7 +898,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
         <div class="card" style="padding:8px 12px">
           <table class="copy"><tr><th>改前（废话）</th><th>改后</th></tr>
             <tr><td>每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。</td><td>结构表达：配置卡直接显示端点与模型，无解释段</td></tr>
-            <tr><td>记得点「保存设置」才会对答题生效。</td><td>按钮改名「保存并启用」</td></tr>
+            <tr><td>记得点「保存设置」才会对答题生效。</td><td>测试通过后内联显示「保存」</td></tr>
             <tr><td>该网关可能不提供 GET /models。模型名称仍可手动填写，填完点「保存设置」即可。</td><td>获取失败，可手动填写</td></tr>
             <tr><td>正式答题时右下角「答」按钮会自动上移到卡片上方。</td><td>删掉，预览本身就是答案</td></tr>
             <tr><td>当前不透明度 78%（199/255）</td><td>78%</td></tr>
@@ -1002,12 +999,6 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       </div>
     </div>
 
-    <!-- fixed bottom bar: only in editor -->
-    <div class="savebar" id="savebar">
-      <button class="btn secondary" id="cancelEdit">取消</button>
-      <button class="btn primary" id="saveEdit">保存并启用</button>
-    </div>
-
     <div class="scrim" id="scrim"></div>
     <div class="sheet" id="sheet">
       <div class="handle"></div>
@@ -1099,7 +1090,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <ul>
         <li>服务页顶部一张<strong>「当前生效」状态卡</strong>：名称、端点摘要、「使用中」徽标，点「管理模型配置」才进入详情页。</li>
         <li>详情页把配置列表做成<strong>可见卡片 + 单选状态</strong>，不用下拉藏起来；每张直接显示端点与模型，不再写「每套独立保存什么」。</li>
-        <li><strong>生效中 / 编辑中分离</strong>：底部固定按钮叫「保存并启用」，动作与结果都写在按钮上 [citation:5][citation:16]。</li>
+        <li><strong>生效中 / 编辑中分离</strong>：不设固定底栏；测试连接通过后在结果下方内联出现「保存」，动作与结果都在上下文里。</li>
         <li>标签常驻在输入框上方，placeholder 只给格式示例；不用 placeholder 当标签 [citation:13][citation:17]。</li>
       </ul>
       <div class="fix">「配置」从顶级 tab 降级为详情页 → 顺带解决了问题 4 的重复。</div>
@@ -1130,7 +1121,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
       <table class="copy">
         <tr><th>改前</th><th>改后</th></tr>
         <tr><td>每套独立保存地址 / Key / 模型 / 提示词 / 超时；触发方式、悬浮框样式、知识库与过滤规则为全局共享。切换后答题与「测试连接」立即使用新配置。</td><td>删掉，用配置卡结构表达</td></tr>
-        <tr><td>记得点「保存设置」才会对答题生效。</td><td>按钮改名「保存并启用」</td></tr>
+        <tr><td>记得点「保存设置」才会对答题生效。</td><td>测试通过后内联显示「保存」</td></tr>
         <tr><td>该网关可能不提供 GET /models。模型名称仍可手动填写，填完点「保存设置」即可。</td><td>获取失败，可手动填写</td></tr>
         <tr><td>正式答题时右下角「答」按钮会自动上移到卡片上方。</td><td>删掉，预览即答案</td></tr>
         <tr><td>当前不透明度 78%（199/255）</td><td>78%</td></tr>
@@ -1192,7 +1183,6 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     $('#specView').hidden = true; $('#subView').hidden = true;
     $('#backbar').classList.remove('show');
     showAppbar('');
-    $('#savebar').classList.remove('show');
     const subs = {answer:'让它跑起来', appearance:'悬浮框与触发按钮', data:'知识库 · 规则 · 历史'};
     setSub(subs[name]);
     $('#scroll').scrollTop = 0;
@@ -1303,7 +1293,6 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     $('#detailView').hidden = false;
     $('#backbar').classList.add('show');
     showAppbar('none');
-    $('#savebar').classList.add('show');
     $('#detailTitle').textContent = '连接设置';
     setBar('连接设置');
     renderProfiles(); if(!creating) loadForm(activeName);
@@ -1321,17 +1310,16 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     if(name !== activeName) delete PROFILES[activeName];
     PROFILES[name] = p; activeName = name; editing = name; creating = false;
     renderProfiles(); loadForm(name); syncStrip();
-    toast('已保存并启用：' + name);
+    toast('已保存：' + name);
     setTimeout(()=>{ showView(lastHomeView); setBar('轻答'); }, 500);
   };
-  $('#cancelEdit').onclick = () => { creating=false; showView(lastHomeView); setBar('轻答'); };
   $('#newProfile').onclick = () => {
     creating = true;
     $('#editTitle').textContent = '新建配置';
     $('#fName').value=''; $('#fUrl').value=''; $('#fKey').value=''; $('#fModel').value='';
     $('#fPrompt').value=''; $('#timeoutCur').textContent='30 秒';
     const r = $('#connResult'); if(r) r.hidden = true;
-    toast('填写后点「保存并启用」');
+    toast('填写后点「测试连接」，通过再保存');
     $('#scroll').scrollTo({top: 330, behavior:'smooth'});
   };
   $('#delProfile').onclick = () => openDialog(
@@ -1364,7 +1352,7 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     if(specOn){
       $('#homeViews').hidden = true; $('#detailView').hidden = true; $('#subView').hidden = true;
       $('#specView').hidden = false; $('#backbar').classList.remove('show');
-      showAppbar(''); $('#savebar').classList.remove('show');
+      showAppbar('');
       setSub('组件规范 · 改前改后');
       $('#specBtn').textContent = '返回预览';
     }else{
@@ -1482,7 +1470,6 @@ html[data-theme="dark"] .mini.primary[disabled] { color:var(--text-3);background
     $$('.subpage').forEach(v => v.hidden = v.id !== 'sub-'+name);
     $('#backbar').classList.add('show');
     showAppbar('none');
-    $('#savebar').classList.remove('show');
     $('#detailTitle').textContent = SUB_TITLES[name] || '';
     setBar(SUB_TITLES[name] || '轻答');
     $('#scroll').scrollTop=0;

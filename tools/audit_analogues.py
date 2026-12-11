@@ -335,8 +335,12 @@ chk("M4", "a loading card cannot stay forever if its update is lost (#2 F)",
 _bj17 = _r16("../app/src/main/assets/webui/bridge.js")
 _rt17 = _r16("../tools/webui_runtime_check.js")
 chk("M4", "a hidden control is a bug even if its click handler passes (#2)",
-    "show(byId('savebar'), v === 'detail');" in _bj17 and
-    "detail page actually SHOWS the save button" in _rt17 and
+    # v0.12.19: the old invariant froze a PROTOTYPE-ONLY fixed bottom bar.
+    # The corrected rule: no fixed bar; an inline 保存 row is gated by a
+    # passing test; the geometry must still be proven in a real browser.
+    "show(byId('saveRow'), !!r.ok);" in _bj17 and
+    "savebar" not in _bj17 and "cancelEdit" not in _bj17 and
+    "v0.12.19 #1: inline save gate" in _rt17 and
     "getBoundingClientRect()" in _rt17)
 chk("M4", "two buttons with different labels keep different handlers (#1)",
     "case 'testConn': testConnection(false); break;" in _bj17 and
@@ -368,13 +372,37 @@ chk("M2", "one geometry policy for BOTH overlay windows (R4/R5/R11/R12)",
     _q18.count("TriggerGeometry.defaultPosition(") >= 2 and
     "private void refreshGeometry()" in _q18)
 chk("M3", "no silent reset of a stored setting (R7)",
-    'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in _h18)
+    'p.has("fullEndpoint")' in _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+    and ': profile.fullEndpoint;' in _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java"))
 chk("M4", "UI never claims more than native did (R8)",
     "prefs.setEnabled(true);" in _h18 and "toast(r.msg || '已保存')" in _b18)
 chk("M1", "gesture teardown invalidates cached geometry (R10)",
     _b18.count("['touchend', 'touchcancel']") >= 2)
 chk("M4", "orphans are gated in CI, not reported once (R13/R15)",
     "audit_orphans.py --strict" in _c18)
+
+
+# -------------------------- v0.12.19 TRUST TRANSFER INVARIANTS
+_h19 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_c19 = _r16("../app/src/main/java/com/samo/quizlite/ConnTrust.java")
+_b19 = _r16("../app/src/main/assets/webui/bridge.js")
+_sh19 = _r16("../app/src/main/assets/webui/index.html")
+chk("M3", "a save must not destroy the test result it was asked to adopt",
+    "boolean verified = ConnTrust.adopt(app, profile);" in _h19 and
+    "ConnTrust.mark(app, false" not in
+    _h19.split('case "config_save": {')[1].split('case "config_new": {')[0])
+chk("M3", "probe and save share ONE form policy and the same profile id",
+    "private static LlmProfile formProfile(" in _h19 and
+    "LlmProfile profile = formProfile(p, base);" in _h19 and
+    "var payload = { id: editingId" in _b19 and
+    'if (c.id.equals(editingId)) { saved = c; break; }' in _h19)
+chk("M3", "a failed test clears the pending probe",
+    'if (!ok) { e.remove("probe_key"); }' in _c19)
+chk("M4", "UI wording never references a retired control",
+    "点「保存并启用」后生效" not in _h19 and "点「保存」后生效" in _h19)
+chk("M2", "no fixed bottom bar remains in the shipped DOM",
+    "savebar" not in _sh19 and 'id="cancelEdit"' not in _sh19 and
+    'id="saveEdit">保存<' in _sh19)
 
 
 if __name__ == "__main__":

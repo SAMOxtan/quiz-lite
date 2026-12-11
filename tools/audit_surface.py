@@ -314,7 +314,7 @@ def main():
         "actAsync('test_connection', payload, function (r)" in b)
     rec("STATE", "401 diagnosis + unsaved-probe honesty (#2)",
         "diagnoseHttp(code, probe, urlText)" in h and
-        "点「保存并启用」后生效" in h and "携带 Key" in h)
+        "点「保存」后生效" in h and "携带 Key" in h)
     rec("CONTROLS", "failed global banner is dismissable and retires (#2)",
         'id="globalTaskClose"' in _ds and "pointer-events:auto" in _ds and
         "case 'globalTaskClose': dismissGlobalTask(); break;" in b and
@@ -331,9 +331,20 @@ def main():
         "case 'testConn': case 'fetchModels'" not in b)
     rec("ACTIONS", "only 获取列表 opens the model picker (#1)",
         "if (pickModels) {" in b and "openSheet('选择模型'" in b)
-    rec("CONTROLS", "detail page actually SHOWS the save bar (#2)",
-        "el.classList.contains('savebar')" in b and
-        "show(byId('savebar'), v === 'detail');" in b)
+    # v0.12.19 #1: the fixed bar was a prototype artefact. The rule is now
+    # "an inline 保存 row appears ONLY after a successful test".
+    rec("CONTROLS", "inline 保存 is gated by a passing test (#1)",
+        "show(byId('saveRow'), !!r.ok);" in b and
+        "show(byId('saveRow'), false);" in b and
+        "savebar" not in b and "cancelEdit" not in b)
+    rec("ACTIONS", "save adopts the tested form instead of clearing it (#2)",
+        "ConnTrust.rememberProbe(app, probe);" in h and
+        "ConnTrust.adopt(app, profile);" in h and
+        "LlmProfile profile = formProfile(p, base);" in h)
+    rec("STATE", "probe carries the editing id AND uses that profile as base (#2)",
+        "var payload = { id: editingId" in b and
+        'if (!id.isEmpty()) a.id = id;' in h and
+        'if (c.id.equals(editingId)) { saved = c; break; }' in h)
     rec("STATE", "design baseline agrees: two separate demo handlers (#1)",
         "$('#testConn').onclick" in _ds17 and "$('#fetchModels').onclick" in _ds17)
 
@@ -364,7 +375,7 @@ def main():
         "private void refreshGeometry()" in _q18)
     rec("STATE", "config honesty: timeout / fullEndpoint / enabled (R6-R8)",
         "probe.timeoutSeconds * 1000" in h and
-        'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h and
+        'p.has("fullEndpoint")' in h and
         "prefs.setEnabled(true);" in h and "toast(r.msg || '已保存')" in b)
     rec("CONTROLS", "gesture teardown + no stale result (R9/R10)",
         b.count("['touchend', 'touchcancel']") >= 2 and
@@ -396,7 +407,7 @@ def main():
         "restorePendingImports();" in h and "PENDING_SP" in h)
     # R7: assert the SAFE default, not the bug this guard used to demand.
     rec("ACTIONS", "fullEndpoint is wired end to end (A2/R7)",
-        'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h and
+        'p.has("fullEndpoint")' in h and ': profile.fullEndpoint;' in h and
         "payload.fullEndpoint" in b and 'id="fFullEndpoint"' in body)
     rec("ACTIONS", "snapshot streams through a File (C5)",
         "loadSnapshot(snap)" in h and "readUri(cr, uri, 64 * 1024 * 1024)" not in h)

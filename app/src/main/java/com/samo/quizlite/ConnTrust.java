@@ -46,14 +46,44 @@ public final class ConnTrust {
 
     public static void mark(Context c, boolean ok, LlmProfile a) {
         try {
-            sp(c).edit()
+            SharedPreferences.Editor e = sp(c).edit()
                     .putBoolean("ok", ok)
                     .putString("key", ok ? key(a) : "")
-                    .putBoolean("tested", true)
-                    .commit();
+                    .putBoolean("tested", true);
+            // A failed test also invalidates a pending form probe.
+            if (!ok) { e.remove("probe_key"); }
+            e.commit();
         } catch (Throwable t) {
             Log.w(TAG, "mark failed", t);
         }
+    }
+
+    /** v0.12.19: remember the fingerprint of a form that REALLY passed
+        test_connection. It is not yet a saved profile, so it must not turn
+        the status strip green on its own; config_save adopts it. */
+    public static void rememberProbe(Context c, LlmProfile a) {
+        try { sp(c).edit().putString("probe_key", key(a)).commit(); }
+        catch (Throwable t) { Log.w(TAG, "rememberProbe failed", t); }
+    }
+
+    /** Transfer a successful form test onto the profile JUST saved.
+        Returns true only when the saved profile is byte-for-byte the form
+        that was tested. Pure policy is delegated to shouldAdopt() so the
+        rule itself is JVM-testable without an Android Context. */
+    public static boolean adopt(Context c, LlmProfile saved) {
+        String tested;
+        try { tested = sp(c).getString("probe_key", ""); }
+        catch (Throwable t) { tested = ""; }
+        boolean ok = shouldAdopt(tested, key(saved));
+        mark(c, ok, saved);          // mark(false,...) also clears the probe
+        try { sp(c).edit().remove("probe_key").commit(); } catch (Throwable ignored) {}
+        return ok;
+    }
+
+    /** Pure JDK policy: a pending test is adopted ONLY for the exact same
+        profile fingerprint. */
+    public static boolean shouldAdopt(String probeKey, String savedKey) {
+        return probeKey != null && !probeKey.isEmpty() && probeKey.equals(savedKey);
     }
 
     public static void setTested(Context c) {

@@ -1687,20 +1687,28 @@ function ok(name, cond, detail) {
       }));
     };
     const sheet = document.getElementById('sheet');
-    const bar = document.getElementById('savebar');
+    // v0.12.19 #1: the fixed bottom bar is GONE. 保存 is an inline .btnrow
+    // inside the connection card, hidden until 测试连接 succeeds.
+    const row = document.getElementById('saveRow');
     const btn = document.getElementById('saveEdit');
+    const oldBar = document.getElementById('savebar');
 
     document.getElementById('openConn').click();   // enter detail editor
-    const r = btn.getBoundingClientRect();
-    const detail = {
-      show: bar.classList.contains('show'),
-      display: getComputedStyle(bar).display,
-      hidden: bar.hidden,
-      w: Math.round(r.width), h: Math.round(r.height)
+    const initial = {
+      noFixedBar: oldBar === null,
+      hidden: row.hidden,
+      position: getComputedStyle(row).position,
+      label: btn.textContent.trim(),
+      w: Math.round(btn.getBoundingClientRect().width)
     };
 
-    document.getElementById('testConn').click();  // 测试连接
+    document.getElementById('testConn').click();  // 测试连接 (fake: success)
     const testOpened = sheet.classList.contains('show');
+    const afterTest = {
+      hidden: row.hidden,
+      w: Math.round(btn.getBoundingClientRect().width),
+      result: window.__txt('connResultT')
+    };
     document.getElementById('scrim').click();     // reset any overlay
 
     document.getElementById('fetchModels').click(); // 获取列表
@@ -1708,24 +1716,25 @@ function ok(name, cond, detail) {
     const fetchTitle = document.getElementById('sheetTitle').textContent;
     document.getElementById('scrim').click();     // dismiss
 
-    const afterClose = {
-      show: bar.classList.contains('show'),
-      display: getComputedStyle(bar).display
-    };
+    const afterClose = { hidden: row.hidden };
     document.getElementById('backBtn').click();   // leave editor
-    const homeDisplay = getComputedStyle(bar).display;
+    const homeHidden = row.hidden;
 
     window.QL.actAsync = orig;
-    return { detail, testOpened, fetchOpened, fetchTitle, afterClose, homeDisplay };
+    return { initial, testOpened, afterTest, fetchOpened, fetchTitle,
+             afterClose, homeHidden };
   });
-  ok('v0.12.17 #2: detail page actually SHOWS the save button',
-     vis17.detail.show && vis17.detail.display === 'flex' &&
-     !vis17.detail.hidden && vis17.detail.w > 60 && vis17.detail.h > 30,
-     JSON.stringify(vis17.detail));
+  ok('v0.12.19 #1: no fixed bottom bar; inline 保存 is gated by a passing test',
+     vis17.initial.noFixedBar && vis17.initial.hidden &&
+     vis17.initial.position !== 'fixed' && vis17.initial.label === '保存' &&
+     vis17.initial.w === 0 && !vis17.afterTest.hidden &&
+     vis17.afterTest.w > 60 && /连接成功/.test(vis17.afterTest.result) &&
+     // 获取列表 is also a passing test_connection, so 保存 remains visible.
+     vis17.afterClose.hidden === false && vis17.homeHidden,
+     JSON.stringify(vis17));
   ok('v0.12.17 #1: test connection must NOT open the model picker',
      !vis17.testOpened && vis17.fetchOpened &&
-     /选择模型/.test(vis17.fetchTitle) && vis17.afterClose.display === 'flex' &&
-     vis17.homeDisplay === 'none',
+     /选择模型/.test(vis17.fetchTitle) && vis17.homeHidden,
      JSON.stringify(vis17));
 
   // ---- 4e. v0.12.18 analogue sweep ----------------------------------
@@ -1796,7 +1805,7 @@ function ok(name, cond, detail) {
     try {
       const orig = window.QL.act;
       window.QL.act = (n, p) => n === 'config_save'
-        ? JSON.stringify({ ok: true, msg: '已保存并启用（真实消息）' })
+        ? JSON.stringify({ ok: true, msg: '已保存，配置已生效（真实消息）' })
         : orig(n, p);
       document.getElementById('openConn').click();
       document.getElementById('saveEdit').click();
@@ -1819,6 +1828,74 @@ function ok(name, cond, detail) {
      sweep18.conn.hidden === true, JSON.stringify(sweep18.conn));
   ok('v0.12.18 R8: save toast uses the native message',
      /真实消息/.test(sweep18.toast.text || ''), JSON.stringify(sweep18.toast));
+
+  // ---- 4f. v0.12.19: test OK -> save -> service strip turns 生效中 ----
+  const v19 = await page.evaluate(() => {
+    const row = document.getElementById('saveRow');
+    const out = {};
+    // Start from a CONFIGURED but UNVERIFIED state (the exact complaint).
+    window.__fresh({
+      configComplete: true, connOk: false,
+      active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.deepseek.com/v1',
+                model: 'deepseek-chat', active: true },
+      configs: [{ id: 'p1', name: '默认配置',
+                  baseUrl: 'https://api.deepseek.com/v1',
+                  model: 'deepseek-chat', active: true }]
+    });
+    out.before = window.__txt('modelPill');
+
+    document.getElementById('openConn').click();
+    out.gateBeforeTest = row.hidden;
+
+    // A SUCCESSFUL 测试连接 must reveal the inline 保存 button.
+    const origAsync = window.QL.actAsync;
+    window.__asyncCalls = [];
+    window.QL.actAsync = (n, p, id) => {
+      window.__asyncCalls.push({ n: n, p: JSON.parse(p || '{}') });
+      window.__ql_cb(id, JSON.stringify({
+        ok: true, msg: '当前表单可连通；点「保存」后生效' }));
+    };
+    document.getElementById('testConn').click();
+    out.gateAfterTest = !row.hidden;
+    out.probeId = (window.__asyncCalls.filter(
+      a => a.n === 'test_connection').slice(-1)[0] || {}).p;
+
+    // Editing the form must retract the button (stale test protection).
+    const f = document.getElementById('fUrl');
+    f.value = f.value + '?edited';
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    out.gateAfterEdit = row.hidden;
+
+    // Test again, then save. The fake native bridge flips connOk exactly as
+    // ConnTrust.adopt() does, so refresh() must repaint the service strip.
+    document.getElementById('testConn').click();
+    const origAct = window.QL.act;
+    window.QL.act = (n, p) => {
+      if (n === 'config_save') {
+        window.__STATE.connOk = true;
+        window.__STATE.configComplete = true;
+        return JSON.stringify({ ok: true, msg: '已保存，配置已生效' });
+      }
+      return origAct(n, p);
+    };
+    document.getElementById('saveEdit').click();
+    out.after = window.__txt('modelPill');
+    out.detailAfter = window.__txt('detailPill');
+    out.toast = window.__txt('toast');
+    out.gateAfterSave = row.hidden;
+    window.QL.act = origAct;
+    window.QL.actAsync = origAsync;
+    return out;
+  });
+  ok('v0.12.19 #1: inline save gate',
+     v19.gateBeforeTest === true && v19.gateAfterTest === true &&
+     v19.gateAfterEdit === true && v19.gateAfterSave === true &&
+     v19.probeId && typeof v19.probeId.id === 'string' && v19.probeId.id.length > 0,
+     JSON.stringify(v19));
+  ok('v0.12.19 #2: save turns the service strip green',
+     /待验证|未配置/.test(v19.before) && /生效中/.test(v19.after) &&
+     /生效中/.test(v19.detailAfter) && /已保存/.test(v19.toast),
+     JSON.stringify(v19));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

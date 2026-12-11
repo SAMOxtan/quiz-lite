@@ -1087,6 +1087,21 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void connTrustAdoptsOnlyTheExactTestedForm() {
+        // v0.12.19 #2: a successful form test may transfer ONLY to the
+        // profile with the identical fingerprint.
+        assertTrue(ConnTrust.shouldAdopt("p1|u|m|k|0", "p1|u|m|k|0"));
+        assertFalse(ConnTrust.shouldAdopt("", "p1|u|m|k|0"));
+        assertFalse(ConnTrust.shouldAdopt(null, "p1|u|m|k|0"));
+        // Editing a DIFFERENT profile must not inherit the test.
+        assertFalse(ConnTrust.shouldAdopt("p1|u|m|k|0", "p2|u|m|k|0"));
+        // Changing url / key / fullEndpoint after the test invalidates it.
+        assertFalse(ConnTrust.shouldAdopt("p1|u|m|k|0", "p1|OTHER|m|k|0"));
+        assertFalse(ConnTrust.shouldAdopt("p1|u|m|k|0", "p1|u|m|OTHER|0"));
+        assertFalse(ConnTrust.shouldAdopt("p1|u|m|k|0", "p1|u|m|k|1"));
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

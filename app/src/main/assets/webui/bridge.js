@@ -91,8 +91,7 @@
     // .backbar, .scrim, .sheet and .dialog are all CSS state-driven
     // (display/transform/opacity + `.show`), not attribute-driven.
     if (el.classList.contains('backbar') || el.classList.contains('scrim') ||
-        el.classList.contains('sheet') || el.classList.contains('dialog') ||
-        el.classList.contains('savebar')) {
+        el.classList.contains('sheet') || el.classList.contains('dialog')) {
       el.classList.toggle('show', !!on);
     }
   }
@@ -297,14 +296,13 @@
     $$('#seg [data-view]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.view === (HOME[v] ? v : lastHome));
     });
-    // v0.12.17 #2: the editor's bottom "保存并启用 / 取消" bar is class-driven
-    // (.savebar.show{display:flex}). The prototype's openDetail()/showView()
-    // toggled it; the WebUI rewrite dropped that entirely, so the bar was
-    // display:none on EVERY page. Only the detail editor owns it.
-    show(byId('savebar'), v === 'detail');
+    // v0.12.19 #1: there is NO fixed bottom bar. The inline 保存 row belongs
+    // to the connection card and is gated by a SUCCESSFUL test, so every
+    // page transition (including entering the editor) starts with it hidden.
+    show(byId('saveRow'), false);
     // R9: a previous "HTTP 401 / 网关可达" result must not greet the user on
     // a different configuration or after returning to a home tab.
-    if (v !== 'detail') { show(byId('connResult'), false); }
+    show(byId('connResult'), false);
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
     updateSegIndicator(v);
     if (HOME[v]) { animateViewTransition(byId(HOME[v]), swipeDir || 0); }
@@ -762,20 +760,30 @@
     var fe = byId('fFullEndpoint');
     payload.fullEndpoint = !!(fe && fe.classList.contains('on'));
     var r = act('config_save', payload);
-    if (r.ok) { refresh(); toast(r.msg || '已保存'); showView('answer'); }
-    else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
+    if (r.ok) {
+      // v0.12.19 #2: refresh() re-reads state() AFTER native adopted the
+      // successful test, so the service strip turns 生效中 in this same frame.
+      show(byId('saveRow'), false);
+      refresh(); toast(r.msg || '已保存'); showView('answer');
+    } else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
   }
   /** pickModels=false -> 测试连接只验证连通性，结果写在 #connResult；
       pickModels=true  -> 获取列表才弹「选择模型」选择器。
       v0.12.17 #1: these were merged in the HTML migration. */
   function testConnection(pickModels) {
     var box = byId('connResult'), t = byId('connResultT'), d = byId('connResultD');
+    // v0.12.19 #1: a new test invalidates any previous success, so the
+    // inline 保存 button must disappear until THIS test passes.
+    show(byId('saveRow'), false);
     show(box, true); t.textContent = '测试中…'; d.textContent = '正在连接网关';
     asyncBegin('正在连接网关并拉取模型列表…');
     // v0.12.16 #2: the OLD call sent {} and native tested the SAVED profile,
     // so a freshly typed (correct) key was never used. Send the form values;
     // native probes them WITHOUT saving (testing is not saving).
-    var payload = {};
+    // v0.12.19 #2: the probe must carry the SAME profile id that save() will
+    // write; ConnTrust.key() includes the id. Without this, editing a
+    // non-active config could never transfer a successful test.
+    var payload = { id: editingId || (S.active && S.active.id) || '' };
     var map = { fUrl: 'baseUrl', fModel: 'model', fPrompt: 'systemPrompt' };
     Object.keys(map).forEach(function (id) {
       var el = byId(id); if (el) { payload[map[id]] = el.value || ''; }
@@ -785,6 +793,9 @@
     var fe = byId('fFullEndpoint');
     if (fe) { payload.fullEndpoint = fe.classList.contains('on'); }
     actAsync('test_connection', payload, function (r) {
+      // v0.12.19 #1: 保存 appears INLINE below the result, only on success.
+      // No fixed bottom bar, no 取消, no 保存并启用 wording.
+      show(byId('saveRow'), !!r.ok);
       t.textContent = r.ok ? '连接成功' : '获取失败，可手动填写';
       d.textContent = r.msg || ''; box.classList.toggle('err', !r.ok);
       // The host persists the result, so the service-page strip must leave
@@ -1746,7 +1757,6 @@
         case 'backBtn': goBack(); break;
         case 'modelStrip': case 'openConn': openDetail(S.active.id); break;
         case 'saveEdit': saveForm(); break;
-        case 'cancelEdit': showView(lastHome); break;
         case 'newProfile':
           var np = act('config_new', {});
           if (np.ok) { refresh(); editingId = np.id; fillForm(np.config || {}); showView('detail'); renderProfiles(); }
@@ -1844,6 +1854,18 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { dismissOrBack(); }
     });
+    // v0.12.19: a test result is bound to the EXACT form values. Any edit
+    // (including the 完整端点 toggle) must retract the 保存 button, otherwise
+    // the user could change the URL after a passing test and still save it
+    // as "verified". Native ConnTrust.adopt() is the second, authoritative
+    // gate; this is the visible one.
+    var invalidateSave = function () { show(byId('saveRow'), false); };
+    ['fName', 'fUrl', 'fKey', 'fModel', 'fPrompt'].forEach(function (id) {
+      var el = byId(id);
+      if (el) { el.addEventListener('input', invalidateSave); }
+    });
+    var fe = byId('fFullEndpoint');
+    if (fe) { fe.addEventListener('click', invalidateSave); }
     setupTabSwipe();
   }
 

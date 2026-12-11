@@ -378,7 +378,7 @@ for p in all_layouts:
     for m in re.finditer(r'android:(?:text|hint)="([^"]*[\u4e00-\u9fff][^"]*)"', src):
         check(False, "%s hard-codes copy: %s" % (rel(p), m.group(1)))
 for phrase in ("管理模型配置", "生效中", "读屏过滤", "有资料命中", "未命中",
-               "导出快照", "启用答题", "保存并启用", "清空历史问答"):
+               "导出快照", "启用答题", "清空历史问答"):
     check(">" + phrase + "</string>" in STRINGS,
           "strings.xml is missing prototype copy: " + phrase)
 
@@ -1670,7 +1670,11 @@ check("sb.length() > KnowledgeStore.MAX_CONTENT_CHARS * 4" not in h26,
 # R7: a payload that omits the key must NOT silently reset the stored value.
 # This guard used to demand the buggy `false` default -- a classic "string
 # exists => correct" trap that would have BLOCKED the fix.
-check('profile.fullEndpoint = p.optBoolean("fullEndpoint", profile.fullEndpoint);' in h26
+# v0.12.19: formProfile() applies fullEndpoint, and config_save keeps the
+# stored value when the payload omits it. Assert the RULE, not one literal.
+check('p.has("fullEndpoint")' in h26
+      and 'profile.fullEndpoint' in h26
+      and 'LlmProfile profile = formProfile(p, base);' in h26
       and 'id="fFullEndpoint"' in ship26
       and 'payload.fullEndpoint' in b26 and 'c.fullEndpoint' in b26
       and 'ds.fullEndpoint' in b26,
@@ -2041,8 +2045,9 @@ check("ModelListParser.parse(body)" in _tc30
 check("probeFromForm(p, saved)" in _tc30 and "String typedKey = str(p, \"apiKey\", \"\")" in hb30,
       "#2 A: a freshly typed key must be used WITHOUT being saved")
 check("unsavedProbe(p, saved)" in _tc30
-      and "点「保存并启用」后生效" in _tc30,
-      "#2 A: an unsaved probe must NOT turn the saved profile green")
+      and "点「保存」后生效" in _tc30
+      and "ConnTrust.rememberProbe(app, probe);" in _tc30,
+      "#2 A: an unsaved probe is REMEMBERED, not applied; 保存 adopts it")
 check("diagnoseHttp(code, probe, urlText)" in _tc30
       and "密钥未被接受" in hb30 and "maskKey(a.apiKey)" in hb30
       and "携带 Key" in hb30,
@@ -2109,26 +2114,32 @@ check("if (r.ok && r.models && r.models.length) {" in _tcpick
       and "点「获取列表」选择" in _tcpick,
       "#1: a plain connection test still reports the list WITHOUT a popup")
 
-# #2 -- the save bar must actually be visible on the detail page
-check("el.classList.contains('savebar')" in b31
-      and "show(byId('savebar'), v === 'detail');" in b31,
-      "#2: showView must toggle .savebar.show, not leave display:none forever")
+# #2 -- v0.12.19: the fixed bottom bar is GONE. This section was the exact
+# trap: v0.12.17 fixed only its VISIBILITY and then froze it as an invariant.
+# Never again: assert the DESIGN RULE, not one implementation's class string.
+check("savebar" not in sh31 and 'id="cancelEdit"' not in sh31
+      and "savebar" not in b31,
+      "v0.12.19 #1: no fixed bottom bar, no 取消 button, anywhere shipped")
+check('id="saveRow"' in sh31 and 'id="saveEdit">保存<' in sh31
+      and 'class="btnrow" id="saveRow"' in sh31,
+      "v0.12.19 #1: an INLINE .btnrow 保存 button lives in the connection card")
+check("show(byId('saveRow'), !!r.ok);" in b31
+      and "show(byId('saveRow'), false);" in b31,
+      "v0.12.19 #1: 保存 appears ONLY after a successful 测试连接")
 _sv31 = b31.split("function showView(v, swipeDir)")[1].split("function openSub")[0]
-check("show(byId('savebar'), v === 'detail');" in _sv31,
-      "#2: the save bar visibility must be decided INSIDE showView")
-check('.savebar.show{display:flex}' in sh31 and '.savebar{position:absolute' in sh31,
-      "#2: the shipped CSS really is class-driven (why the bug was invisible)")
-check('id="saveEdit"' in sh31 and 'id="cancelEdit"' in sh31,
-      "#2: both editor actions exist in the shipped DOM")
+check("show(byId('saveRow'), false);" in _sv31,
+      "v0.12.19 #1: every page transition starts with 保存 hidden")
+check("var invalidateSave = function ()" in b31
+      and "addEventListener('input', invalidateSave)" in b31,
+      "v0.12.19 #1: editing the form retracts a stale successful test")
 
 # THE key lesson: a JS .click() on a hidden element proves nothing.
-check("v0.12.17 #2: detail page actually SHOWS the save button" in rt31
-      and "getComputedStyle(bar).display" in rt31
-      and "display === 'flex'" in rt31
+check("v0.12.19 #1: inline save gate" in rt31
+      and "v0.12.19 #2: save turns the service strip green" in rt31
       and "v0.12.17 #1: test connection must NOT open the model picker" in rt31,
-      "#2: a REAL Chromium case must assert VISIBILITY, not just clickability")
+      "v0.12.19: REAL Chromium cases prove the gate AND the resulting status")
 check("getBoundingClientRect()" in rt31,
-      "#2: visibility must be proven with geometry, not a class string alone")
+      "visibility must be proven with geometry, not a class string alone")
 
 # same-class sweep: no demo button may remain visible & unreachable
 check("#testFail" in read("app/src/main/assets/webui/host.css"),
@@ -2229,12 +2240,13 @@ check("geometryClampsBothWindowGravities" in tst32
 check("int ms = Math.max(4000, probe.timeoutSeconds * 1000);" in h32
       and "conn.setConnectTimeout(ms);" in h32 and "conn.setReadTimeout(ms);" in h32,
       "R6: the configured request timeout drives test_connection")
-check('p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h32,
+check('p.has("fullEndpoint")' in h32
+      and ': profile.fullEndpoint;' in h32,
       "R7: an omitted key no longer silently resets 完整端点")
 check("prefs.setEnabled(true);" in h32
       and 'put(o, "serviceEnabled", p.isEnabled());' in h32
       and "toast(r.msg || '已保存')" in b32,
-      "R8: 保存并启用 really enables; the toast uses native's real message")
+      "R8: saving really enables; the toast uses native's real message")
 check(b32.count("show(byId('connResult'), false);") >= 2,
       "R9: a stale connection result is hidden on openDetail and on leaving")
 check("v0.12.18 R9: stale connection result is hidden" in rt32
@@ -2271,6 +2283,69 @@ check("return 1" in read("tools/audit_orphans.py")
       and "sys.exit(main())" in read("tools/audit_orphans.py")
       and "--strict" in ci32,
       "R15: the orphan gate has a real failing exit path")
+
+
+
+
+# ------------------------------- 33. v0.12.19 CONNECTION TRUST TRANSFER
+b33 = read("app/src/main/assets/webui/bridge.js")
+h33 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+c33 = read("app/src/main/java/com/samo/quizlite/ConnTrust.java")
+t33 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+sh33 = read("app/src/main/assets/webui/index.html")
+ds33 = read("design/ui-v5.html")
+rt33 = read("tools/webui_runtime_check.js")
+
+# --- #2 root cause 1: save must NOT destroy a test the user just passed
+_cs33 = h33.split('case "config_save": {')[1].split('case "config_new": {')[0]
+check("ConnTrust.mark(app, false" not in _cs33,
+      "v0.12.19 #2: config_save must NOT unconditionally invalidate the test")
+check("boolean verified = ConnTrust.adopt(app, profile);" in _cs33
+      and 'verified ? "已保存，配置已生效" : "已保存"' in _cs33,
+      "v0.12.19 #2: save ADOPTS the tested form, and reports the truth")
+
+# --- #2 root cause 2: ONE form policy + the editing id
+check("private static LlmProfile formProfile(JSONObject p, LlmProfile base)" in h33
+      and "return formProfile(p, saved);" in h33
+      and "LlmProfile profile = formProfile(p, base);" in h33,
+      "v0.12.19 #2: probe and save share ONE form-application policy")
+check('String id = str(p, "id", "");' in h33
+      and 'if (!id.isEmpty()) a.id = id;' in h33
+      and "var payload = { id: editingId" in b33
+      and 'String editingId = str(p, "id", "");' in h33
+      and 'if (c.id.equals(editingId)) { saved = c; break; }' in h33,
+      "v0.12.19 #2: the probe resolves its BASE by the editing id, so an"
+      " empty field keeps the EDITED profile's value, not the active one")
+check('String pid = str(p, "id", "");' in h33
+      and "!pid.equals(saved.id)" in h33,
+      "v0.12.19 #2: editing a non-active profile is still an unsaved form")
+
+# --- the trust policy itself
+check("public static void rememberProbe(Context c, LlmProfile a)" in c33
+      and "public static boolean adopt(Context c, LlmProfile saved)" in c33
+      and "public static boolean shouldAdopt(String probeKey, String savedKey)" in c33
+      and "if (!ok) { e.remove(\"probe_key\"); }" in c33,
+      "v0.12.19 #2: a failed test clears the pending probe; adopt is exact")
+check("ConnTrust.rememberProbe(app, probe);" in h33
+      and "ConnTrust.adopt(app, profile);" in h33,
+      "v0.12.19 #2: both sides are PRODUCTION callers, not orphan helpers")
+check("connTrustAdoptsOnlyTheExactTestedForm" in t33,
+      "v0.12.19 #2: the pure policy is JVM-tested")
+
+# --- #1 no fixed bar, honest wording everywhere shipped
+check("savebar" not in sh33 and "savebar" not in ds33
+      and "id=\"cancelEdit\"" not in sh33,
+      "v0.12.19 #1: design baseline AND shipped asset have no fixed bar")
+check('id="saveEdit">保存<' in sh33,
+      "v0.12.19 #1: the button label is 保存, not 保存并启用")
+check('点「保存」后生效' in h33 and '先点「保存」再重试' in h33
+      and "点「保存并启用」后生效" not in h33,
+      "v0.12.19 #1: native wording no longer promises a retired button")
+
+# --- verification: the exact user-visible sequence must be a real browser case
+check("v0.12.19 #1: inline save gate" in rt33
+      and "v0.12.19 #2: save turns the service strip green" in rt33,
+      "v0.12.19: test OK -> inline 保存 -> save -> 生效中 is proven in Chromium")
 
 
 def proof_breakdown():
