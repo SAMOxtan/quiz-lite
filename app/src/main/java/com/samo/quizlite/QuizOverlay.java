@@ -61,6 +61,7 @@ public class QuizOverlay {
     private int maxBodyHeight;
     private int cardWidth;
     private int screenH;
+    private int screenWCache = 0;
     private boolean anchoredBottom = true;
 
     // Persistent bottom-right trigger ("answer now"), independent of the answer card.
@@ -74,6 +75,8 @@ public class QuizOverlay {
     /** v0.12.16: user-dragged BOTTOM|END offsets, persisted in QuizPrefs. */
     private int triggerUserX = -1;
     private int triggerUserY = -1;
+    /** R4: once dragged, the card must not drag the button back. */
+    private boolean triggerMovedByUser = false;
     private boolean showingLoading = false;
     private Runnable loadingWatchdog;
     private int cardButtonTextSp = TriggerStyle.CARD_TEXT_DEFAULT;
@@ -85,6 +88,7 @@ public class QuizOverlay {
         QuizPrefs saved = new QuizPrefs(this.context);
         triggerUserX = saved.triggerPosX();
         triggerUserY = saved.triggerPosY();
+        triggerMovedByUser = triggerUserX >= 0 && triggerUserY >= 0;
     }
 
     public boolean canDraw() {
@@ -192,12 +196,18 @@ public class QuizOverlay {
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM | Gravity.END;
+        // R5: TriggerGeometry.defaultPosition() had a JVM test but ZERO
+        // production callers. Use it; no second hand-written default corner.
         if (triggerUserX >= 0 && triggerUserY >= 0) {
             lp.x = triggerUserX;
             lp.y = triggerUserY;
         } else {
-            lp.x = dp(12);
-            lp.y = triggerDefaultY;
+            int[] d = TriggerGeometry.defaultPosition(
+                    context.getResources().getDisplayMetrics().widthPixels,
+                    context.getResources().getDisplayMetrics().heightPixels,
+                    size, dp(12), navigationBarHeight());
+            lp.x = d[0];
+            lp.y = d[1];
         }
         int[] c = TriggerGeometry.clamp(lp.x, lp.y,
                 context.getResources().getDisplayMetrics().widthPixels,
@@ -262,6 +272,7 @@ public class QuizOverlay {
                             // Remember where the user put it, across restarts.
                             triggerUserX = triggerParams.x;
                             triggerUserY = triggerParams.y;
+                            triggerMovedByUser = true;
                             new QuizPrefs(context).setTriggerPos(triggerUserX, triggerUserY);
                         } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                             v.performClick();      // preserves the tap-to-answer path
@@ -302,17 +313,44 @@ public class QuizOverlay {
     /** Keep the round button above the answer card instead of overlapping it. */
     private void liftTriggerAboveCard() {
         if (triggerRoot == null || root == null || params == null || triggerParams == null) return;
+        // R4: respect a position the user chose by dragging.
+        if (triggerMovedByUser) return;
         root.post(() -> {
             if (triggerRoot == null || root == null || triggerParams == null
                     || params == null) return;
             int height = root.getHeight();
             if (height <= 0) height = root.getMeasuredHeight();
             int target = params.y + height + dp(8);
-            if (triggerParams.y != target) {
-                triggerParams.y = target;
+            int[] c = TriggerGeometry.clamp(triggerParams.x, target,
+                    context.getResources().getDisplayMetrics().widthPixels,
+                    context.getResources().getDisplayMetrics().heightPixels,
+                    triggerParams.width, dp(8));
+            if (triggerParams.x != c[0] || triggerParams.y != c[1]) {
+                triggerParams.x = c[0];
+                triggerParams.y = c[1];
                 try { wm.updateViewLayout(triggerRoot, triggerParams); } catch (Throwable ignored) {}
             }
         });
+    }
+
+    /** R12: rotation / density / foldable changes invalidate every cached
+        pixel geometry. Recompute on the next show() instead of keeping the
+        old width / 38% body cap / navigation-bar height forever. */
+    private void refreshGeometry() {
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        int sw = dm.widthPixels, sh = dm.heightPixels;
+        if (sh == screenH && sw == screenWCache && cardWidth > 0) return;
+        screenWCache = sw;
+        screenH = sh;
+        int margin = dp(12);
+        cardWidth = Math.min(Math.max(sw - margin * 2, dp(160)), dp(520));
+        maxBodyHeight = (int) (sh * 0.38f);
+        triggerDefaultY = navigationBarHeight() + dp(12);
+        if (params != null && root != null && params.width > 0) {
+            params.width = cardWidth;
+            try { wm.updateViewLayout(root, params); } catch (Throwable ignored) {}
+        }
+        clampTriggerPosition();
     }
 
     private void resetTriggerPosition() {
@@ -320,8 +358,16 @@ public class QuizOverlay {
         if (triggerDefaultY < 0) triggerDefaultY = navigationBarHeight() + dp(12);
         // v0.12.16 #1: after the answer card closes, go back to where the USER
         // put the button -- not the factory bottom-right corner.
-        int targetX = triggerUserX >= 0 ? triggerUserX : dp(12);
-        int targetY = triggerUserY >= 0 ? triggerUserY : triggerDefaultY;
+        int targetX, targetY;
+        if (triggerUserX >= 0 && triggerUserY >= 0) {
+            targetX = triggerUserX; targetY = triggerUserY;
+        } else {
+            int[] d = TriggerGeometry.defaultPosition(
+                    context.getResources().getDisplayMetrics().widthPixels,
+                    context.getResources().getDisplayMetrics().heightPixels,
+                    triggerParams.width, dp(12), navigationBarHeight());
+            targetX = d[0]; targetY = d[1];
+        }
         int[] c = TriggerGeometry.clamp(targetX, targetY,
                 context.getResources().getDisplayMetrics().widthPixels,
                 context.getResources().getDisplayMetrics().heightPixels,
@@ -340,6 +386,7 @@ public class QuizOverlay {
         this.cardButtonTextSp = TriggerStyle.clampCardText(prefs.cardButtonTextSp);
         main.post(() -> {
             cancelAutoDismiss();
+            refreshGeometry();          // R12
             showingLoading = loading;
             boolean justBuilt = root == null;
             if (justBuilt) buildWindow();
@@ -435,15 +482,25 @@ public class QuizOverlay {
                         touchX = e.getRawX();
                         touchY = e.getRawY();
                         return true;
-                    case MotionEvent.ACTION_MOVE:
-                        params.x = startX + (int) (e.getRawX() - touchX);
-                        // With BOTTOM gravity, params.y is the distance from the bottom edge:
-                        // drag the finger UP (rawY decreases) and the card must move UP, i.e. y grows.
+                    case MotionEvent.ACTION_MOVE: {
+                        int dx = (int) (e.getRawX() - touchX);
                         int dy = (int) (e.getRawY() - touchY);
+                        android.util.DisplayMetrics dm =
+                                context.getResources().getDisplayMetrics();
+                        int w = params.width > 0 ? params.width : cardWidth;
+                        int h = root != null && root.getHeight() > 0
+                                ? root.getHeight() : dp(200);
+                        // R11: the card used hand-written bounds while the
+                        // trigger used TriggerGeometry. One helper for both.
+                        params.x = TriggerGeometry.clampCenterX(startX + dx,
+                                dm.widthPixels, w, dp(8));
+                        // BOTTOM gravity: dragging UP grows y.
                         int nextY = anchoredBottom ? startY - dy : startY + dy;
-                        params.y = Math.max(dp(8), Math.min(nextY, Math.max(screenH - dp(100), dp(8))));
+                        params.y = TriggerGeometry.clampY(nextY,
+                                dm.heightPixels, h, dp(8));
                         try { wm.updateViewLayout(root, params); } catch (Throwable ignored) {}
                         return true;
+                    }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         return true;

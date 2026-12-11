@@ -345,6 +345,38 @@ chk("M4", "a text guard must not fire on a harmless signature change",
     r"function testConnection\([^)]*\)" in _r16("../tools/ui_contract.py"))
 
 
+# -------------------------- v0.12.18 (full analogue sweep R1..R15)
+_b18 = _r16("../app/src/main/assets/webui/bridge.js")
+_b18c = re.sub(r"/\*.*?\*/", "", _b18, flags=re.S)
+_b18c = re.sub(r"(?m)^\s*//[^\n]*", "", _b18c)
+_q18 = _r16("../app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+_p18 = _r16("../app/src/main/java/com/samo/quizlite/QuizPrefs.java")
+_h18 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_c18 = _r16("../.github/workflows/build.yml")
+chk("M4", "no async path can leave a permanent in-flight state (R1)",
+    "function armPending" in _b18 and "function disarmPending" in _b18 and
+    "setTimeout(watchdog," in _b18 and "asyncTimer" not in _b18c)
+chk("M4", "a lost SAF callback is persisted and replayed (R2)",
+    "setFileRecovery(String json)" in _p18 and "window.__qlFileRecovery" in _b18)
+chk("M4", "EVERY failure strip has a dismissal path, not just the global one (R3)",
+    "which === 'globalTaskProgress'" not in _b18c and
+    "box.dataset.errTapBound" in _b18)
+chk("M2", "one geometry policy for BOTH overlay windows (R4/R5/R11/R12)",
+    "triggerMovedByUser" in _q18 and
+    "TriggerGeometry.clampY(nextY," in _q18 and
+    "TriggerGeometry.clampCenterX(startX + dx," in _q18 and
+    _q18.count("TriggerGeometry.defaultPosition(") >= 2 and
+    "private void refreshGeometry()" in _q18)
+chk("M3", "no silent reset of a stored setting (R7)",
+    'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in _h18)
+chk("M4", "UI never claims more than native did (R8)",
+    "prefs.setEnabled(true);" in _h18 and "toast(r.msg || '已保存')" in _b18)
+chk("M1", "gesture teardown invalidates cached geometry (R10)",
+    _b18.count("['touchend', 'touchcancel']") >= 2)
+chk("M4", "orphans are gated in CI, not reported once (R13/R15)",
+    "audit_orphans.py --strict" in _c18)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

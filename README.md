@@ -1,3 +1,37 @@
+> **v0.12.18（2026-12-11）· 同类问题举一反三：R1–R15 全部修复**
+>
+> 把 v0.12.16 的 6 个根因模式铺到全仓，扫出 **15 项同类残留**（其中 3 项是上一轮我自己刚引入的），一次性全部修完，并新增孤儿实现审计作为 CI 硬闸门。包含未单独发版的 v0.12.17 两项修复（测试连接不再弹模型框、保存按钮可见）。**没有引入任何新依赖。**
+>
+> ### 数据 / 功能正确性（R1–R9）
+>
+> | # | 修法 |
+> |---|---|
+> | **R1** | 所有 `actAsync` / `pickFile` 现在各自持有**空闲看门狗**（`armPending`/`disarmPending`/`renewPending`，`__progress` 续期）。原来那个计时器变量只被 `clearTimeout` 引用、**从未赋值**，native 不回投就永久停在「进行中」并泄漏 `pending[id]`。超时明确报 **err**，不假装 100% |
+> | **R2** | SAF 结果**先持久化**再投递；`onSaveInstanceState` 保住 `pendingKind/pendingCb`；进程被回收后 `state().fileRecovery` 把结果带回重建页面并显示可操作提示。**不静默重新入库**（避免半解析文档进知识库），明确请用户重新选文件 |
+> | **R3** | v0.12.16 只修了 `globalTaskProgress`，`kbPluginProgress` / `kbImportProgress` 的失败态**仍会一直悬浮**。现在所有失败条统一 8 秒收起 + 点击整条关闭，完整原因留在页面内结果区 |
+> | **R4** | `liftTriggerAboveCard()` 接入 `TriggerGeometry.clamp`；用户拖过按钮后（`triggerMovedByUser`）答案卡不再把它拉回原位 |
+> | **R5** | **`TriggerGeometry.defaultPosition()` 上轮由我引入、有 JVM 单测、生产零调用** —— 和 `modelsEndpoint`/`ModelListParser` 完全同一个病。现在 `buildTriggerWindow()` / `resetTriggerPosition()` 都用它，删掉手写第二套默认 |
+> | **R6** | `test_connection` 改用配置的 `timeoutSeconds`（5–180s），不再硬编码 8s 让「请求超时」设置形同虚设。版本清单探测保留 4/6s 短超时，那是**两种不同语义**（避免清单探测拖住 9MB 下载判断），已注明 |
+> | **R7** | `config_save` 的 `fullEndpoint` 改成 `optBoolean(..., profile.fullEndpoint)`；原来 payload 缺这个键就**静默关掉完整端点开关**，同方法其它字段都保留旧值 |
+> | **R8** | `保存并启用` 现在真的 `setEnabled(true)`；`state().serviceEnabled` 暴露总开关；toast 用 native 的真实消息，不再忽略 `r.msg` 硬编码 |
+> | **R9** | 进入详情 / 离开详情都会隐藏上一次的 `connResult`，不再拿旧配置的 401 迎接用户 |
+>
+> ### 手势与几何（R10–R12）
+>
+> - **R10**：取色板 SV / 色相条补 `touchend`/`touchcancel` 清缓存 rect（tab 滑动早有，取色板没有），鼠标抬起同样清；旋转或系统手势打断后取色不再偏移。
+> - **R11**：答案卡拖动从手写边界换成 `TriggerGeometry.clampY()` / `clampCenterX()`，与按钮同一套纯 JDK 策略，新增 2 组 JVM 单测。答案卡是临时窗口，**位置不做持久化**（有意为之，已记录）。
+> - **R12**：`refreshGeometry()` 在 `show()` 时按当前 DisplayMetrics 重算卡片宽度 / 38% 正文上限 / 导航栏高度并 `updateViewLayout`，旋转与折叠屏不再沿用旧缓存。
+>
+> ### 孤儿实现与验证体系（R13–R15）
+>
+> - **R13**：接线 `ScreenFilter.ruleCount()`、`OverlayStyle.dismissLabel()`、`TriggerGeometry.defaultPosition()`；删除 3 个确无引用的 `ConnTrust.tested()` / `LlmProfile.adoptFrom()` / `QuizPrefs.clearTriggerPos()`。有 JVM 单测的纯 JDK 夹具**保留但登记到白名单**，不为了「清空列表」删掉测试覆盖。
+> - **R14**：删掉从未被读取的标志和从未赋值的计时器变量，修正与实际行为不符的注释。
+> - **R15**：新增 **`tools/audit_orphans.py`** 并接进 CI —— 扫描所有零生产调用的 public 方法，区分框架回调 / JS 桥 / 已登记夹具，**新出现的孤儿直接构建失败**（377 个 public 方法，35 个零调用，0 RISK）。契约新增 **§32**（R1–R15 行为级断言，且只检查剥离注释后的活代码）、表面审计 +7、举一反三 +8、真实 Chromium **+5 用例**（模拟 native 永不回投、SAF 结果重放、页面内失败条点击关闭、离开详情隐藏旧结果、toast 用 native 消息）。4 条「字符串存在即通过」的旧护栏同步升级为语义断言 —— 其中 A2 那条原本会**阻止** R7 的正确修复；我写 §32 时自己也写出过一条 `or True` 的假断言，已改掉。
+>
+> - **验证**：preflight / 契约 / 表面审计 / 举一反三 / **孤儿审计** / 安全闸门 / 两套引擎冒烟 / 真实 Chromium / 真 javac + JVM 单测 + 签名 APK。`versionCode 50 / versionName 0.12.18`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：本轮只改行为层 `bridge.js` 与 Java 业务代码，`design/ui-v5.html` 与 `index.html` 的 `<style>` / `<body>` **字节未动**；AOSP 模拟器没有授 `SYSTEM_ALERT_WINDOW`，拖动 / 旋转 / 取色板触摸是代码级 + JVM 几何单测验证，**不是真机手势验证**。SAF 结果重放只提示「请重新选择文件」，**不自动入库**，避免半解析内容污染知识库。三个附带链接（Maven Central `io.xberg:xberg-android` 依赖页、ima-skills zip、`Zhou-Shilin/Aether`）解析服务仍返回失败，未读到内容，未纳入依据。
+>
 > **v0.12.17（2026-12-11）·「测试连接」不再弹模型框 + 保存按钮终于可见**
 >
 > 两条都是 **v0.12.5 HTML 化迁移遗留**，v0.12.16 修 401 时没有触及，936 项契约 / 88 项表面审计 / 125 项真实 Chromium 用例全绿也没挡住。

@@ -26,6 +26,7 @@ function state(overrides) {
     ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
     alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
+    dismissLabel: '20 秒后自动收起', serviceEnabled: true, fileRecovery: '',
     enabled: true, knowledgeEnabled: true, filterEnabled: true,
     floatingTrigger: true, volumeTrigger: true,
     a11y: true, overlay: false,
@@ -1726,6 +1727,98 @@ function ok(name, cond, detail) {
      /选择模型/.test(vis17.fetchTitle) && vis17.afterClose.display === 'flex' &&
      vis17.homeDisplay === 'none',
      JSON.stringify(vis17));
+
+  // ---- 4e. v0.12.18 analogue sweep ----------------------------------
+  const sweep18 = await page.evaluate(() => {
+    const out = {};
+
+    // R1: native NEVER calls back. Jump the idle clock and fire the watchdog.
+    try {
+      const origQL = window.QL.actAsync;
+      const origNow = Date.now;
+      const origST = window.setTimeout;
+      let t = origNow();
+      const held = [];
+      Date.now = () => t;
+      window.setTimeout = (fn, ms) => {
+        if (ms >= 30000) { held.push(fn); return 0; }
+        return origST(fn, ms);
+      };
+      window.QL.actAsync = () => {};                 // simulate a lost callback
+      document.getElementById('testConn').click();
+      t += 200000;                                  // past ASYNC_IDLE_MS
+      held.forEach(fn => { try { fn(); } catch (e) {} });
+      window.setTimeout = origST;
+      Date.now = origNow;
+      window.QL.actAsync = origQL;
+      const g = document.getElementById('globalTaskProgress');
+      out.timeout = { cls: g.className,
+                      text: window.__txt('globalTaskProgressText'),
+                      shown: !g.hidden && getComputedStyle(g).display !== 'none' };
+    } catch (e) { out.timeout = { error: String(e) }; }
+
+    // R2: a persisted file result is replayed on the rebuilt page.
+    try {
+      window.__qlFileRecovery(JSON.stringify({ ok: true, name: 'recovered.xlsx',
+        msg: '已解析' }));
+      const k = document.getElementById('kbImportProgress');
+      out.recovery = { shown: !k.hidden,
+                       text: window.__txt('kbImportProgressText') };
+    } catch (e) { out.recovery = { error: String(e) }; }
+
+    // R3: drive the REAL err path (asyncEnd -> taskProgress) so the
+    // dismiss listener is actually bound, then tap the failed strip.
+    try {
+      const orig = window.QL.actAsync;
+      window.QL.actAsync = (n, p, id) => window.__ql_cb(id,
+        JSON.stringify({ ok: false, msg: '测试失败原因' }));
+      document.getElementById('kbPluginMain').click();
+      window.QL.actAsync = orig;
+      const k = document.getElementById('kbPluginProgress');
+      const before = k.classList.contains('err') &&
+                     getComputedStyle(k).display !== 'none';
+      k.click();
+      out.strip = { before, after: k.hidden ||
+                    getComputedStyle(k).display === 'none' };
+    } catch (e) { out.strip = { error: String(e) }; }
+
+    // R9: leaving the detail editor hides the previous connection result.
+    try {
+      document.getElementById('openConn').click();
+      const cr = document.getElementById('connResult');
+      cr.hidden = false; cr.style.display = 'block';
+      document.getElementById('backBtn').click();
+      out.conn = { hidden: cr.hidden ||
+                   getComputedStyle(cr).display === 'none' };
+    } catch (e) { out.conn = { error: String(e) }; }
+
+    // R8: the save toast is native's real message, not a hardcoded claim.
+    try {
+      const orig = window.QL.act;
+      window.QL.act = (n, p) => n === 'config_save'
+        ? JSON.stringify({ ok: true, msg: '已保存并启用（真实消息）' })
+        : orig(n, p);
+      document.getElementById('openConn').click();
+      document.getElementById('saveEdit').click();
+      out.toast = { text: window.__txt('toast') };
+      window.QL.act = orig;
+      document.getElementById('backBtn').click();
+    } catch (e) { out.toast = { error: String(e) }; }
+    return out;
+  });
+  ok('v0.12.18 R1: a lost native callback ends as an ERROR, not a stuck bar',
+     /err/.test(sweep18.timeout.cls || '') &&
+     /超时/.test(sweep18.timeout.text || '') && sweep18.timeout.shown,
+     JSON.stringify(sweep18.timeout));
+  ok('v0.12.18 R2: replayed file result is visible',
+     sweep18.recovery.shown && /recovered\.xlsx/.test(sweep18.recovery.text || ''),
+     JSON.stringify(sweep18.recovery));
+  ok('v0.12.18 R3: page-level failure strip can be dismissed',
+     sweep18.strip.before && sweep18.strip.after, JSON.stringify(sweep18.strip));
+  ok('v0.12.18 R9: stale connection result is hidden',
+     sweep18.conn.hidden === true, JSON.stringify(sweep18.conn));
+  ok('v0.12.18 R8: save toast uses the native message',
+     /真实消息/.test(sweep18.toast.text || ''), JSON.stringify(sweep18.toast));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

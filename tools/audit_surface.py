@@ -337,6 +337,39 @@ def main():
     rec("STATE", "design baseline agrees: two separate demo handlers (#1)",
         "$('#testConn').onclick" in _ds17 and "$('#fetchModels').onclick" in _ds17)
 
+    # -------------------------- v0.12.18 R1..R14
+    _q18 = open(os.path.join(JAVA, "QuizOverlay.java"), encoding="utf-8").read()
+    _p18 = open(os.path.join(JAVA, "QuizPrefs.java"), encoding="utf-8").read()
+    _w18 = open(os.path.join(JAVA, "WebUiActivity.java"), encoding="utf-8").read()
+    _bc = re.sub(r"/\*.*?\*/", "", b, flags=re.S)
+    _bc = re.sub(r"(?m)^\s*//[^\n]*", "", _bc)
+    rec("ASYNC", "every async call has an idle watchdog (R1)",
+        "function armPending(id, cb, firstMs)" in b and
+        "function disarmPending(id)" in b and "renewPending();" in b and
+        "asyncTimer" not in _bc and "asyncPainted" not in _bc)
+    rec("STATE", "SAF result survives recreation (R2)",
+        "setFileRecovery(String json)" in _p18 and
+        'put(o, "fileRecovery"' in h and
+        "window.__qlFileRecovery" in b and "onSaveInstanceState" in _w18)
+    rec("ASYNC", "ALL failure strips retire or are dismissable (R3)",
+        "which === 'globalTaskProgress'" not in _bc and
+        "box.dataset.errTapBound" in b and "}, 8000);" in b)
+    rec("CONTROLS", "lift respects a dragged position and is clamped (R4)",
+        "triggerMovedByUser" in _q18 and
+        "TriggerGeometry.clamp(triggerParams.x, target," in _q18)
+    rec("CONTROLS", "shared geometry is production-wired (R5/R11/R12)",
+        _q18.count("TriggerGeometry.defaultPosition(") >= 2 and
+        "TriggerGeometry.clampY(nextY," in _q18 and
+        "TriggerGeometry.clampCenterX(startX + dx," in _q18 and
+        "private void refreshGeometry()" in _q18)
+    rec("STATE", "config honesty: timeout / fullEndpoint / enabled (R6-R8)",
+        "probe.timeoutSeconds * 1000" in h and
+        'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h and
+        "prefs.setEnabled(true);" in h and "toast(r.msg || '已保存')" in b)
+    rec("CONTROLS", "gesture teardown + no stale result (R9/R10)",
+        b.count("['touchend', 'touchcancel']") >= 2 and
+        b.count("show(byId('connResult'), false);") >= 2)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)
@@ -361,8 +394,9 @@ def main():
     rec("ACTIONS", "full text survives edit and recreation (A1/A3)",
         'ks.upsert(e, (String) null)' in h and
         "restorePendingImports();" in h and "PENDING_SP" in h)
-    rec("ACTIONS", "fullEndpoint is wired end to end (A2)",
-        'profile.fullEndpoint = p.optBoolean("fullEndpoint", false);' in h and
+    # R7: assert the SAFE default, not the bug this guard used to demand.
+    rec("ACTIONS", "fullEndpoint is wired end to end (A2/R7)",
+        'p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h and
         "payload.fullEndpoint" in b and 'id="fFullEndpoint"' in body)
     rec("ACTIONS", "snapshot streams through a File (C5)",
         "loadSnapshot(snap)" in h and "readUri(cr, uri, 64 * 1024 * 1024)" not in h)

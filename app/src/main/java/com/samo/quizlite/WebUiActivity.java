@@ -59,6 +59,12 @@ public final class WebUiActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // R2: a configuration change while the system picker is open used to
+        // lose BOTH pending fields, so onActivityResult delivered to "".
+        if (savedInstanceState != null) {
+            pendingKind = savedInstanceState.getString("pending_kind", "");
+            pendingCb = savedInstanceState.getString("pending_cb", "");
+        }
         // No XML layout: a trimmed framework must have nothing to resolve here.
         try {
             web = new WebView(this);
@@ -514,6 +520,13 @@ public final class WebUiActivity extends Activity {
             }
         }
         startActivityForResult(i, REQ_FILE);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("pending_kind", pendingKind);
+        out.putString("pending_cb", pendingCb);
     }
 
     @Override

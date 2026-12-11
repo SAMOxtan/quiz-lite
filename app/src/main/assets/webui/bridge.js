@@ -29,6 +29,46 @@
      throw away everything typed. Keep a draft across ANY dismiss path. */
   var ruleDraft = null;
   var seq = 0, pending = {}, dlgOk = null, sheetPick = null, editingId = null;
+  /* v0.12.18 R1: EVERY async call owns an idle watchdog. The old code
+     declared `asyncTimer` and only ever called clearTimeout() on it -- it was
+     NEVER assigned, so a native callback that never arrived (hanging download,
+     lost SAF result, process recycled) left a permanent "进行中" strip AND a
+     leaked pending[id]. Progress events renew the idle clock. */
+  var ASYNC_IDLE_MS = 120000;
+  function armPending(id, cb, firstMs) {
+    var entry = {
+      cb: cb || function (r) { toast(r.msg || '完成'); },
+      timer: null, last: Date.now(), isFile: false
+    };
+    var watchdog = function () {
+      if (pending[id] !== entry) { return; }
+      if (Date.now() - entry.last < ASYNC_IDLE_MS) {
+        entry.timer = setTimeout(watchdog, 30000);
+        return;
+      }
+      delete pending[id];
+      var msg = '操作超时，请重试或检查网络';
+      // Be honest: a hung task is an ERROR, never a fake 100%.
+      taskProgress('globalTaskProgress', {
+        state: 'err', label: msg, detail: '任务未在时限内返回结果'
+      });
+      entry.cb({ ok: false, msg: msg });
+    };
+    entry.timer = setTimeout(watchdog, firstMs || ASYNC_IDLE_MS);
+    pending[id] = entry;
+    return entry;
+  }
+  function disarmPending(id) {
+    var e = pending[id];
+    delete pending[id];
+    if (e && e.timer) { clearTimeout(e.timer); }
+    return e || null;
+  }
+  function renewPending() {
+    Object.keys(pending).forEach(function (k) {
+      if (pending[k]) { pending[k].last = Date.now(); }
+    });
+  }
   // v0.12.8 analogue sweep: a late "__progress" event must never overwrite
   // the final ok/err result of an install that has already finished.
   var installRunning = false;
@@ -80,7 +120,7 @@
   }
   function actAsync(name, payload, cb) {
     var id = 'cb' + (++seq);
-    pending[id] = cb || function (r) { toast(r.msg || '完成'); };
+    armPending(id, cb);
     if (window.QL) { QL.actAsync(name, JSON.stringify(payload || {}), id); }
     else { window.__ql_cb(id, JSON.stringify({ ok: false, msg: '原生桥未就绪' })); }
   }
@@ -107,9 +147,9 @@
     // "__progress" events on the SAME bridge channel. pct<0 means the
     // server did not send Content-Length -> indeterminate bar.
     if (id === '__progress') {
-      // A real byte-progress event means the task IS long; paint the surface
-      // immediately and cancel asyncBegin's 220 ms "instant" grace period.
-      clearTimeout(asyncTimer); asyncPainted = true;
+      // A real byte-progress event means the task IS still alive; renew the
+      // idle watchdog so a slow 9 MB download is not declared timed out.
+      renewPending();
       if (!installRunning) { return; }
       var q = parse(json, {});
       taskProgress('kbPluginProgress', {
@@ -119,15 +159,37 @@
       });
       return;
     }
-    var cb = pending[id]; delete pending[id];
+    var entry = disarmPending(id);
     var r = parse(json, { ok: false, msg: '空响应' });
-    if (cb) { cb(r); } else { toast(r.msg || '完成'); }
+    // R2: a file result is ALSO persisted natively. Once the live callback
+    // consumed it, clear the recovery copy so a later page rebuild does not
+    // replay a stale result.
+    if (entry && entry.isFile && window.QL) {
+      try { QL.act('file_recovery_clear', '{}'); } catch (e) {}
+    }
+    if (entry) { entry.cb(r); } else { toast(r.msg || '完成'); }
   };
   window.__qlApplyTheme = function (dark) {
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     if (S) { S.effectiveDark = !!dark; }
   };
   window.__qlRefresh = function (json) { S = parse(json, S); render(); };
+  /* R2: SAF returns to an Activity, not to a WebView. If the process was
+     recycled while the system picker was open, the JS `pending` map is gone;
+     native persists the result and state() carries it back on the next load.
+     We do NOT silently re-import: show an actionable strip and ask the user
+     to pick again, so no half-parsed document ever reaches the KB. */
+  window.__qlFileRecovery = function (json) {
+    var r = parse(json, {});
+    taskProgress('kbImportProgress', {
+      state: r.ok ? 'ok' : 'err',
+      label: r.ok ? ('上次文件已解析：' + cleanName(r.name))
+                  : (r.msg || '上次文件处理未完成'),
+      detail: r.ok ? '页面曾中断，请重新选择该文件并核对后保存'
+                   : '操作未完成，请重新选择文件'
+    });
+    if (window.QL) { try { QL.act('file_recovery_clear', '{}'); } catch (e) {} }
+  };
   /* ONE dismissal path for the system back key AND the Escape key.
      Priority: an open overlay > a detail/sub page > "let the Activity finish".
      The old code closed the overlay but returned '0', so pressing BACK with a
@@ -240,6 +302,9 @@
     // toggled it; the WebUI rewrite dropped that entirely, so the bar was
     // display:none on EVERY page. Only the detail editor owns it.
     show(byId('savebar'), v === 'detail');
+    // R9: a previous "HTTP 401 / 网关可达" result must not greet the user on
+    // a different configuration or after returning to a home tab.
+    if (v !== 'detail') { show(byId('connResult'), false); }
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
     updateSegIndicator(v);
     if (HOME[v]) { animateViewTransition(byId(HOME[v]), swipeDir || 0); }
@@ -252,6 +317,7 @@
     var c = null;
     (S.configs || []).forEach(function (x) { if (x.id === editingId) c = x; });
     fillForm(c || S.active);
+    show(byId('connResult'), false);
     showView('detail'); renderProfiles();
   }
   function goBack() { showView(lastHome); }
@@ -468,7 +534,10 @@
       hx.textContent = S.accentIsCustom && S.accentCustom
         ? S.accentCustom : '跟随主题';
     }
-    var dc = byId('dismissCur'); if (dc) { dc.textContent = S.autoDismiss + ' 秒'; }
+    // R13: OverlayStyle.dismissLabel() had JVM tests but ZERO production
+    // callers. state().dismissLabel is now the single source for this text.
+    var dc = byId('dismissCur');
+    if (dc) { dc.textContent = S.dismissLabel || (S.autoDismiss + ' 秒'); }
     var sc = byId('sizeCur'); if (sc) { sc.textContent = S.triggerSize + ' dp'; }
     var tc = byId('timeoutCur'); if (tc) { tc.textContent = S.timeout + ' 秒'; }
     var rc2 = byId('kbRagCur');
@@ -664,13 +733,15 @@
      other async operation -- there is no native page in between. */
   function pickFile(kind, cb) {
     var id = 'cb' + (++seq);
-    pending[id] = cb || function (r) {
+    // 5 min for the FIRST result: the user may browse the file manager.
+    var e = armPending(id, cb || function (r) {
       taskProgress('kbImportProgress', {
         state: r.ok ? 'ok' : 'err', label: r.msg || '已取消'
       });
-    };
+    }, 300000);
+    e.isFile = true;
     var r = act('kb_pick', { kind: kind, cbId: id });
-    if (!r.ok) { delete pending[id]; cb && cb(r); }
+    if (!r.ok) { disarmPending(id); cb && cb(r); }
   }
 
   // ---------------------------------------------------------------- actions
@@ -691,7 +762,7 @@
     var fe = byId('fFullEndpoint');
     payload.fullEndpoint = !!(fe && fe.classList.contains('on'));
     var r = act('config_save', payload);
-    if (r.ok) { refresh(); toast('已保存并启用'); showView('answer'); }
+    if (r.ok) { refresh(); toast(r.msg || '已保存'); showView('answer'); }
     else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
   }
   /** pickModels=false -> 测试连接只验证连通性，结果写在 #connResult；
@@ -743,7 +814,7 @@
      ABOVE a fixed track, a determinate 0->100 fill (transform only), a
      supporting detail with units BELOW, and MANDATORY success/error text.
      Success/error never show a percentage. ARIA values are kept live. */
-  var taskDoneTimers = {}, asyncTimer = null, asyncPainted = false;
+  var taskDoneTimers = {};
   function taskProgress(which, opt) {
     var box = byId(which);
     if (!box) { return; }
@@ -785,10 +856,24 @@
         taskDoneTimers[which] = setTimeout(function () {
           if (box && box.classList.contains('ok')) { show(box, false); }
         }, 1000);
-      } else if (which === 'globalTaskProgress') {
+      } else {
+        // R3: v0.12.16 fixed ONLY the global strip. kbPluginProgress and
+        // kbImportProgress kept the same "hover forever" failure state. The
+        // byte-locked DOM has no × button for them, so the whole failed strip
+        // becomes the dismiss target, plus the same 8 s retire timer.
         taskDoneTimers[which] = setTimeout(function () {
           if (box && box.classList.contains('err')) { show(box, false); }
         }, 8000);
+        if (which !== 'globalTaskProgress' && !box.dataset.errTapBound) {
+          box.dataset.errTapBound = '1';
+          box.style.cursor = 'pointer';
+          box.addEventListener('click', function (ev) {
+            if (!box.classList.contains('err')) { return; }
+            ev.stopPropagation();
+            clearTimeout(taskDoneTimers[which]);
+            show(box, false);
+          });
+        }
       }
       return;
     }
@@ -812,18 +897,16 @@
     // An in-flight surface must be visible IMMEDIATELY (NN/g: >0.1 s needs
     // feedback). "Instant needs no indicator" is applied at the END instead:
     // a fast success never leaves a completion banner on screen.
-    asyncPainted = true;
-    clearTimeout(asyncTimer);
+    // R1: the idle watchdog lives in armPending(), not here.
     mirrorTask({ label: text, pct: null });
   }
   function asyncEnd(ok, msg) {
     // Optional 3rd argument via `arguments` keeps the shared 2-arg contract
     // intact while letting one caller supply a precise result detail.
     var detail = arguments.length > 2 ? arguments[2] : null;
-    clearTimeout(asyncTimer);
-    // Success goes through taskProgress, which RETIRES the bar after 1 s.
-    // The result itself (rows, counts, status) is the feedback; no permanent
-    // "最近已完成" banner. Failures stay until the user acts on them.
+    // Success retires after 1 s; an error retires after 8 s OR on the close
+    // control / a tap on the failed strip. The full reason stays in the
+    // page's own result area -- nothing is silently lost, nothing hovers.
     mirrorTask({
       state: ok ? 'ok' : 'err', label: msg || '未知原因',
       detail: detail || (ok ? '' : '操作未完成，请检查后重试')
@@ -944,6 +1027,12 @@
         svRect = sv.getBoundingClientRect(); svMove(e);
       }, { passive: false });
       sv.addEventListener('touchmove', svMove, { passive: false });
+      // R10: the cached rect must not survive a rotation, a sheet re-layout
+      // or an interrupted system gesture. Tab swipe already had touchcancel;
+      // the colour panel did not.
+      ['touchend', 'touchcancel'].forEach(function (ev) {
+        sv.addEventListener(ev, function () { svRect = null; }, { passive: true });
+      });
       sv.addEventListener('mousedown', function (e) {
         svRect = sv.getBoundingClientRect();
         svMove(e);
@@ -951,6 +1040,7 @@
         var up = function () {
           document.removeEventListener('mousemove', mm);
           document.removeEventListener('mouseup', up);
+          svRect = null;
         };
         document.addEventListener('mousemove', mm);
         document.addEventListener('mouseup', up);
@@ -968,6 +1058,9 @@
         hueRect = hue.getBoundingClientRect(); hMove(e);
       }, { passive: false });
       hue.addEventListener('touchmove', hMove, { passive: false });
+      ['touchend', 'touchcancel'].forEach(function (ev) {
+        hue.addEventListener(ev, function () { hueRect = null; }, { passive: true });
+      });
       hue.addEventListener('mousedown', function (e) {
         hueRect = hue.getBoundingClientRect();
         hMove(e);
@@ -975,6 +1068,7 @@
         var up = function () {
           document.removeEventListener('mousemove', mm);
           document.removeEventListener('mouseup', up);
+          hueRect = null;
         };
         document.addEventListener('mousemove', mm);
         document.addEventListener('mouseup', up);
@@ -1758,6 +1852,7 @@
     S = parse(json, null);
     if (!S) { if (window.QL) { QL.log('__qlReady: unparsable state'); } return; }
     render(); showView('answer'); bind();
+    if (S.fileRecovery) { window.__qlFileRecovery(S.fileRecovery); }
     var qm = /[?&]view=([a-z]+)/.exec(location.search);
     var qv = qm ? qm[1] : null;
     if (qv && TITLES[qv]) { openSub(qv); }

@@ -61,11 +61,6 @@ public final class ConnTrust {
         catch (Throwable t) { Log.w(TAG, "setTested failed", t); }
     }
 
-    public static boolean tested(Context c) {
-        try { return sp(c).getBoolean("tested", false); }
-        catch (Throwable t) { return false; }
-    }
-
     /** True ONLY for a complete profile whose exact fields passed a real test. */
     public static boolean verified(Context c, LlmProfile a) {
         if (!complete(a)) return false;

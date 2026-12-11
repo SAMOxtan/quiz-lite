@@ -49,9 +49,13 @@ public class QuizPrefs {
     public void setTriggerPos(int x, int y) {
         sp.edit().putInt("trigger_pos_x", x).putInt("trigger_pos_y", y).apply();
     }
-    public void clearTriggerPos() {
-        sp.edit().remove("trigger_pos_x").remove("trigger_pos_y").apply();
+    // R2: SAF results outlive the WebView's in-memory callback map. Store the
+    // JSON until the rebuilt page consumes it through state().fileRecovery.
+    public void setFileRecovery(String json) {
+        sp.edit().putString("file_recovery", json == null ? "" : json).commit();
     }
+    public String fileRecovery() { return sp.getString("file_recovery", ""); }
+    public void clearFileRecovery() { sp.edit().remove("file_recovery").commit(); }
 
     // ---- multiple LLM profiles --------------------------------------------------
     //

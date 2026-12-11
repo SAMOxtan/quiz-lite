@@ -78,6 +78,9 @@ jobs:
       - name: Analogue root-cause sweep (M1 dismissal / M2 ancestor transform / M3 untrusted input / M4 feedback)
         run: python3 tools/audit_analogues.py --strict
 
+      - name: Orphan sweep (tested-but-uncalled public methods)
+        run: python3 tools/audit_orphans.py --strict
+
       - name: UI contract (prototype HTML == XML tokens == Java mirror == component layer)
         run: python3 tools/ui_contract.py
 

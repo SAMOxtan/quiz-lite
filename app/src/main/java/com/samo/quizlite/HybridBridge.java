@@ -229,6 +229,13 @@ public final class HybridBridge {
             put(o, "shapeLabel", TriggerStyle.shapeLabel(p.getTriggerShape()));
             put(o, "alpha", p.getOverlayAlpha());
             put(o, "autoDismiss", p.getAutoDismissSeconds());
+            // R13: one shared label implementation (was JVM-tested, zero callers).
+            put(o, "dismissLabel", OverlayStyle.dismissLabel(p.getAutoDismissSeconds()));
+            // R8: the global service switch was invisible to the WebUI, so a
+            // stale enabled=false made every "saved" toast a lie.
+            put(o, "serviceEnabled", p.isEnabled());
+            // R2: a file result that survived a process recycle.
+            put(o, "fileRecovery", p.fileRecovery());
             put(o, "triggerSize", p.getTriggerSizeDp());
             put(o, "timeout", a.timeoutSeconds);
             put(o, "knowledgeEnabled", p.isKnowledgeEnabled());
@@ -301,10 +308,11 @@ public final class HybridBridge {
             }
 
             List<FilterRule> rules = FilterRuleStore.load(app);
-            int ren = 0;
+            // R13: ScreenFilter.ruleCount() had a JVM test but no production
+            // caller; state() counted enabled rules a SECOND time.
+            int ren = new ScreenFilter(rules, "").ruleCount();
             JSONArray rl = new JSONArray();
             for (FilterRule r : rules) {
-                if (r.enabled) ren++;
                 rl.put(new JSONObject()
                         .put("id", r.id)
                         .put("type", r.type)
@@ -702,6 +710,10 @@ public final class HybridBridge {
                 ConnTrust.setTested(app);
                 return result(true, "");
             }
+            case "file_recovery_clear": {
+                prefs.clearFileRecovery();
+                return result(true, "");
+            }
             case "config_save": {
                 ConnTrust.mark(app, false, new QuizPrefs(app).activeProfile());
                 String id = str(p, "id", "");
@@ -718,11 +730,15 @@ public final class HybridBridge {
                 // A2: fullEndpoint was returned by profileJson() but never
                 // written back. A complete /v1/chat/completions URL could not
                 // be enabled from the HTML form at all.
-                profile.fullEndpoint = p.optBoolean("fullEndpoint", false);
+                // R7: preserve the stored value when the payload omits the
+                // key, exactly like every other field in this method.
+                profile.fullEndpoint = p.optBoolean("fullEndpoint", profile.fullEndpoint);
                 profile.normalise();
                 prefs.upsertProfile(profile);
                 prefs.setActiveProfileId(profile.id);
-                return result(true, "已保存");
+                // R8: "保存并启用" must actually enable the service switch.
+                prefs.setEnabled(true);
+                return result(true, "已保存并启用");
             }
             case "config_new": {
                 LlmProfile c = LlmProfile.defaults(LlmProfile.newId(), "新配置");
@@ -1110,7 +1126,13 @@ public final class HybridBridge {
             try { r = handleFile(kind, uri); }
             catch (Throwable t) { r = result(false, "文件处理失败：" + t.getMessage()); }
             final String json = r.toString();
-            try { callback.deliver(cbId == null ? "" : cbId, json); }
+            // R2: persist FIRST. If the Activity/process was recycled while
+            // the system picker was open, the WebView's pending-callback map
+            // no longer exists; the rebuilt page consumes this via state().
+            // On the normal path the live callback clears it immediately.
+            new QuizPrefs(app).setFileRecovery(json);
+            if (cbId == null || cbId.isEmpty()) return;
+            try { callback.deliver(cbId, json); }
             catch (Throwable t) { Log.e(TAG, "file result deliver failed", t); }
         });
     }
@@ -1531,8 +1553,11 @@ public final class HybridBridge {
             urlText = EndpointNormalizer.modelsEndpoint(probe.baseUrl, probe.fullEndpoint);
             URL url = new URL(urlText);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
+            // R6: honour the configured request timeout (5..180 s) instead of
+            // a hidden hard-coded 8 s that made the setting meaningless here.
+            int ms = Math.max(4000, probe.timeoutSeconds * 1000);
+            conn.setConnectTimeout(ms);
+            conn.setReadTimeout(ms);
             conn.setRequestMethod("GET");
             conn.setRequestProperty("Accept", "application/json");
             if (probe.apiKey != null && !probe.apiKey.isEmpty()) {

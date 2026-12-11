@@ -1063,6 +1063,28 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void geometryClampsBothWindowGravities() {
+        // v0.12.18 R11/R4: answer card (CENTER_HORIZONTAL) and trigger
+        // (BOTTOM|END) must use the SAME pure-JDK bounds policy.
+        assertEquals(0, TriggerGeometry.clampY(-999, 2400, 600, 24));
+        assertEquals(2400 - 600 - 24, TriggerGeometry.clampY(99999, 2400, 600, 24));
+        int lim = (1080 - 520) / 2 - 24;
+        assertEquals(-lim, TriggerGeometry.clampCenterX(-99999, 1080, 520, 24));
+        assertEquals(lim, TriggerGeometry.clampCenterX(99999, 1080, 520, 24));
+        // A window wider than the screen must not produce a positive limit.
+        assertEquals(0, TriggerGeometry.clampCenterX(500, 320, 520, 24));
+    }
+
+    @Test
+    public void defaultPositionAgreesWithTheClampPolicy() {
+        int[] d = TriggerGeometry.defaultPosition(1080, 2400, 168, 36, 48);
+        int[] c = TriggerGeometry.clamp(d[0], d[1], 1080, 2400, 168, 36);
+        assertArrayEquals(d, c);
+        assertEquals("常驻不收起", OverlayStyle.dismissLabel(0));
+        assertEquals("20 秒后自动收起", OverlayStyle.dismissLabel(20));
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

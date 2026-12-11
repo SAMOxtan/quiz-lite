@@ -71,16 +71,6 @@ public final class LlmProfile {
         return this;
     }
 
-    /** Copy just the LLM fields (keep id/name of the destination). */
-    public void adoptFrom(LlmProfile src) {
-        baseUrl = src.baseUrl;
-        apiKey = src.apiKey;
-        model = src.model;
-        systemPrompt = src.systemPrompt;
-        fullEndpoint = src.fullEndpoint;
-        timeoutSeconds = src.timeoutSeconds;
-    }
-
     public static String newId() {
         return java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }

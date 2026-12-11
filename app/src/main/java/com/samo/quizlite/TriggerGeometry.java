@@ -21,6 +21,19 @@ public final class TriggerGeometry {
         };
     }
 
+    /** Clamp a bottom-anchored y offset so a tall card cannot push a window
+        off the top of the screen (R4/R11). */
+    public static int clampY(int y, int screenH, int height, int margin) {
+        int max = Math.max(0, screenH - Math.max(0, height) - margin);
+        return Math.max(margin, Math.min(y, max));
+    }
+
+    /** Clamp a CENTER_HORIZONTAL x offset (the answer card uses this gravity). */
+    public static int clampCenterX(int x, int screenW, int width, int margin) {
+        int lim = Math.max(0, (screenW - Math.max(0, width)) / 2 - margin);
+        return Math.max(-lim, Math.min(x, lim));
+    }
+
     /** Default bottom-right placement in BOTTOM|END coordinates. */
     public static int[] defaultPosition(int screenW, int screenH, int size,
                                         int margin, int navBar) {

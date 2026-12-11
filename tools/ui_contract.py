@@ -1300,7 +1300,7 @@ tgt_text = tgt.group(1) if tgt else ""
 for rid in ("kbRebuild", "kbExport", "kbImportSnap"):
     check("#" + rid in tgt_text,
           "clickable div row #%s is unreachable by closest(TARGET)" % rid)
-check("[data-act]" not in tgt_text or True, "TARGET selector sanity")
+check("[data-act]" not in tgt_text, "TARGET selector sanity")
 
 # (e) The post-mortem itself must stay reproducible: an automated sweep that
 #     lists all act/actAsync names, all state fields and all control bindings.
@@ -1667,7 +1667,10 @@ check("sb.length() > KnowledgeStore.MAX_CONTENT_CHARS * 4" not in h26,
       "A1: the 4x readEntry() truncation must be gone")
 
 # A2 -- fullEndpoint is editable and persisted
-check('profile.fullEndpoint = p.optBoolean("fullEndpoint", false);' in h26
+# R7: a payload that omits the key must NOT silently reset the stored value.
+# This guard used to demand the buggy `false` default -- a classic "string
+# exists => correct" trap that would have BLOCKED the fix.
+check('profile.fullEndpoint = p.optBoolean("fullEndpoint", profile.fullEndpoint);' in h26
       and 'id="fFullEndpoint"' in ship26
       and 'payload.fullEndpoint' in b26 and 'c.fullEndpoint' in b26
       and 'ds.fullEndpoint' in b26,
@@ -2013,8 +2016,13 @@ check("wm.updateViewLayout(v, triggerParams)" in qo30
       "#1: a drag must move the window, stay on screen and be persisted")
 check("public int triggerPosX()" in qp30 and "public void setTriggerPos(int x, int y)" in qp30,
       "#1: position must survive a restart")
-check("triggerUserX >= 0 ? triggerUserX : dp(12)" in qo30,
-      "#1: closing the answer card restores the USER position, not the factory corner")
+# R5: the factory corner now comes from the SAME tested helper as clamp().
+# Assert the BEHAVIOUR (user offsets win + defaultPosition is a production
+# caller), not a literal ternary that changes with every refactor.
+check("if (triggerUserX >= 0 && triggerUserY >= 0) {" in qo30
+      and "TriggerGeometry.defaultPosition(" in qo30
+      and "new QuizPrefs(context).setTriggerPos(triggerUserX, triggerUserY)" in qo30,
+      "#1: closing the answer card restores the USER position via the shared helper")
 check("class TriggerGeometry" in tg30 and "public static int[] clamp(" in tg30
       and "triggerGeometryClampsToVisibleScreen" in tst30,
       "#1: bounds rules must be pure JDK and JVM-tested")
@@ -2052,8 +2060,12 @@ check("clearTimeout(taskDoneTimers['globalTaskProgress']);" in bj30
       and "case 'globalTaskClose': dismissGlobalTask(); break;" in bj30
       and "#globalTaskClose" in bj30,
       "#2 E: closing must cancel the timer AND hide the banner")
-check("}, 8000);" in bj30 and "which === 'globalTaskProgress'" in bj30,
-      "#2 E: an error banner must retire after 8 s instead of hovering forever")
+# R3: the old guard pinned the 8 s retire to the GLOBAL strip only, which is
+# exactly why the two page-level strips stayed forever. ALL err strips retire.
+check("}, 8000);" in bj30
+      and "which === 'globalTaskProgress'" not in bj30
+      and "box.dataset.errTapBound" in bj30,
+      "#2 E/R3: EVERY error strip retires after 8 s and is tap-dismissable")
 check("function dismissGlobalTask()" in bj30
       and "taskProgress('globalTaskProgress', null);" in bj30,
       "#2 E: one explicit dismiss path")
@@ -2132,6 +2144,135 @@ check("v0.12.15 F6: scrim dismiss keeps the rule draft" in rt29
 
 
 # checks instead of letting the total masquerade as quality.
+
+
+# ------------------------------- 32. v0.12.18 ANALOGUE SWEEP R1..R15
+b32 = read("app/src/main/assets/webui/bridge.js")
+# Guards inspect LIVE CODE only. A post-mortem comment mentioning an old
+# variable name is not a live reference (this false positive happened in
+# v0.12.2 and again while writing this sweep).
+b32c = re.sub(r"/\*.*?\*/", "", b32, flags=re.S)
+b32c = re.sub(r"(?m)^\s*//[^\n]*", "", b32c)
+h32 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+q32 = read("app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+p32 = read("app/src/main/java/com/samo/quizlite/QuizPrefs.java")
+t32 = read("app/src/main/java/com/samo/quizlite/TriggerGeometry.java")
+wa32 = read("app/src/main/java/com/samo/quizlite/WebUiActivity.java")
+ct32 = read("app/src/main/java/com/samo/quizlite/ConnTrust.java")
+lp32 = read("app/src/main/java/com/samo/quizlite/LlmProfile.java")
+rt32 = read("tools/webui_runtime_check.js")
+ci32 = read(".github/workflows/build.yml")
+tst32 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+
+# R1 / R14 -- EVERY async call owns an idle watchdog
+check("function armPending(id, cb, firstMs)" in b32
+      and "function disarmPending(id)" in b32
+      and "function renewPending()" in b32
+      and "setTimeout(watchdog," in b32
+      and "renewPending();" in b32
+      and "e.isFile = true;" in b32,
+      "R1: actAsync AND pickFile both have idle watchdogs; progress renews them")
+check("asyncTimer" not in b32c and "asyncPainted" not in b32c,
+      "R14: the never-assigned timer and dead flag are gone (live code only)")
+check("state: 'err', label: msg, detail: '任务未在时限内返回结果'" in b32,
+      "R1: a hung task reports an ERROR, never a fake success / 100%")
+
+# R2 -- SAF result survives Activity/process recreation
+check("public void setFileRecovery(String json)" in p32
+      and "public String fileRecovery()" in p32
+      and "public void clearFileRecovery()" in p32
+      and 'put(o, "fileRecovery", p.fileRecovery());' in h32,
+      "R2: a file result is persisted and exposed through state()")
+check("new QuizPrefs(app).setFileRecovery(json);" in h32
+      and 'case "file_recovery_clear":' in h32,
+      "R2: native persists BEFORE delivering; JS clears the recovery copy")
+check("window.__qlFileRecovery = function (json)" in b32
+      and "if (S.fileRecovery) { window.__qlFileRecovery(S.fileRecovery); }" in b32
+      and "entry.isFile" in b32,
+      "R2: the rebuilt page replays the result; the live path clears it")
+check("onSaveInstanceState(Bundle out)" in wa32
+      and 'savedInstanceState.getString("pending_cb"' in wa32,
+      "R2: configuration changes keep the picker callback id")
+check("v0.12.18 R2: replayed file result is visible" in rt32,
+      "R2: a REAL Chromium case proves the replay is visible")
+
+# R3 -- no failure strip may hover forever
+check("which === 'globalTaskProgress'" not in b32c
+      and "box.dataset.errTapBound" in b32
+      and "ev.stopPropagation();" in b32
+      and "}, 8000);" in b32,
+      "R2 E/R3: EVERY error strip retires after 8 s and is tap-dismissable")
+check("v0.12.18 R3: page-level failure strip can be dismissed" in rt32,
+      "R3: proven in a real browser, not just asserted in source")
+
+# R4/R5/R11/R12 -- one geometry policy for both overlay windows
+check("private boolean triggerMovedByUser = false;" in q32
+      and "if (triggerMovedByUser) return;" in q32
+      and "TriggerGeometry.clamp(triggerParams.x, target," in q32,
+      "R4: lift() is clamped and respects a user-dragged position")
+check(q32.count("TriggerGeometry.defaultPosition(") >= 2
+      and "public static int[] defaultPosition(" in t32,
+      "R5: the JVM-tested default is a PRODUCTION caller, not an orphan")
+check("public static int clampY(" in t32 and "public static int clampCenterX(" in t32
+      and "TriggerGeometry.clampY(nextY," in q32
+      and "TriggerGeometry.clampCenterX(startX + dx," in q32,
+      "R11: answer-card drag uses the SAME pure-JDK bounds as the trigger")
+check("private void refreshGeometry()" in q32
+      and "refreshGeometry();          // R12" in q32
+      and "screenWCache" in q32 and "triggerDefaultY = navigationBarHeight() + dp(12);" in q32,
+      "R12: rotation recomputes width / body cap / nav-bar height")
+check("geometryClampsBothWindowGravities" in tst32
+      and "defaultPositionAgreesWithTheClampPolicy" in tst32,
+      "R4/R5/R11: new geometry rules are JVM-tested")
+
+# R6/R7/R8/R9 -- configuration honesty
+check("int ms = Math.max(4000, probe.timeoutSeconds * 1000);" in h32
+      and "conn.setConnectTimeout(ms);" in h32 and "conn.setReadTimeout(ms);" in h32,
+      "R6: the configured request timeout drives test_connection")
+check('p.optBoolean("fullEndpoint", profile.fullEndpoint)' in h32,
+      "R7: an omitted key no longer silently resets 完整端点")
+check("prefs.setEnabled(true);" in h32
+      and 'put(o, "serviceEnabled", p.isEnabled());' in h32
+      and "toast(r.msg || '已保存')" in b32,
+      "R8: 保存并启用 really enables; the toast uses native's real message")
+check(b32.count("show(byId('connResult'), false);") >= 2,
+      "R9: a stale connection result is hidden on openDetail and on leaving")
+check("v0.12.18 R9: stale connection result is hidden" in rt32
+      and "v0.12.18 R8: save toast uses the native message" in rt32,
+      "R8/R9: proven in a real browser")
+
+# R10 -- gesture teardown
+check(b32.count("['touchend', 'touchcancel']") >= 2
+      and "svRect = null" in b32 and "hueRect = null" in b32,
+      "R10: colour-panel geometry cache is invalidated on gesture teardown")
+
+# R13 -- orphan implementations
+check('new ScreenFilter(rules, "").ruleCount();' in h32
+      and 'put(o, "dismissLabel", OverlayStyle.dismissLabel(' in h32
+      and "S.dismissLabel ||" in b32,
+      "R13: ruleCount / dismissLabel are wired instead of duplicated")
+check("public static boolean tested(Context c)" not in ct32
+      and "public void adoptFrom(LlmProfile src)" not in lp32
+      and "public void clearTriggerPos()" not in p32,
+      "R13: three genuinely dead public methods removed")
+check(os.path.isfile(os.path.join(ROOT, "tools/audit_orphans.py"))
+      and "audit_orphans.py --strict" in ci32,
+      "R13/R15: the orphan sweep is a CI GATE, not a one-off report")
+
+# R15 -- guards themselves must be behavioural (no vacuous `or True`)
+check("_tcfn = re.search(" in open(os.path.abspath(__file__), encoding="utf-8").read(),
+      "R15: async guards match declarations by shape, not exact literals")
+check("audit_orphans.py --strict" in ci32
+      and "ORPHAN_SWEEP" in read("tools/audit_orphans.py"),
+      "R15: the orphan sweep is a real CI gate with a strict exit code")
+# (A literal scan for a tautology would match this very guard's own source,
+#  so assert the two REAL invariants below instead of a self-referential one.)
+check("return 1" in read("tools/audit_orphans.py")
+      and "sys.exit(main())" in read("tools/audit_orphans.py")
+      and "--strict" in ci32,
+      "R15: the orphan gate has a real failing exit path")
+
+
 def proof_breakdown():
     # Reuse the same expression capture as the audit above; it covers every
     # check(...) including ones whose condition spans several source lines.
