@@ -25,6 +25,9 @@
   var S = null;
   var view = 'answer', sub = 'knowledge', lastHome = 'answer';
   var kbFilter = 'all', ruleFilter = 'all', histFilter = 'all';
+  /* F6: dismissing the rule sheet by tapping the scrim / Back / Esc used to
+     throw away everything typed. Keep a draft across ANY dismiss path. */
+  var ruleDraft = null;
   var seq = 0, pending = {}, dlgOk = null, sheetPick = null, editingId = null;
   // v0.12.8 analogue sweep: a late "__progress" event must never overwrite
   // the final ok/err result of an install that has already finished.
@@ -249,6 +252,8 @@
 
   // ---------------------------------------------------------------- overlays
   function openSheet(title, html, onPick, cap) {
+    // F6: mark which sheet is a form so closeOverlays() knows to capture it.
+    byId('sheet').dataset.form = '';
     sheetPick = onPick;
     byId('sheetTitle').textContent = title;
     byId('sheetCap').textContent = cap || '单选，立即生效';
@@ -276,7 +281,23 @@
     byId('dlgOk').textContent = okLabel || '确定';
     show(byId('dialog'), true); show(byId('scrim'), true);
   }
+  function captureRuleDraft() {
+    var sheet = byId('sheet');
+    if (!sheet || sheet.dataset.form !== 'rule' ||
+        sheet.hidden || sheet.style.display === 'none') { return; }
+    var t = document.querySelector('[data-ruletype].on');
+    var g = document.querySelector('[data-rulegroup].on');
+    ruleDraft = {
+      type: t ? t.dataset.ruletype : 'text_regex',
+      group: g ? g.dataset.rulegroup : 'all',
+      pkg: (byId('qlRulePkg') || {}).value || '',
+      pattern: (byId('qlRuleText') || {}).value || '',
+      label: (byId('qlRuleLabel') || {}).value || ''
+    };
+  }
   function closeOverlays() {
+    // F6: capture BEFORE the sheet is hidden, for scrim / Back / Esc alike.
+    captureRuleDraft();
     show(byId('sheet'), false); show(byId('dialog'), false); show(byId('scrim'), false);
     dlgOk = null; sheetPick = null;
   }
@@ -1131,6 +1152,8 @@
         '<span class="opt3-body"><span class="t">' + esc(t.label) + '</span>' +
         '<span class="d">' + esc(t.hint || '') + '</span></span></button>';
     }).join('');
+    // F6: restore a previously dismissed draft instead of starting blank.
+    var d = ruleDraft || {};
     openSheet('新建读屏过滤规则',
       '<div class="inner-title">匹配类型</div>' + typeRows +
       '<div class="inner-title" style="margin-top:14px">作用范围</div>' +
@@ -1146,6 +1169,21 @@
         '<input class="input" id="qlRuleLabel" placeholder="例如 底部广告条"></div>' +
       '<button class="btn primary full" data-rule-add="1">添加规则</button>',
       null, '正则会在保存前校验；写错的规则不会误删内容');
+    byId('sheet').dataset.form = 'rule';
+    if (d.type) {
+      $$('[data-ruletype]').forEach(function (x) {
+        x.classList.toggle('on', x.dataset.ruletype === d.type);
+      });
+    }
+    if (d.group) {
+      $$('[data-rulegroup]').forEach(function (x) {
+        x.classList.toggle('on', x.dataset.rulegroup === d.group);
+      });
+      show(byId('qlRulePkgField'), d.group === 'app');
+    }
+    if (d.pkg) { byId('qlRulePkg').value = d.pkg; }
+    if (d.pattern) { byId('qlRuleText').value = d.pattern; }
+    if (d.label) { byId('qlRuleLabel').value = d.label; }
   }
   function clearHistory() {
     openDialog('清空历史？', '本机 ' + S.history.count + ' 条问答记录将被删除，不可恢复。', '清空', function () {
@@ -1429,7 +1467,10 @@
         // Keep the sheet open on a validation error so the bad regex can be
         // fixed instead of silently discarded.
         if (!ra.ok) { toast(ra.msg || '添加失败'); return; }
-        closeOverlays(); refresh(); toast('已添加规则');
+        closeOverlays(); ruleDraft = null; refresh();
+        // F2/F5: surface the host's honest note ("filter is off" / "no reads
+        // of this App yet") instead of a blanket "已添加规则".
+        toast(ra.msg || '已添加规则');
         return;
       }
       if (ds.fullEndpoint !== undefined) {

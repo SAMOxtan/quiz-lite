@@ -334,17 +334,21 @@ public final class HybridBridge {
             // The "推荐/建议屏蔽" card is driven by REAL accumulated stats,
             // not by the prototype's fake "底部广告条" copy.
             JSONArray sug = new JSONArray();
+            // F2: with the filter switch OFF no rule can fire, so showing
+            // "添加规则" suggestions would be a lie. Hide the whole card.
             // `a` is already taken by the active LlmProfile above; real javac
             // (unlike the syntax-only checker) rejects a redeclaration here.
-            for (ScreenFilter.Advice ad : currentAdvices()) {
-                if (ad == null || ad.rule == null || ad.seen == null) continue;
-                if (adviceAlreadyRule(ad, rules)) continue;
-                JSONObject so = new JSONObject();
-                put(so, "id", ScreenFilter.ignoredKey(ad.seen.pkg, ad.seen.key));
-                put(so, "pattern", ad.rule.pattern);
-                put(so, "typeLabel", FilterRule.typeLabel(ad.rule.type));
-                put(so, "reason", ad.reason == null ? "" : ad.reason);
-                sug.put(so);
+            if (p.isFilterEnabled()) {
+                for (ScreenFilter.Advice ad : currentAdvices()) {
+                    if (ad == null || ad.rule == null || ad.seen == null) continue;
+                    if (adviceAlreadyRule(ad, rules)) continue;
+                    JSONObject so = new JSONObject();
+                    put(so, "id", ScreenFilter.ignoredKey(ad.seen.pkg, ad.seen.key));
+                    put(so, "pattern", ad.rule.pattern);
+                    put(so, "typeLabel", FilterRule.typeLabel(ad.rule.type));
+                    put(so, "reason", ad.reason == null ? "" : ad.reason);
+                    sug.put(so);
+                }
             }
             put(o, "suggestions", sug);
 
@@ -754,17 +758,36 @@ public final class HybridBridge {
                 // are back. The HTML migration had reduced every rule to a
                 // hardcoded TEXT_REGEX with pattern == label.
                 String type = str(p, "type", FilterRule.TEXT_REGEX);
-                String pkg = str(p, "scopePkg", "");
+                String pkg = str(p, "scopePkg", "").trim();
                 String pattern = str(p, "pattern", "");
                 String label = str(p, "label", "");
+                // F7: reject instead of silently downgrading to TEXT_REGEX.
+                if (!FilterRule.isValidType(type)) {
+                    return result(false, "未知规则类型：" + type);
+                }
                 if (pattern.trim().isEmpty()) return result(false, "匹配内容不能为空");
-                if (pkg.trim().length() > 256) return result(false, "App 包名过长");
+                // F5: a malformed package can never match anything.
+                if (!pkg.isEmpty() && !FilterRule.validPackage(pkg)) {
+                    return result(false, "App 包名格式不正确，应类似 com.tencent.mm");
+                }
                 FilterRule r = FilterRule.create(type, pkg, pattern,
                         label.trim().isEmpty() ? pattern : label);
                 String err = r.validate();
                 if (err != null) return result(false, err);
-                FilterRuleStore.upsert(app, r);
-                return result(true, "已添加规则");
+                // F3: full cap -> explicit refusal, no silent deletion.
+                if (!FilterRuleStore.upsert(app, r)) {
+                    return result(false, "规则已达上限（" + FilterRuleStore.MAX_RULES
+                            + " 条），请先删除不用的规则");
+                }
+                // F5/F2: the success message must be honest about the rule not
+                // being able to fire yet (JS now shows this msg).
+                String note = "";
+                if (!prefs.isFilterEnabled()) {
+                    note = "规则已保存，但「读屏过滤」当前已关闭，开启后才会生效";
+                } else if (!pkg.isEmpty() && !seenPackage(pkg)) {
+                    note = "规则已保存；本机还没有该 App 的读屏记录，首次读取后生效";
+                }
+                return result(true, note.isEmpty() ? "已添加规则" : note);
             }
             case "rule_accept": case "rule_ignore": {
                 String id = str(p, "id", "");
@@ -781,7 +804,10 @@ public final class HybridBridge {
                     String err = found.rule.validate();
                     if (err != null) return result(false, err);
                     if (!adviceAlreadyRule(found, FilterRuleStore.load(app))) {
-                        FilterRuleStore.upsert(app, found.rule);
+                        if (!FilterRuleStore.upsert(app, found.rule)) {
+                            return result(false, "规则已达上限（" + FilterRuleStore.MAX_RULES
+                                    + " 条），请先删除不用的规则");
+                        }
                     }
                 }
                 FilterStatsStore st = null;
@@ -805,6 +831,7 @@ public final class HybridBridge {
                 for (FilterRule r : FilterRuleStore.load(app)) {
                     if (r.id.equals(id)) {
                         r.enabled = !r.enabled;
+                        // Updating an existing rule can never exceed the cap.
                         FilterRuleStore.upsert(app, r);
                         return result(true, "");
                     }
@@ -1020,6 +1047,21 @@ public final class HybridBridge {
             if (r != null && r.type.equals(ad.rule.type)
                     && r.scopePkg.equals(ad.rule.scopePkg)
                     && r.pattern.equals(ad.rule.pattern)) return true;
+        }
+        return false;
+    }
+
+    /** F5: has the accessibility service ever read this foreground package? */
+    private boolean seenPackage(String pkg) {
+        FilterStatsStore st = null;
+        try {
+            st = new FilterStatsStore(app);
+            for (String k : st.knownPackages()) {
+                if (k != null && k.equals(pkg)) return true;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (st != null) { try { st.close(); } catch (Throwable ignored) {} }
         }
         return false;
     }

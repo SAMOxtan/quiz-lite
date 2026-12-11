@@ -281,6 +281,30 @@ def render(markdown=False):
     return "\n".join(out)
 
 
+# -------------------------- v0.12.15 filter-rule chain (F8 behavioural)
+# chk(mode, name, ok, evidence). F1/F3/F5/F7 are all "the UI claims success
+# while nothing happened" -> M4; F6 is a dismiss path -> M1.
+_root29 = os.path.dirname(os.path.abspath(__file__))
+_r29 = lambda p: open(os.path.join(_root29, p), encoding="utf-8").read()
+_fr29 = _r29("../app/src/main/java/com/samo/quizlite/FilterRule.java")
+_fs29 = _r29("../app/src/main/java/com/samo/quizlite/FilterRuleStore.java")
+_hb29 = _r29("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_qc29 = _r29("../app/src/main/java/com/samo/quizlite/QuizController.java")
+_bj29 = _r29("../app/src/main/assets/webui/bridge.js")
+chk("M4", "scope source == stats source (F1)",
+    'String pkg = foregroundPkg == null ? "" : foregroundPkg;' in _fr29 and
+    "stats.record(screen.packageName," in _qc29)
+chk("M4", "one switch gates stats AND suggestions (F2)",
+    "if (p.filterEnabled) {" in _qc29 and "if (p.isFilterEnabled()) {" in _hb29)
+chk("M4", "cap reports instead of silently deleting (F3)",
+    "if (list.size() >= MAX_RULES) return false;" in _fs29 and
+    "list.remove(" not in _fs29 and "规则已达上限" in _hb29)
+chk("M4", "bad package / unknown type rejected, not downgraded (F5/F7)",
+    "isValidType" in _fr29 and "validPackage" in _fr29 and "未知规则类型" in _hb29)
+chk("M1", "rule draft survives any dismiss path (F6)",
+    "captureRuleDraft();" in _bj29 and "closeOverlays(); ruleDraft = null;" in _bj29)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

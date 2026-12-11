@@ -992,6 +992,42 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void scopeUsesForegroundPackageNotNodePackage() {
+        // F1: system decorators / WebView / IME nodes can report their OWN
+        // package. Scope must still be judged by the foreground app, which is
+        // what FilterStatsStore records and what advice() writes into rules.
+        ScreenNode embedded = node("com.android.systemui", "", "android.widget.TextView", "广告");
+        assertTrue("foreground wins over node pkg",
+                FilterRule.create(FilterRule.EXACT_TEXT, "com.foo", "广告", "")
+                        .matches(embedded, "com.foo"));
+        assertFalse("a rule for the node's own pkg must NOT fire",
+                FilterRule.create(FilterRule.EXACT_TEXT, "com.android.systemui", "广告", "")
+                        .matches(embedded, "com.foo"));
+        // PACKAGE-type rules follow the same source.
+        assertTrue(FilterRule.create(FilterRule.PACKAGE, "", "^com\\.foo$", "")
+                .matches(embedded, "com.foo"));
+        // Empty foreground still falls back to the node pkg (no regression).
+        assertTrue(FilterRule.create(FilterRule.EXACT_TEXT, "com.android.systemui", "广告", "")
+                .matches(embedded, ""));
+    }
+
+    @Test
+    public void packageAndTypeValidationAreStrict() {
+        // F5 / F7
+        assertTrue(FilterRule.isValidType(FilterRule.TEXT_REGEX));
+        assertTrue(FilterRule.isValidType(FilterRule.PACKAGE));
+        assertFalse(FilterRule.isValidType("regex"));
+        assertFalse(FilterRule.isValidType(null));
+        assertTrue(FilterRule.validPackage("com.tencent.mm"));
+        assertTrue(FilterRule.validPackage("a.b"));
+        assertFalse(FilterRule.validPackage("com"));          // one segment
+        assertFalse(FilterRule.validPackage("com..mm"));      // empty segment
+        assertFalse(FilterRule.validPackage("1com.mm"));      // digit start
+        assertFalse(FilterRule.validPackage("com.tencent.mm/")); // illegal char
+        assertFalse(FilterRule.validPackage(null));
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

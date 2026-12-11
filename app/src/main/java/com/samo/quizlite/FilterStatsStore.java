@@ -155,6 +155,24 @@ public class FilterStatsStore extends SQLiteOpenHelper {
         } catch (Throwable ignored) {}
     }
 
+    /** F5: packages the user has actually read, so a typo in a "按 App"
+        rule produces feedback instead of a rule that can never fire. */
+    public List<String> knownPackages() {
+        List<String> out = new ArrayList<>();
+        SQLiteDatabase db = null;
+        Cursor c = null;
+        try {
+            db = getReadableDatabase();
+            c = db.query(T_SEEN, new String[]{"pkg"}, null, null,
+                    "pkg", null, null, null);
+            if (c != null) while (c.moveToNext()) out.add(c.getString(0));
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) { try { c.close(); } catch (Throwable ignored) {} }
+        }
+        return out;
+    }
+
     public void clear() {
         SQLiteDatabase db = null;
         try {

@@ -1605,6 +1605,54 @@ function ok(name, cond, detail) {
   ok('v0.12.13: 200 visibility probes stay under one frame budget',
      zeroLayout13 < 16, JSON.stringify({ ms: zeroLayout13 }));
 
+  // ---- 4b. v0.12.15 F6: a dismissed rule draft must come back ----------
+  const f6 = await page.evaluate(() => {
+    window.__qlRefresh(JSON.stringify(Object.assign({}, window.__STATE, {
+      ruleTypes: [
+        { value: 'text_regex', label: '文本正则', hint: 'h' },
+        { value: 'exact_text', label: '精确文本', hint: 'h' },
+        { value: 'view_id', label: '控件 ID', hint: 'h' },
+        { value: 'class_name', label: '控件类名', hint: 'h' },
+        { value: 'package', label: '包名', hint: 'h' }
+      ]
+    })));
+    document.getElementById('newRule').click();
+    document.querySelector('[data-ruletype="exact_text"]').click();
+    document.querySelector('[data-rulegroup="app"]').click();
+    document.getElementById('qlRulePkg').value = 'com.tencent.mm';
+    document.getElementById('qlRuleText').value = '^广告.*$';
+    document.getElementById('qlRuleLabel').value = '底部广告';
+    const typed = {
+      type: document.querySelector('[data-ruletype].on').dataset.ruletype,
+      group: document.querySelector('[data-rulegroup].on').dataset.rulegroup,
+      pkg: document.getElementById('qlRulePkg').value,
+      pattern: document.getElementById('qlRuleText').value,
+      label: document.getElementById('qlRuleLabel').value
+    };
+    // Scrim tap = the path that used to discard everything.
+    document.getElementById('scrim').click();
+    const closed = !document.getElementById('sheet').classList.contains('show');
+    document.getElementById('newRule').click();
+    const back = {
+      type: document.querySelector('[data-ruletype].on').dataset.ruletype,
+      group: document.querySelector('[data-rulegroup].on').dataset.rulegroup,
+      pkg: document.getElementById('qlRulePkg').value,
+      pattern: document.getElementById('qlRuleText').value,
+      label: document.getElementById('qlRuleLabel').value,
+      pkgFieldShown: !document.getElementById('qlRulePkgField').hidden
+    };
+    document.getElementById('scrim').click();
+    return { typed, closed, back };
+  });
+  ok('v0.12.15 F6: scrim dismiss keeps the rule draft',
+     f6.closed && JSON.stringify(f6.typed) === JSON.stringify({
+       type: f6.back.type, group: f6.back.group, pkg: f6.back.pkg,
+       pattern: f6.back.pattern, label: f6.back.label
+     }) && f6.back.type === 'exact_text' && f6.back.group === 'app' &&
+     f6.back.pkg === 'com.tencent.mm' && f6.back.pattern === '^广告.*$' &&
+     f6.back.label === '底部广告' && f6.back.pkgFieldShown,
+     JSON.stringify(f6));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

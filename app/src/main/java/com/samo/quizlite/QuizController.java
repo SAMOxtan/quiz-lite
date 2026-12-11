@@ -157,16 +157,20 @@ public final class QuizController {
             return;
         }
 
-        // Best-effort statistics: only controls that SURVIVED filtering are counted,
-        // so an already-filtered chrome label never gets suggested again.
-        try {
-            FilterStatsStore stats = new FilterStatsStore(app);
+        // F2: turning "读屏过滤" OFF must stop accumulating repeat statistics.
+        // Otherwise the suggestion card kept appearing while none of its rules
+        // could ever fire, and stats from disabled filtering polluted later
+        // suggestions. Only controls that SURVIVED filtering are counted.
+        if (p.filterEnabled) {
             try {
-                stats.record(screen.packageName,
-                        ScreenFilter.sessionKeys(screen.keptNodes),
-                        System.currentTimeMillis());
-            } finally { stats.close(); }
-        } catch (Throwable ignored) {}
+                FilterStatsStore stats = new FilterStatsStore(app);
+                try {
+                    stats.record(screen.packageName,
+                            ScreenFilter.sessionKeys(screen.keptNodes),
+                            System.currentTimeMillis());
+                } finally { stats.close(); }
+            } catch (Throwable ignored) {}
+        }
 
         final KnowledgeMatcher.Result kb = resolveKnowledge(app, p, screen.text,
                 screen.packageName);

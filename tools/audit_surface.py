@@ -273,6 +273,27 @@ def main():
         "WindowManager" not in _op28 and
         "SDK_INT < Build.VERSION_CODES.M" not in _qo28)
 
+    # -------------------------- v0.12.15 filter-rule chain
+    _fr29 = open(os.path.join(JAVA, "FilterRule.java"), encoding="utf-8").read()
+    _fs29 = open(os.path.join(JAVA, "FilterRuleStore.java"), encoding="utf-8").read()
+    _qc29 = open(os.path.join(JAVA, "QuizController.java"), encoding="utf-8").read()
+    rec("STATE", "rule scope uses foreground package, same as stats (F1)",
+        'String pkg = foregroundPkg == null ? "" : foregroundPkg;' in _fr29 and
+        "stats.record(screen.packageName," in _qc29)
+    rec("STATE", "filter switch gates stats AND suggestions (F2)",
+        "if (p.filterEnabled) {" in _qc29 and
+        "if (p.isFilterEnabled()) {" in h)
+    rec("ACTIONS", "rule cap is reported, never silently dropped (F3)",
+        "public static boolean upsert" in _fs29 and
+        "list.remove(" not in _fs29 and "规则已达上限" in h)
+    rec("STATE", "bad package / unknown type are rejected (F5/F7)",
+        "public static boolean validPackage" in _fr29 and
+        "public static boolean isValidType" in _fr29 and
+        '!FilterRule.isValidType(type)' in h)
+    rec("CONTROLS", "rule draft survives any dismiss path (F6)",
+        "captureRuleDraft();" in b and
+        "closeOverlays(); ruleDraft = null;" in b)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)

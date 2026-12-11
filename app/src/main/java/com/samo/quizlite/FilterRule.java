@@ -75,6 +75,35 @@ public final class FilterRule {
         return TEXT_REGEX;
     }
 
+    /** F7: an explicit validity check so the bridge can REJECT an unknown
+        type instead of silently turning it into a text regex. */
+    public static boolean isValidType(String t) {
+        if (t == null) return false;
+        for (String k : TYPES) if (k.equals(t)) return true;
+        return false;
+    }
+
+    /** F5: Android application-id shape -- at least two dot-separated
+        segments, each starting with a letter or underscore. Pure JDK so the
+        rule can be unit-tested on the JVM. */
+    public static boolean validPackage(String p) {
+        if (p == null) return false;
+        String v = p.trim();
+        if (v.isEmpty() || v.length() > 256) return false;
+        String[] parts = v.split("\\.", -1);
+        if (parts.length < 2) return false;
+        for (String part : parts) {
+            if (part.isEmpty()) return false;
+            char c = part.charAt(0);
+            if (!(Character.isLetter(c) || c == '_')) return false;
+            for (int i = 1; i < part.length(); i++) {
+                char d = part.charAt(i);
+                if (!(Character.isLetterOrDigit(d) || d == '_')) return false;
+            }
+        }
+        return true;
+    }
+
     public static String typeLabel(String t) {
         String k = normaliseType(t);
         for (int i = 0; i < TYPES.length; i++) if (TYPES[i].equals(k)) return TYPE_LABELS[i];
@@ -92,11 +121,21 @@ public final class FilterRule {
         return null;
     }
 
-    /** Does this rule remove the node? Invalid regex never silently drops content. */
+    /** Does this rule remove the node? Invalid regex never silently drops content.
+     *
+     *  F1: scope MUST be judged against the FOREGROUND app, which is exactly
+     *  what QuizController records into FilterStatsStore and what
+     *  ScreenFilter.advice() puts into a suggested rule's scopePkg. The old
+     *  code preferred the per-node getPackageName(); system decorators,
+     *  WebView renderers, IMEs and embedded processes report a different
+     *  package, so "按 App" rules and one-click suggestions silently never
+     *  matched on those nodes. n.pkg is now only a fallback when the window
+     *  root did not expose a package at all.
+     */
     public boolean matches(ScreenNode n, String foregroundPkg) {
         if (n == null || !enabled) return false;
-        String pkg = n.pkg == null || n.pkg.isEmpty()
-                ? (foregroundPkg == null ? "" : foregroundPkg) : n.pkg;
+        String pkg = foregroundPkg == null ? "" : foregroundPkg;
+        if (pkg.isEmpty() && n.pkg != null) pkg = n.pkg;
         if (!scopePkg.isEmpty() && !scopePkg.equals(pkg)) return false;
 
         String target;

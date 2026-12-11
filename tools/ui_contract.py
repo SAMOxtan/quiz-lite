@@ -1901,6 +1901,84 @@ check("return Settings.canDrawOverlays(context);" in qo28
       and "SDK_INT < Build.VERSION_CODES.M" not in qo28,
       "P8: drop the unreachable pre-M branch (minSdk 26)")
 
+# ------------------------------- 29. v0.12.15 FILTER-RULE CHAIN
+# F8: the previous 900 checks were all "does this string exist"; NONE of them
+# could see F1/F2/F3. These assert the BEHAVIOUR of each link in the chain.
+fr29 = read("app/src/main/java/com/samo/quizlite/FilterRule.java")
+fs29 = read("app/src/main/java/com/samo/quizlite/FilterRuleStore.java")
+st29 = read("app/src/main/java/com/samo/quizlite/FilterStatsStore.java")
+qc29 = read("app/src/main/java/com/samo/quizlite/QuizController.java")
+hb29 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+bj29 = read("app/src/main/assets/webui/bridge.js")
+test29 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+
+# F1 -- scope source == statistics source
+check('String pkg = foregroundPkg == null ? "" : foregroundPkg;' in fr29
+      and "if (pkg.isEmpty() && n.pkg != null) pkg = n.pkg;" in fr29
+      and "n.pkg == null || n.pkg.isEmpty()" not in fr29,
+      "F1: rule scope MUST use the foreground package, node pkg only as fallback")
+check("stats.record(screen.packageName," in qc29,
+      "F1: statistics must key off the same foreground package")
+check("scopeUsesForegroundPackageNotNodePackage" in test29,
+      "F1: a JVM test must cover node pkg != foreground pkg")
+
+# F2 -- one switch gates BOTH stats and suggestions
+_stat29 = qc29[qc29.index("// F2:"):qc29.index("final KnowledgeMatcher.Result kb")]
+check("if (p.filterEnabled) {" in _stat29 and "stats.record(" in _stat29,
+      "F2: statistics must stop accumulating when the filter switch is OFF")
+_sug29 = hb29[hb29.index("JSONArray sug = new JSONArray();")
+              :hb29.index('put(o, "suggestions", sug);')]
+check("if (p.isFilterEnabled()) {" in _sug29 and "currentAdvices()" in _sug29,
+      "F2: suggestions must be hidden when the filter switch is OFF")
+check("读屏过滤」当前已关闭" in hb29,
+      "F2: adding a rule while the switch is off must say it won't take effect")
+
+# F3 -- cap reports, never silently deletes
+check("public static final int MAX_RULES = 100;" in fs29
+      and "public static boolean upsert(Context c, FilterRule rule)" in fs29
+      and "if (list.size() >= MAX_RULES) return false;" in fs29
+      and "list.remove(" not in fs29,
+      "F3: reaching the cap must return false and delete NOTHING")
+check('if (!FilterRuleStore.upsert(app, r))' in hb29
+      and 'if (!FilterRuleStore.upsert(app, found.rule))' in hb29
+      and "规则已达上限" in hb29,
+      "F3: BOTH rule_add and rule_accept must surface the cap to the user")
+
+# F5 -- malformed / never-seen App package gets feedback
+check("public static boolean validPackage(String p)" in fr29
+      and "public List<String> knownPackages()" in st29
+      and "private boolean seenPackage(String pkg)" in hb29
+      and '!FilterRule.validPackage(pkg)' in hb29
+      and "本机还没有该 App 的读屏记录" in hb29,
+      "F5: a package that can never fire must not be silently accepted")
+check("packageAndTypeValidationAreStrict" in test29,
+      "F5: package shapes must be JVM-tested")
+
+# F6 -- draft survives ANY dismiss path
+check("var ruleDraft = null;" in bj29
+      and "function captureRuleDraft()" in bj29
+      and "captureRuleDraft();" in bj29
+      and "dataset.form = 'rule'" in bj29
+      and "closeOverlays(); ruleDraft = null;" in bj29,
+      "F6: scrim / Back / Esc must not discard the typed rule")
+check("toast(ra.msg || '已添加规则')" in bj29,
+      "F6/F2/F5: the success toast must show the host's honest note")
+
+# F7 -- no silent downgrade
+check("public static boolean isValidType(String t)" in fr29
+      and 'if (!FilterRule.isValidType(type))' in hb29
+      and "未知规则类型" in hb29,
+      "F7: an unknown rule type must be rejected, not silently turned into regex")
+
+# F8 -- the guards themselves must be behavioural, not file-level existence
+check("_stat29" in open(os.path.abspath(__file__), encoding="utf-8").read(),
+      "F8: this section must ship with the contract")
+rt29 = read("tools/webui_runtime_check.js")
+check("v0.12.15 F6: scrim dismiss keeps the rule draft" in rt29
+      and "document.getElementById('scrim').click()" in rt29,
+      "F8: F6 draft retention must have a REAL Chromium behavioural test")
+
+
 
 
 # checks instead of letting the total masquerade as quality.

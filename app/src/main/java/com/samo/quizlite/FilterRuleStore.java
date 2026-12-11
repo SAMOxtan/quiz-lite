@@ -10,6 +10,8 @@ import java.util.List;
 public final class FilterRuleStore {
     private static final String FILE = "quiz_lite_filters";
     private static final String KEY = "rules";
+    /** F3: a hard cap, but reaching it must REPORT, never silently drop. */
+    public static final int MAX_RULES = 100;
 
     private FilterRuleStore() {}
 
@@ -25,19 +27,25 @@ public final class FilterRuleStore {
         sp(c).edit().putString(KEY, FilterRule.encode(rules)).commit();
     }
 
-    public static void upsert(Context c, FilterRule rule) {
-        if (rule == null) return;
+    /** F3: returns false when a NEW rule would exceed MAX_RULES. The old
+        implementation deleted list[last] -- the most recently saved rule --
+        and returned void, so the user saw "已添加规则" while a rule vanished.
+        Updating an existing rule is always allowed. */
+    public static boolean upsert(Context c, FilterRule rule) {
+        if (rule == null) return false;
         List<FilterRule> list = load(c);
         int idx = -1;
         for (int i = 0; i < list.size(); i++) {
             if (rule.id.equals(list.get(i).id)) { idx = i; break; }
         }
-        if (idx >= 0) list.set(idx, rule);
-        else {
-            if (list.size() >= 100) list.remove(list.size() - 1);
+        if (idx >= 0) {
+            list.set(idx, rule);
+        } else {
+            if (list.size() >= MAX_RULES) return false;
             list.add(rule);
         }
         save(c, list);
+        return true;
     }
 
     public static void remove(Context c, String id) {
