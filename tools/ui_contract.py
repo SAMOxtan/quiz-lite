@@ -2454,6 +2454,72 @@ check("case 'themeBtn'" not in b34c
       "S10: hidden demo controls have no unreachable JS branch")
 
 
+
+
+# ------------------------------- 35. v0.12.21 DISABLED MEANS DISABLED
+h35 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+q35 = read("app/src/main/java/com/samo/quizlite/QuizController.java")
+k35 = read("app/src/main/java/com/samo/quizlite/KnowledgeStore.java")
+g35 = read("app/src/main/java/com/samo/quizlite/KnowledgeGate.java")
+l35 = read("app/src/main/java/com/samo/quizlite/RagLabels.java")
+b35 = read("app/src/main/assets/webui/bridge.js")
+b35c = re.sub(r"/\*.*?\*/", "", b35, flags=re.S)
+b35c = re.sub(r"(?m)^\s*//[^\n]*", "", b35c)
+sh35 = read("app/src/main/assets/webui/index.html")
+ds35 = read("design/ui-v5.html")
+t35 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+r35 = read("app/src/test/java/com/samo/quizlite/RagLogicTest.java")
+rt35 = read("tools/webui_runtime_check.js")
+
+# K1 -- a toggle CHANGES the index corpus; it must rebuild.
+_sfx35 = h35.split("private void applySideEffects(")[1].split("private JSONObject dispatch(")[0]
+_toggle_block35 = _sfx35.split('case "kb_toggle":')[1].split('break;')[0]
+check('case "kb_toggle":' in _sfx35
+      and "scheduleIndexRebuild();" in _toggle_block35
+      and 'case "config_new": case "kb_toggle"' not in _sfx35,
+      "K1: kb_toggle must be in the REBUILD group, not onSettingsChanged-only")
+check('for (KnowledgeStore.Entry e : ks.listEnabled())' in h35,
+      "K1: the rebuild corpus really is listEnabled() -- OFF drops the chunks")
+
+# K2 -- retrieval-time second line of defence
+check("public final class KnowledgeGate" in g35
+      and "public static List<RagHit> keepEnabled(" in g35
+      and "public static String docIdOf(" in g35,
+      "K2: a pure-JDK enabled gate exists")
+check("KnowledgeGate.keepEnabled(hits, KnowledgeStore.enabledDocIds(app))" in q35,
+      "K2: the gate is a PRODUCTION caller on the answer path, not an orphan")
+check("public static java.util.Set<String> enabledDocIds(Context c)" in k35
+      and 'out.add("kb" + e.id)' in k35,
+      "K2: enabled docIds use the SAME 'kb<id>' prefix as RagChunker")
+check("knowledgeGateDropsDisabledLibraryChunks" in t35,
+      "K2: the gate policy is JVM-tested (disable / re-enable / empty / null)")
+
+# K3 -- a disabled library must not be silently re-enabled by the editor
+check('id="kbFEnabled"' in sh35 and 'id="kbFEnabled"' in ds35,
+      "K3: the enabled state has a static hidden node in BOTH baseline and shipped DOM")
+check("(e && e.enabled === false) ? '0' : '1'" in b35
+      and "enabled: (byId('kbFEnabled') || {}).value !== '0'" in b35,
+      "K3: kbForm reads AND writes the library's real enabled state")
+check("enabled: true, importId:" not in b35c,
+      "K3: the hardcoded enabled:true on save is gone")
+check("v0.12.21 K3: editing a disabled library keeps it disabled" in rt35,
+      "K3: proven by a real Chromium edit -> save sequence")
+
+# K4 -- empty binding is the GLOBAL group, not "excluded from the index"
+check("未绑定（不会进索引）" not in l35
+      and "未绑定包名（通用组，所有 App）" in l35,
+      "K4: bindingSummary('') agrees with the form placeholder and the indexer")
+check('RagLabels.bindingSummary("").contains("通用")' in r35,
+      "K4: the JVM test asserts the corrected wording")
+check("if (labels.isEmpty()) labels.add(RagLabels.GLOBAL);" in
+      read("app/src/main/java/com/samo/quizlite/MoonseekIndex.java"),
+      "K4: an empty binding really IS indexed as GLOBAL")
+
+# K5 -- UI state after a toggle must be visible
+check("v0.12.21 K5: toggling a library updates the chunk count" in rt35,
+      "K5: a real Chromium case proves the count/switch repaint")
+
+
 def proof_breakdown():
     # Reuse the same expression capture as the audit above; it covers every
     # check(...) including ones whose condition spans several source lines.

@@ -1117,6 +1117,11 @@
     var ot = byId('kbFOrigText'); if (ot) { ot.value = origText; }
     var hf = byId('kbFHasFull'); if (hf) { hf.value = hasFull ? '1' : ''; }
     var fc = byId('kbFFullChars'); if (fc) { fc.value = String(fullChars); }
+    // v0.12.21: round-trip the library's ON/OFF state. Saving used to
+    // hardcode enabled:true, silently re-enabling a DISABLED library (and,
+    // because kb_update rebuilds, putting its chunks back into the index).
+    var ke = byId('kbFEnabled');
+    if (ke) { ke.value = (e && e.enabled === false) ? '0' : '1'; }
     var editorCap = cap || '编辑后保存，索引会自动增量更新';
     if (hasFull && fullChars > 0) {
       editorCap = '全文 ' + fullChars + ' 字，下方为预览；不改动正文直接保存可保留全文，'
@@ -1144,7 +1149,8 @@
         var hasFull = (byId('kbFHasFull') || {}).value === '1';
         var r = act(id ? 'kb_update' : 'kb_add', {
           id: id, name: name.trim(), packages: pkg.trim(), content: text,
-          enabled: true, importId: (byId('kbFImportId') || {}).value || '',
+          enabled: (byId('kbFEnabled') || {}).value !== '0',
+          importId: (byId('kbFImportId') || {}).value || '',
           contentUnchanged: unchanged, hasFullText: hasFull
         });
         if (!r.ok) { toast(r.msg || '保存失败'); return false; }

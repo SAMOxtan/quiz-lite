@@ -1,3 +1,38 @@
+> **v0.12.21（2026-12-11）· 「关闭分组/关闭资料」到底关掉了什么**
+>
+> 起因是用户问「知识库关闭了分组，还会索引这个片段吗？」。查下来答案比问题本身更糟：**会，而且「分组」根本不是索引开关；连真正的「资料开关」都因为漏了一条重建路径而失效。**
+>
+> ### 四种「关闭」的真实行为
+>
+> | 操作 | 还索引吗 | 答题时还命中吗 |
+> |---|---|---|
+> | 清空「绑定 App 包名」 | **会**，`kb_update` 立刻重建 | **会，且范围变大**：`rebuild()` 在 `labels.isEmpty()` 时补 `GLOBAL`，从「只在该 App 命中」变成「所有 App 都命中」 |
+> | 列表行 ON/OFF（`kb_toggle`） | 设计上不该，实际**旧片段留在引擎里** | **实际还会命中**（修复前） |
+> | 顶部「全部 / 通用组 / 按 App」筛选 chip | 完全无关 | 纯前端 `kbFilter` 过滤渲染，连 native 都不通知 |
+> | 服务页「资料参与检索」总开关 | 索引照常建、照常留 | 不查（`resolveKnowledge()` 开头 return），重新打开立刻可用 |
+>
+> ### 根因：状态变更只覆盖一条路径（又是一次 M3）
+>
+> `applySideEffects()` 把 `kb_toggle` 归进了「只 `onSettingsChanged()`」那一组，`scheduleIndexRebuild()` 只在 `kb_add / update / delete / clear` 触发。于是关闭开关后：索引**不重建**，已禁用 chunk 原封不动留在 moonseek；`MoonseekIndex.search()` 只按 facet label 查，**引擎里没有 enabled 字段、检索期也没有二次校验**；UI 上 `kb.enabled` 变了而 `kb.chunks` 纹丝不动，界面自己就自相矛盾。这个片段会一直命中，直到下一次增删改或手动点「重建索引」。
+>
+> ### 五处修复
+>
+> | # | 修法 |
+> |---|---|
+> | **K1** | `kb_toggle` 并入 `scheduleIndexRebuild()` 触发组；`rebuild()` 用 `listEnabled()` 作语料，禁用的 doc 会作为 staleDoc 走 `delete_many` 删除，重新启用再流式写回 |
+> | **K2** | **检索期双保险**：新增纯 JDK 的 `KnowledgeGate.keepEnabled(hits, enabledDocIds)`，答题时用 `KnowledgeStore.enabledDocIds(app)` 现查启用名单过滤 `RagHit`。异步重建窗口内也不会把刚禁用的片段喂进 prompt。chunk id 形如 `kb<id>:<n>`，`docIdOf()` 提取前缀，两侧同源于 `RagChunker.make()` / `rebuild()` |
+> | **K3** | `kbForm` 保存时硬编码 `enabled: true`，**编辑一条已禁用资料会把它悄悄打开**，又因为 `kb_update` 触发重建，片段正式回到索引。现在通过静态隐藏节点 `kbFEnabled` 双向回填真实状态 |
+> | **K4** | `RagLabels.bindingSummary("")` 返回「未绑定（不会进索引）」，但实现里空绑定 = `GLOBAL`、照常索引，表单 placeholder 也明写「留空=通用组」。文案与 JVM 断言一并改正为「未绑定包名（通用组，所有 App）」 |
+> | **K5** | 补真实 Chromium 用例：编辑禁用资料 → 保存 payload 仍是 `enabled:false`；点行开关 → `kbOverviewCount` 从「2 片段」变「0 片段」、开关变灰、`kb_toggle` 确实发出。另加 JVM 单测覆盖禁用/重新启用/空名单/空 hit/无冒号 id |
+>
+> ### 验证空白为何又活到这一版
+>
+> 之前 1005 契约 / 108 表面审计 / 139 浏览器用例里，**没有任何一条**断言「关闭资料 → chunks 下降 → 该片段不再进 prompt」。全部锚在「代码里有没有 `listEnabled()`」这类存在性检查上。本轮把 §35 写成行为级不变量：锁 `kb_toggle` 与 rebuild 的**同一 case 组**、`KnowledgeGate` 在答题链路上的生产调用点、两侧 `kb<id>` 前缀一致、以及隐藏节点在**设计基准与发布 DOM 同时存在**。
+>
+> - **验证**：preflight / 契约 / 表面审计 / 举一反三 / 孤儿审计 / 安全闸门 / 两套引擎冒烟 / 真实 Chromium / 真 javac + JVM 单测 + 签名 APK。`versionCode 53 / versionName 0.12.21`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：`KnowledgeStore.enabledDocIds()` 要开一次 SQLite、`rebuild()` 是异步的，AOSP 模拟器没有真实读屏与第三方 App，**真机上的「关闭后下一次答题是否确实不再命中」仍需装上看一眼**；K5 的浏览器用例里 chunks 下降由 fake QL 模拟 native 重建结果，native 删除逻辑由代码与 `delete_many` 路径保证，两者分工不混为一谈。三个附带链接（Maven Central `io.xberg:xberg-android` 依赖页、ima-skills zip、`Zhou-Shilin/Aether`）解析服务仍返回失败，未纳入依据。
+>
 > **v0.12.20（2026-12-11）· 同类问题举一反三：10 项残留全修**
 >
 > 按 v0.12.19 暴露的 5 种根因模式铺到全仓（原型/文档当规格、状态移交只覆盖一条路径、同一状态两个写入方、文案描述已删实现、静态假桥让完整序列从未被测），扫出 **10 项残留**，全部修复。

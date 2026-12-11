@@ -222,6 +222,8 @@ public class RagLogicTest {
     public void labels_bindingSummaryDescribesStacking() {
         assertTrue(RagLabels.bindingSummary("*").contains("通用"));
         assertTrue(RagLabels.bindingSummary("*, com.tencent.mm").contains("叠加"));
+        // v0.12.21: empty binding is the GLOBAL group and IS indexed.
+        assertTrue(RagLabels.bindingSummary("").contains("通用"));
         assertTrue(RagLabels.bindingSummary("").contains("未绑定"));
     }
 

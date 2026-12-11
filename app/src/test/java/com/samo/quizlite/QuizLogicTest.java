@@ -1128,6 +1128,35 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void knowledgeGateDropsDisabledLibraryChunks() {
+        assertEquals("kb12", KnowledgeGate.docIdOf("kb12:3"));
+        assertEquals("kb12", KnowledgeGate.docIdOf("kb12"));
+        assertEquals("", KnowledgeGate.docIdOf(null));
+
+        java.util.List<RagHit> hits = new java.util.ArrayList<>();
+        RagHit on = new RagHit(); on.id = "kb1:0"; on.body = "enabled library";
+        RagHit off = new RagHit(); off.id = "kb2:0"; off.body = "disabled library";
+        RagHit off2 = new RagHit(); off2.id = "kb2:1"; off2.body = "disabled again";
+        hits.add(on); hits.add(off); hits.add(null); hits.add(off2);
+
+        java.util.Set<String> enabled = new java.util.HashSet<>();
+        enabled.add("kb1");
+        java.util.List<RagHit> kept = KnowledgeGate.keepEnabled(hits, enabled);
+        assertEquals(1, kept.size());
+        assertSame(on, kept.get(0));
+
+        // Every library disabled -> no chunks may reach the prompt.
+        assertTrue(KnowledgeGate.keepEnabled(hits,
+                new java.util.HashSet<String>()).isEmpty());
+        assertTrue(KnowledgeGate.keepEnabled(hits, null).isEmpty());
+        assertTrue(KnowledgeGate.keepEnabled(null, enabled).isEmpty());
+
+        // Re-enabling restores that library immediately.
+        enabled.add("kb2");
+        assertEquals(3, KnowledgeGate.keepEnabled(hits, enabled).size());
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

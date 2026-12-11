@@ -68,7 +68,10 @@ public final class RagLabels {
      */
     public static String bindingSummary(String rawBinding) {
         Set<String> set = labelsFor(rawBinding);
-        if (set.isEmpty()) return "未绑定（不会进索引）";
+        // v0.12.21: an EMPTY binding is GLOBAL, not "excluded". rebuild()
+        // adds RagLabels.GLOBAL when labels.isEmpty(), and the form's
+        // placeholder says 留空=通用组. The old wording claimed the opposite.
+        if (set.isEmpty()) return "未绑定包名（通用组，所有 App）";
         boolean global = set.contains(GLOBAL);
         List<String> specific = new ArrayList<>();
         for (String s : set) if (!GLOBAL.equals(s)) specific.add(s);

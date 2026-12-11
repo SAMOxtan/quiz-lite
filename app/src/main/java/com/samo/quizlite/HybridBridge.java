@@ -566,14 +566,20 @@ public final class HybridBridge {
                     break;
                 case "toggle":
                 case "config_save": case "config_active": case "config_delete":
-                case "config_new": case "kb_toggle": case "rule_add":
+                case "config_new": case "rule_add":
                 case "rule_delete": case "rule_toggle":
                     QuizController.onSettingsChanged(app);
                     break;
+                case "kb_toggle":
                 case "kb_add": case "kb_update": case "kb_delete": case "kb_clear":
                     QuizController.onSettingsChanged(app);
                     // v0.12.13: coalesced + reported. No silent fire-and-forget,
                     // no concurrent rebuilds, no swallowed failures.
+                    // v0.12.21: DISABLING a library changes the index corpus.
+                    // rebuild() drops it as a stale doc via delete_many;
+                    // re-enabling streams it back. Previously kb_toggle sat in
+                    // the onSettingsChanged-only group, so disabled chunks
+                    // stayed in moonseek and kept matching answers.
                     scheduleIndexRebuild();
                     break;
                 default:

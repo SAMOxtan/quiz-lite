@@ -240,6 +240,9 @@ public final class QuizController {
         try {
             List<RagHit> hits = MoonseekIndex.get(app)
                     .search(screenText, foregroundPkg, p.ragTopK);
+            // v0.12.21: never serve a chunk whose library was just disabled,
+            // even if the asynchronous index rebuild has not finished yet.
+            hits = KnowledgeGate.keepEnabled(hits, KnowledgeStore.enabledDocIds(app));
             RagPrompt.Result pr = RagPrompt.assemble(hits, p.knowledgeMaxChars);
             if (pr.chunks == 0) return r;
             r.matched = true;

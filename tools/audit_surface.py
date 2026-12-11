@@ -404,6 +404,27 @@ def main():
     rec("CONTROLS", "hidden demo controls have no dead JS branch (S10)",
         "case 'themeBtn'" not in b)
 
+    # -------------------------- v0.12.21 disabled means disabled
+    _q21 = open(os.path.join(JAVA, "QuizController.java"), encoding="utf-8").read()
+    _g21 = open(os.path.join(JAVA, "KnowledgeGate.java"), encoding="utf-8").read()
+    _k21 = open(os.path.join(JAVA, "KnowledgeStore.java"), encoding="utf-8").read()
+    _l21 = open(os.path.join(JAVA, "RagLabels.java"), encoding="utf-8").read()
+    _sfx21 = h.split("private void applySideEffects(")[1]
+    rec("ACTIONS", "toggling a library rebuilds the index (K1)",
+        'case "kb_toggle":' in _sfx21 and
+        "scheduleIndexRebuild();" in _sfx21.split('case "kb_toggle":')[1].split("break;")[0])
+    rec("STATE", "the answer path filters hits by CURRENT enabled docIds (K2)",
+        "KnowledgeGate.keepEnabled(hits, KnowledgeStore.enabledDocIds(app))" in _q21 and
+        "public static List<RagHit> keepEnabled(" in _g21 and
+        "public static java.util.Set<String> enabledDocIds(" in _k21)
+    rec("ACTIONS", "editing a disabled library does not re-enable it (K3)",
+        "enabled: true, importId:" not in b and
+        "enabled: (byId('kbFEnabled') || {}).value !== '0'" in b and
+        'id="kbFEnabled"' in body)
+    rec("STATE", "empty binding is GLOBAL, not excluded (K4)",
+        "未绑定（不会进索引）" not in _l21 and
+        "未绑定包名（通用组，所有 App）" in _l21)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)

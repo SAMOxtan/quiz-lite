@@ -1991,6 +1991,75 @@ function ok(name, cond, detail) {
   ok('v0.12.20 S9: switching profile refreshes the service strip',
      /待验证/.test(s20.afterSwitch), JSON.stringify({ pill: s20.afterSwitch }));
 
+  // ---- 4h. v0.12.21: a DISABLED library stays disabled -----------------
+  const k21 = await page.evaluate(() => {
+    const orig = window.QL.act;
+    const out = {};
+
+    // ---- K3: editing a disabled library must NOT silently re-enable it.
+    window.__fresh({
+      kb: { count: 1, enabled: 0, chunks: 0 },
+      knowledgeList: [{ id: 7, name: '术语表', packages: '', chars: 120,
+                        enabled: false }]
+    });
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      (window.__acts = window.__acts || []).push({ n: n, p: pl });
+      if (n === 'kb_get') return JSON.stringify({ ok: true, entry: {
+        id: 7, name: '术语表', packages: '', enabled: false,
+        content: '预览正文', hasFullText: false, fullChars: 120,
+        previewTruncated: false } });
+      return JSON.stringify({ ok: true, msg: 'ok' });
+    };
+    document.querySelector('[data-sub="knowledge"]').click();
+    const row = document.querySelector('#kbList [data-kbid="7"]');
+    if (row) row.click();
+    const edit = document.querySelector('#sheetOpts .opt3[data-val="edit"]');
+    if (edit) edit.click();
+    out.hiddenEnabled = (document.getElementById('kbFEnabled') || {}).value;
+    const save = document.querySelector('#sheetOpts [data-kb-save]');
+    if (save) save.click();
+    const saves = window.__acts.filter(a => a.n === 'kb_update');
+    out.savedEnabled = saves.length ? saves[0].p.enabled : 'NO_SAVE';
+
+    // ---- K5: toggling updates both the visible switch and the chunk count.
+    window.__fresh({
+      kb: { count: 1, enabled: 1, chunks: 2 },
+      knowledgeList: [{ id: 7, name: '术语表', packages: '', chars: 120,
+                        enabled: true }]
+    });
+    window.__acts = [];
+    window.QL.act = (n, p) => {
+      const pl = JSON.parse(p || '{}');
+      window.__acts.push({ n: n, p: pl });
+      if (n === 'kb_toggle') {
+        // Mirror what native does: the async rebuild drops the chunks.
+        window.__STATE.kb = { count: 1, enabled: 0, chunks: 0 };
+        window.__STATE.knowledgeList = [{ id: 7, name: '术语表',
+          packages: '', chars: 120, enabled: false }];
+        return JSON.stringify({ ok: true, msg: '' });
+      }
+      return orig(n, p);
+    };
+    document.querySelector('[data-sub="knowledge"]').click();
+    out.countBefore = window.__txt('kbOverviewCount');
+    const sw = document.querySelector('#kbList [data-sw="kb:7"]');
+    if (sw) sw.click();
+    out.countAfter = window.__txt('kbOverviewCount');
+    const sw2 = document.querySelector('#kbList [data-sw="kb:7"]');
+    out.switchOff = !!sw2 && !sw2.classList.contains('on');
+    out.toggleSent = window.__acts.some(a => a.n === 'kb_toggle');
+    window.QL.act = orig;
+    return out;
+  });
+  ok('v0.12.21 K3: editing a disabled library keeps it disabled',
+     k21.hiddenEnabled === '0' && k21.savedEnabled === false,
+     JSON.stringify({ hidden: k21.hiddenEnabled, saved: k21.savedEnabled }));
+  ok('v0.12.21 K5: toggling a library updates the chunk count',
+     /2 片段/.test(k21.countBefore) && /0 片段/.test(k21.countAfter) &&
+     k21.switchOff && k21.toggleSent, JSON.stringify(k21));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 

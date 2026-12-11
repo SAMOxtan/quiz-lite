@@ -434,6 +434,32 @@ chk("M2", "no dead JS branch for a hidden prototype control (S10)",
     "case 'themeBtn'" not in _b20)
 
 
+# -------------------------- v0.12.21 (disabled means disabled)
+_h21 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_q21 = _r16("../app/src/main/java/com/samo/quizlite/QuizController.java")
+_g21 = _r16("../app/src/main/java/com/samo/quizlite/KnowledgeGate.java")
+_b21 = _r16("../app/src/main/assets/webui/bridge.js")
+_l21 = _r16("../app/src/main/java/com/samo/quizlite/RagLabels.java")
+_rt21 = _r16("../tools/webui_runtime_check.js")
+chk("M3", "EVERY corpus-changing action goes through the same rebuild path (K1)",
+    'case "kb_toggle":' in _h21 and
+    "scheduleIndexRebuild();" in
+    _h21.split("private void applySideEffects(")[1]
+    .split('case "kb_toggle":')[1].split("break;")[0])
+chk("M3", "a state change has a second line of defence at READ time (K2)",
+    "KnowledgeGate.keepEnabled(hits, KnowledgeStore.enabledDocIds(app))" in _q21 and
+    "public static List<RagHit> keepEnabled(" in _g21)
+chk("M3", "no second writer may silently flip a setting back on (K3)",
+    "enabled: true, importId:" not in _b21 and
+    "enabled: (byId('kbFEnabled') || {}).value !== '0'" in _b21)
+chk("M4", "wording never claims the opposite of the implementation (K4)",
+    "未绑定（不会进索引）" not in _l21 and
+    "未绑定包名（通用组，所有 App）" in _l21)
+chk("M4", "the complete disable/edit sequence is proven in a real browser (K3/K5)",
+    "v0.12.21 K3: editing a disabled library keeps it disabled" in _rt21 and
+    "v0.12.21 K5: toggling a library updates the chunk count" in _rt21)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

@@ -291,6 +291,19 @@ public class KnowledgeStore extends SQLiteOpenHelper {
 
     public List<Entry> listEnabled() { return query("enabled=1"); }
 
+    /** v0.12.21: docIds ("kb<entryId>") that retrieval is allowed to serve.
+        Read fresh on every answer so a toggle takes effect immediately. */
+    public static java.util.Set<String> enabledDocIds(Context c) {
+        KnowledgeStore store = new KnowledgeStore(c);
+        try {
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (Entry e : store.listEnabled()) out.add("kb" + e.id);
+            return out;
+        } finally {
+            try { store.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     private List<Entry> query(String selection) {
         Cursor c = getReadableDatabase().query(
                 TABLE, COLS, selection, null, null, null,
