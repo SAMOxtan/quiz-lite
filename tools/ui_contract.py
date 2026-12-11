@@ -431,22 +431,26 @@ check("R.drawable.bg_answer" in ui_java and "d.mutate()" in ui_java
       and "setAlpha(" in ui_java,
       "answerCardSurface must be token-based, mutated, and apply opacity")
 
-prev = read("app/src/main/java/com/samo/quizlite/OverlayPreview.java")
-card_seg = prev[prev.index("public static LinearLayout createCard"):
-                prev.index("public static void applyAlpha")]
-for tok in ("Ui.answerCardSurface(c, alpha)", "R.color.answer_title",
+# v0.12.14 P8: OverlayPreview no longer owns a SECOND card builder (or a
+# second WindowManager). Assert the tokens on QuizOverlay.buildWindow(), the
+# ONLY place a real answer card is constructed.
+prev28 = read("app/src/main/java/com/samo/quizlite/OverlayPreview.java")
+card_seg28 = ov.split("private void buildWindow()")[1].split("\n    private void ")[0]
+for tok in ("Ui.answerCardSurface(context, alpha)", "R.color.answer_title",
             "R.color.answer_text"):
-    check(tok in card_seg, "preview card must share the real card: " + tok)
-check("R.drawable.bg_chip" in prev and "Ui.color(c, R.color.accent)" in prev,
+    check(tok in card_seg28, "the ONE answer card must share the tokens: " + tok)
+check("R.drawable.bg_chip" in ov and "Ui.color(context, R.color.accent)" in ov,
       "answer-card buttons must use the shared chip surface and accent ink")
-for bad in ("cardColor(", "setShadowLayer", "Color.WHITE",
-            "0x33, 255, 255, 255", "density", "(int) (14"):
-    check(bad not in card_seg, "preview card still hand-draws geometry: " + bad)
-check("R.dimen.answer_pad_h" in card_seg and "R.dimen.answer_pad_v" in card_seg
-      and "R.dimen.answer_elevation" in card_seg,
-      "preview card padding/elevation must be the SAME tokens as the real card")
-check("Ui.answerCardSurface(card.getContext(), alpha)" in prev,
-      "applyAlpha() must use the same surface (live opacity slider)")
+for bad in ("cardColor(", "Color.WHITE", "0x33, 255, 255, 255", "(int) (14"):
+    check(bad not in card_seg28, "answer card still hand-draws geometry: " + bad)
+check("R.dimen.answer_pad_h" in card_seg28 and "R.dimen.answer_pad_v" in card_seg28
+      and "R.dimen.answer_elevation" in card_seg28,
+      "answer card padding/elevation must come from the shared tokens")
+check("WindowManager" not in prev28 and "TYPE_APPLICATION_OVERLAY" not in prev28
+      and "public OverlayPreview(" not in prev28,
+      "OverlayPreview must NOT own a second floating-window implementation")
+check("Style" in prev28 and "createTrigger(" in prev28,
+      "OverlayPreview keeps only the shared Style + trigger factory")
 check("Ui.answerCardSurface(context, alpha)" in ov and
       "root.setBackground(Ui.answerCardSurface(context, alpha))" in ov,
       "the REAL card must apply the user's opacity on every show()")
@@ -905,9 +909,25 @@ check("prefs.setTriggerAlpha(v);" in hy and "prefs.setOverlayAlpha(v);" in hy,
       "alpha must write BOTH answer-card and trigger alpha")
 check('case "apply_appearance":' in hy and "QuizController.rebuildOverlay(app);" in hy,
       "an explicit refresh action must still rebuild the long-lived overlay")
-check('case "alpha": case "setting": case "accent":' in hy
-      and 'case "accent_custom":' in hy,
-      "EVERY appearance action must rebuild the overlay automatically")
+# P3: a file-level "does this string appear anywhere" check passed even
+# after the behaviour was refactored away. Assert each case's OWN body.
+def side_case_body(src, label):
+    i = src.index('case "' + label + '":')
+    j = src.find('\n            case "', i + 10)
+    k = src.find('\n            default:', i)
+    ends = [x for x in (j, k) if x > 0]
+    return src[i:min(ends)] if ends else src[i:]
+
+for _lbl in ("appearance", "alpha", "setting", "accent", "accent_custom"):
+    _body = side_case_body(hy, _lbl)
+    check("scheduleOverlayRebuild();" in _body
+          or "QuizController.onSettingsChanged(app);" in _body,
+          "P3: appearance case %s must actually refresh the overlay state" % _lbl)
+check("scheduleOverlayRebuild();" in side_case_body(hy, "appearance"),
+      "P3: appearance must use the debounced rebuild path")
+check("QuizController.onSettingsChanged(app);" in side_case_body(hy, "setting")
+      and "scheduleOverlayRebuild();" not in side_case_body(hy, "setting"),
+      "P3: a timeout/auto-dismiss edit must NOT tear down the whole window")
 check('id="applyAppearance"' not in des and "applyAppearance" not in j3,
       "the apply button must be GONE: changes are live")
 for tok in ("an.style.opacity", "tr.style.opacity", "tr.style.width",
@@ -1320,8 +1340,9 @@ check('id="applyAppearance"' not in des19 and "applyAppearance" not in j19,
       "the apply button must be gone")
 check("所有改动实时写入并立即刷新悬浮按钮与答案卡" in des19,
       "the UI must state that changes are live")
-check('case "accent_custom":' in hy19 and 'QuizController.rebuildOverlay(app);' in hy19,
-      "every appearance action rebuilds the overlay on write")
+check("QuizController.onSettingsChanged(app);" in side_case_body(hy19, "alpha")
+      and "scheduleOverlayRebuild();" in side_case_body(hy19, "appearance"),
+      "every appearance action refreshes overlay state on write; only appearance rebuilds")
 
 # #7: connection settings
 check('textarea class="input" id="fPrompt"' in des19,
@@ -1807,6 +1828,80 @@ check("MoonseekIndex.get(app).status()" in h27
       "state() must call status() exactly ONCE")
 check("scheduleOverlayRebuild();" in h27 and "postDelayed(pendingOverlayRebuild, 120)" in h27,
       "floating-window rebuilds must be coalesced across slider ticks")
+# ------------------------------- 28. v0.12.14 FLOATING ANSWER CARD
+# Full static audit of the 8 issues reported for the cross-app overlay.
+h28 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+qc28 = read("app/src/main/java/com/samo/quizlite/QuizController.java")
+qo28 = read("app/src/main/java/com/samo/quizlite/QuizOverlay.java")
+
+# P1 -- a delayed rebuild must die with the Activity
+check("destroyed = true;" in h28
+      and "uiHandler.removeCallbacksAndMessages(null)" in h28
+      and "if (destroyed) return;" in h28
+      and "pendingOverlayRebuild = null;" in h28,
+      "P1: shutdown() must cancel the delayed overlay rebuild")
+check("!activity.isFinishing() && !activity.isDestroyed()" in h28,
+      "P1: a late rebuild must not touch a destroyed Activity window")
+
+# P2 -- ONE rebuild path for every appearance write
+check('return "open_permission".equals(name);' in h28
+      and '"appearance".equals(name)' not in h28.split("needsMain")[1].split("}")[0],
+      "P2: appearance must not take the synchronous UI-thread hop")
+check("scheduleOverlayRebuild();" in side_case_body(h28, "appearance"),
+      "P2: appearance uses the SAME debounced path as the other writes")
+
+# P4 -- synchronized lazy init; never write into a retired overlay
+check("private static synchronized QuizOverlay ensureOverlay" in qc28
+      and "private static synchronized QuizPrefs ensurePrefs" in qc28
+      and "private static synchronized void applyTriggerButton" in qc28
+      and "static synchronized void rebuildOverlay" in qc28,
+      "P4: every overlay/prefs lazy init must share ONE class lock")
+check(qc28.count("if (overlay == null) overlay = new QuizOverlay(app);") == 1
+      and qc28.count("if (prefs == null) prefs = new QuizPrefs(app);") == 1,
+      "P4: lazy init must exist in exactly ONE place")
+check("private static QuizOverlay currentCard()" in qc28
+      and "currentCard().update(answer, false);" in qc28
+      and "QuizOverlay card = overlay;" not in qc28,
+      "P4: an in-flight answer must use the CURRENT overlay instance")
+
+# P5 -- throttle + atomic Future swap
+check("AtomicLong lastTriggerAt" in qc28 and "TRIGGER_THROTTLE_MS" in qc28
+      and "lastTriggerAt.compareAndSet(prev, now)" in qc28
+      and 'Log.d(TAG, "trigger throttled' in qc28,
+      "P5: all trigger sources must share one throttle")
+check("Future<?> task = executor.submit" in qc28
+      and "Future<?> old = running.getAndSet(task);" in qc28
+      and "running.getAndSet(null)" not in qc28,
+      "P5: the Future swap must be atomic")
+
+# P6 -- only a Context change rebuilds the window
+check("QuizController.onSettingsChanged(app);" in side_case_body(h28, "setting")
+      and "scheduleOverlayRebuild();" not in side_case_body(h28, "setting")
+      and "scheduleOverlayRebuild();" not in side_case_body(h28, "alpha"),
+      "P6: timeout / auto_dismiss / alpha must not destroy the answer card")
+check("triggerStyleKey" in qo28 and "this.triggerStyle.key()" in qo28
+      and "removeTrigger()" in qo28,
+      "P6: a genuine trigger style change is still rebuilt by setTriggerButton")
+
+# P7 -- BOTH permission transitions refresh the live trigger
+_perm28 = h28[h28.index("boolean overlayGranted"):h28.index('put(o, "floatingTrigger"')]
+check(_perm28.count("QuizController.onSettingsChanged(app);") >= 2,
+      "P7: permission GRANT and REVOKE must BOTH refresh the trigger")
+
+# P8 -- one window implementation, one wrap, no dead SDK branch
+check("WindowManager" not in read(
+      "app/src/main/java/com/samo/quizlite/OverlayPreview.java")
+      and "new OverlayPreview(" not in read(
+      "app/src/main/java/com/samo/quizlite/QuizOverlay.java"),
+      "P8: exactly ONE class may own a floating window")
+check("ThemeAppearance.wrap" not in qc28.split(
+      "static synchronized void rebuildOverlay")[1][:400],
+      "P8: rebuildOverlay must not wrap the Context twice")
+check("return Settings.canDrawOverlays(context);" in qo28
+      and "SDK_INT < Build.VERSION_CODES.M" not in qo28,
+      "P8: drop the unreachable pre-M branch (minSdk 26)")
+
+
 
 # checks instead of letting the total masquerade as quality.
 def proof_breakdown():

@@ -64,19 +64,30 @@ public final class HybridBridge {
     private final android.os.Handler uiHandler =
             new android.os.Handler(Looper.getMainLooper());
     private Runnable pendingOverlayRebuild = null;
+    /** P1: a pending 120 ms rebuild used to outlive the Activity and re-show
+        the trigger after the settings screen was destroyed. */
+    private volatile boolean destroyed = false;
 
+    /** P2/P6: the ONLY path that tears down + recreates the long-lived
+        SYSTEM_ALERT_WINDOW. Coalesced to one rebuild per gesture and guarded
+        by destroyed, so a late callback can never resurrect a dead window. */
     private void scheduleOverlayRebuild() {
         if (pendingOverlayRebuild != null) {
             uiHandler.removeCallbacks(pendingOverlayRebuild);
         }
         pendingOverlayRebuild = () -> {
+            pendingOverlayRebuild = null;
+            if (destroyed) return;
             try {
                 QuizController.rebuildOverlay(app);
                 QuizController.onSettingsChanged(app);
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    ThemeColors.applySystemBarAppearance(activity.getWindow(),
+                            ThemeAppearance.isDark(app));
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "overlay rebuild", t);
             }
-            pendingOverlayRebuild = null;
         };
         uiHandler.postDelayed(pendingOverlayRebuild, 120);
     }
@@ -232,7 +243,11 @@ public final class HybridBridge {
                 p.setFloatingTriggerEnabled(false);
                 p.setTriggerPendingAutoEnable(true);
                 floating = false;
-                Log.i(TAG, "overlay permission missing -> floating trigger forced off");
+                // P7: the GRANT branch called onSettingsChanged, the REVOKE
+                // branch did not. A live button stayed on screen until the ROM
+                // reclaimed it. Remove it through the same path.
+                QuizController.onSettingsChanged(app);
+                Log.i(TAG, "overlay permission missing -> floating trigger removed");
             } else if (overlayGranted && p.isTriggerPendingAutoEnable()) {
                 p.setFloatingTriggerEnabled(true);
                 p.setTriggerPendingAutoEnable(false);
@@ -445,7 +460,10 @@ public final class HybridBridge {
 
     /** Only these dispatch paths call startActivity / touch the Activity window. */
     private static boolean needsMain(String name) {
-        return "open_permission".equals(name) || "appearance".equals(name);
+        // P2: appearance no longer hops here -- its window work goes through
+        // the debounced main-looper Runnable above. Only startActivity needs
+        // the Activity on the calling side.
+        return "open_permission".equals(name);
     }
 
     /** Settings written by the WebUI must reach the NATIVE floating windows too.
@@ -454,11 +472,13 @@ public final class HybridBridge {
     private JSONObject dispatchAndApply(String name, JSONObject p) {
         JSONObject r = dispatch(name, p);
         if (r.optBoolean("ok", false)) {
+            // P6: side effects need the payload so `setting` can distinguish
+            // a timeout change (no View involved) from a trigger style change.
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                applySideEffects(name);
+                applySideEffects(name, p);
             } else {
                 activity.runOnUiThread(() -> {
-                    try { applySideEffects(name); }
+                    try { applySideEffects(name, p); }
                     catch (Throwable t) { Log.w(TAG, "side effect " + name, t); }
                 });
             }
@@ -518,21 +538,22 @@ public final class HybridBridge {
         return x.find() ? Integer.parseInt(x.group(1)) : 0;
     }
 
-    private void applySideEffects(String name) {
+    private void applySideEffects(String name, JSONObject p) {
         try {
             switch (name) {
                 case "appearance":
-                    // Rebuild the cross-app card/trigger with the new wrapped
-                    // Context, and keep the status-bar icons readable.
-                    QuizController.rebuildOverlay(app);
-                    ThemeColors.applySystemBarAppearance(activity.getWindow(),
-                            ThemeAppearance.isDark(app));
+                    // P2: SAME debounced path as every other appearance write.
+                    scheduleOverlayRebuild();
                     break;
                 case "alpha": case "setting": case "accent":
                 case "accent_custom":
-                    // These change the bubble's geometry/colour. One rebuild
-                    // per gesture, not one per slider tick (INP).
-                    scheduleOverlayRebuild();
+                    // P6: only a Context (dark/light) change needs a full
+                    // window rebuild. QuizOverlay.setTriggerButton() already
+                    // rebuilds the button on a genuine styleKey change, and
+                    // show() already reapplies alpha. Tearing down the whole
+                    // window for a timeout / auto-dismiss edit also deleted a
+                    // visible answer card for no reason.
+                    QuizController.onSettingsChanged(app);
                     break;
                 case "toggle":
                 case "config_save": case "config_active": case "config_delete":
@@ -1549,5 +1570,13 @@ public final class HybridBridge {
         Log.i(TAG, msg == null ? "" : msg);
     }
 
-    public void shutdown() { io.shutdownNow(); }
+    public void shutdown() {
+        // P1: cancel the delayed overlay rebuild AND mark the bridge dead so
+        // an already-dispatched Runnable cannot rebuild a window after the
+        // Activity is gone. Also stops holding the Activity reference.
+        destroyed = true;
+        uiHandler.removeCallbacksAndMessages(null);
+        pendingOverlayRebuild = null;
+        io.shutdownNow();
+    }
 }

@@ -246,6 +246,33 @@ def main():
         "if (ok) { toast(msg || '已完成'); return; }" in b)
     rec("CONTROLS", "refresh coalescing + memoised heavy DOM",
         "function scheduleRefresh()" in b and "changed('lists'" in b)
+    # -------------------------- v0.12.14 floating answer card
+    # `read` is a local SET of state fields in main(); use explicit file reads.
+    _qc28 = open(os.path.join(JAVA, "QuizController.java"), encoding="utf-8").read()
+    _qo28 = open(os.path.join(JAVA, "QuizOverlay.java"), encoding="utf-8").read()
+    _op28 = open(os.path.join(JAVA, "OverlayPreview.java"), encoding="utf-8").read()
+    rec("STATE", "shutdown cancels the delayed overlay rebuild (P1)",
+        "destroyed = true;" in h and
+        "uiHandler.removeCallbacksAndMessages(null)" in h and
+        "if (destroyed) return;" in h)
+    rec("STATE", "appearance uses the ONE debounced rebuild path (P2)",
+        'return "open_permission".equals(name);' in h and
+        "scheduleOverlayRebuild();" in h)
+    rec("ACTIONS", "overlay lazy init is synchronized (P4)",
+        "private static synchronized QuizOverlay ensureOverlay" in _qc28)
+    rec("ACTIONS", "trigger is throttled and Future swap is atomic (P5)",
+        "AtomicLong lastTriggerAt" in _qc28 and
+        "running.getAndSet(task);" in _qc28)
+    rec("STATE", "timeout edits do not tear down the window (P6)",
+        "applySideEffects(String name, JSONObject p)" in h and
+        'case "alpha": case "setting": case "accent":' in h)
+    rec("STATE", "permission revoke removes the live trigger (P7)",
+        h[h.index("boolean overlayGranted"):h.index('put(o, "floatingTrigger"')].count(
+            "QuizController.onSettingsChanged(app);") >= 2)
+    rec("CONTROLS", "exactly ONE floating window implementation (P8)",
+        "WindowManager" not in _op28 and
+        "SDK_INT < Build.VERSION_CODES.M" not in _qo28)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)

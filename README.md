@@ -1,3 +1,20 @@
+> **v0.12.14（2026-12-11）· 悬浮答题框 8 处问题全部修复**
+>
+> 上一轮只读审出的 P1–P8 全部处理，其中 **P1 是我在 v0.12.13 做 INP 优化时自己引入的回归**。
+>
+> - **P1（回归）**：`shutdown()` 原先只 `io.shutdownNow()`，120ms 防抖 Runnable 持有 Activity。拖完滑块立刻退出设置页，页面销毁后仍会 `rebuildOverlay` 把悬浮按钮重新拉起。现在 `destroyed` 标志 + `removeCallbacksAndMessages(null)`，Runnable 里还会检查 `isFinishing/isDestroyed`。
+> - **P2**：`appearance` 原本走 `needsMain` 立即重建、其它外观走 120ms 防抖，两条路径会重复重建并连答案卡一起 hide。现在统一走防抖；`needsMain` 只剩 `open_permission`。
+> - **P3（护栏失效）**：契约里两条「EVERY appearance action must rebuild」只做**文件级字符串存在检查**，重构成防抖后照样 880 条全绿。已改成**逐 case 提取 body** 的结构化断言，锁住"每个外观动作到底调了什么"。
+> - **P4**：`applyTriggerButton` / lazy init 全部收进**同一把类锁**（`ensureOverlay` / `ensurePrefs`），消灭 check-then-act 竞态下的双窗口；`runOnce` 不再把 `overlay` 快照进局部变量，答案回来时通过 `currentCard()` 读**当前**实例——`rebuildOverlay` 换实例后答案不会再写进已被移除的窗口。
+> - **P5**：`trigger()` 全局 600ms 节流（悬浮按钮 / 音量键 / 通知 / receiver 同源），`running` 改为**原子** `getAndSet(task)` + cancel old；快速双击不再发两次请求、不再互相覆盖答案。
+> - **P6**：`applySideEffects` 现在接收 payload。**只有 `appearance`（Context 明暗变化）才重建长生命周期窗口**；`timeout` / `auto_dismiss` / `alpha` / `accent` 只走 `onSettingsChanged`——按钮样式真变时 `setTriggerButton` 的 `styleKey` 本来就会重建按钮，`show()` 本来就会重贴透明度，销毁整窗纯属多余且会删掉正在显示的答案卡。
+> - **P7**：权限**撤销**分支补上 `onSettingsChanged`，和授予分支对称；从系统权限页返回时已显示的按钮会主动移除，不再靠 ROM 回收。
+> - **P8**：删除 `OverlayPreview` 里 **450 → 89 行**的整套死窗口实现（构造器 / 自己的 WindowManager / show / hide / 拖动 / 自动消失 / 无人调用的 `createCard`、`applyAlpha`、`applyTriggerStyle`），只保留真正在用的 `Style` + `createTrigger`；`QuizController.rebuildOverlay` 去掉重复的 `ThemeAppearance.wrap`（构造里已 wrap）；`canDraw()` 删掉 minSdk 26 下永不成立的 `SDK_INT < M` 分支。卡片 token 断言迁移到**唯一**的真实构建处 `QuizOverlay.buildWindow()`。
+>
+> - **验证**：契约新增 §28（8 组结构化不变量）+ 表面审计 +7 条；preflight / 契约 / 表面审计 / 举一反三 / 安全闸门 / 两套引擎冒烟 / 真实 Chromium 全绿；`versionCode 46 / versionName 0.12.14`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：CI 的 AOSP 模拟器**没有授 `SYSTEM_ALERT_WINDOW`**，logcat 只有 WebUI/引擎证据，覆盖不到悬浮窗的 addView / 点击 / 拖动 / 权限切换。真机 BRA-AL00 请按上一轮那四步复验。B 类仍未动。本次附带的三个链接（Maven Central / ima skills zip / Aether）解析服务仍失败，未纳入依据。
+>
 > **v0.12.13（2026-12-11）· 导入自动索引 / 简洁完成态 / 点击链路性能优化**
 >
 > 三条真机反馈一次处理，联网核对了 Android Developers「`addJavascriptInterface` 同步阻塞 JS」、Material 3 进度指示器（<200ms 不显示、完成态不常驻）、NN/g 0.1/1/10s 三档与 INP（>50ms 长任务拆分、避免强制同步布局、批量 DOM 写）。

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** trigger -> read foreground screen -> ask the configured endpoint -> show a small card. */
@@ -22,27 +23,50 @@ public final class QuizController {
     private static volatile QuizPrefs prefs;
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final AtomicReference<Future<?>> running = new AtomicReference<>();
+    /** P5: one throttle for ALL trigger sources (floating button + volume key
+        + notification + receiver). A double tap used to start two runOnce()
+        jobs that raced over the same answer card and duplicated the request. */
+    private static final AtomicLong lastTriggerAt = new AtomicLong(0L);
+    private static final long TRIGGER_THROTTLE_MS = 600L;
 
     private QuizController() {}
 
     static synchronized void attach(QuizAccessibilityService s) {
         service = s;
         Context app = s.getApplicationContext();
-        if (overlay == null) overlay = new QuizOverlay(app);
-        if (prefs == null) prefs = new QuizPrefs(app);
-        QuizNotifier.refresh(app, prefs.isEnabled());
+        QuizPrefs q = ensurePrefs(app);
+        ensureOverlay(app);
+        QuizNotifier.refresh(app, q.isEnabled());
         applyTriggerButton(app);
     }
 
-    /** Bottom-right bubble lives in the app process, so it survives ROMs that silently
-     *  unbind the accessibility service: tapping it then explains what needs re-enabling. */
-    private static void applyTriggerButton(Context app) {
+    /** Bottom-right bubble lives in the app process, so it survives ROMs that
+     *  silently unbind the accessibility service. P4: attach / trigger /
+     *  onSettingsChanged / onServiceReady / rebuildOverlay
+        can all reach here concurrently. ONE class lock makes the lazy init a
+        single check-then-act instead of a possible two QuizOverlay windows. */
+    private static synchronized QuizOverlay ensureOverlay(Context app) {
         if (overlay == null) overlay = new QuizOverlay(app);
+        return overlay;
+    }
+
+    private static synchronized QuizPrefs ensurePrefs(Context app) {
         if (prefs == null) prefs = new QuizPrefs(app);
-        boolean visible = prefs.isEnabled() && prefs.isFloatingTriggerEnabled();
-        overlay.setTriggerButton(visible,
+        return prefs;
+    }
+
+    /** P4: always read the CURRENT instance. rebuildOverlay() swaps `overlay`
+        while a network answer is in flight; writing into the retired instance
+        used to silently drop the answer (its window had been removed). */
+    private static QuizOverlay currentCard() { return overlay; }
+
+    private static synchronized void applyTriggerButton(Context app) {
+        QuizOverlay o = ensureOverlay(app);
+        QuizPrefs q = ensurePrefs(app);
+        boolean visible = q.isEnabled() && q.isFloatingTriggerEnabled();
+        o.setTriggerButton(visible,
                 () -> QuizController.trigger(app, "floating_button"),
-                OverlayPreview.Style.from(prefs.snapshot()));
+                OverlayPreview.Style.from(q.snapshot()));
     }
 
     static void detach(QuizAccessibilityService s) {
@@ -52,8 +76,8 @@ public final class QuizController {
     /** Called once the accessibility binding is live; keeps notification + bubble in sync. */
     public static void onServiceReady(Context context) {
         Context app = context.getApplicationContext();
-        if (prefs == null) prefs = new QuizPrefs(app);
-        QuizNotifier.refresh(app, prefs.isEnabled());
+        QuizPrefs q = ensurePrefs(app);
+        QuizNotifier.refresh(app, q.isEnabled());
         applyTriggerButton(app);
         Log.i(TAG, "accessibility service ready, volumeTrigger="
                 + prefs.isVolumeTriggerEnabled() + ", floatingTrigger="
@@ -62,17 +86,26 @@ public final class QuizController {
 
     public static void trigger(Context context, String source) {
         final Context app = context.getApplicationContext();
-        Log.d(TAG, "trigger from " + source);
-        if (overlay == null || prefs == null) {
-            // Called before the accessibility service was ever bound (e.g. from a receiver).
-            if (overlay == null) overlay = new QuizOverlay(app);
-            if (prefs == null) prefs = new QuizPrefs(app);
+        // P5: throttle BEFORE any work, across every trigger source.
+        long now = android.os.SystemClock.elapsedRealtime();
+        long prev = lastTriggerAt.get();
+        if (prev != 0L && now - prev < TRIGGER_THROTTLE_MS) {
+            Log.d(TAG, "trigger throttled from " + source);
+            return;
         }
+        if (!lastTriggerAt.compareAndSet(prev, now)) return;
+        Log.d(TAG, "trigger from " + source);
+        // P4: synchronized lazy init, safe when called from a receiver before
+        // the accessibility service was ever bound.
+        QuizOverlay o = ensureOverlay(app);
+        ensurePrefs(app);
         // Immediate, observable feedback: if this toast appears, the shortcut was received.
-        overlay.toast("已触发答题（" + source + "）");
-        Future<?> old = running.getAndSet(null);
+        o.toast("已触发答题（" + source + "）");
+        // P5: ATOMIC swap. The old getAndSet(null)+set() pair had a window
+        // where two callers both saw null and neither cancelled the other.
+        Future<?> task = executor.submit(() -> runOnce(app));
+        Future<?> old = running.getAndSet(task);
         if (old != null) old.cancel(true);
-        running.set(executor.submit(() -> runOnce(app)));
     }
 
     public static void dismiss() {
@@ -81,22 +114,21 @@ public final class QuizController {
 
     private static void runOnce(Context app) {
         final long started = System.currentTimeMillis();
-        QuizPrefs.Snapshot p = prefs.snapshot();
-        QuizOverlay card = overlay;
+        QuizPrefs.Snapshot p = ensurePrefs(app).snapshot();
         if (!p.enabled) {
-            card.toast("答题模式已停用，请到设置里勾选「启用答题模式」");
+            currentCard().toast("答题模式已停用，请到设置里勾选「启用答题模式」");
             return;
         }
-        if (!card.canDraw()) {
-            card.toast("答题需要「显示在其他应用上层」权限");
-            card.openPermissionSettings();
+        if (!currentCard().canDraw()) {
+            currentCard().toast("答题需要「显示在其他应用上层」权限");
+            currentCard().openPermissionSettings();
             return;
         }
         QuizAccessibilityService s = service;
         if (s == null) {
-            card.toast("未连接无障碍服务，请到系统设置里开启「轻答 · 屏幕读取」");
-            card.setSources("");
-            card.show("未连接到无障碍服务。请到 系统设置 → 无障碍 → 开启「轻答 · 屏幕读取」后重试。\n"
+            currentCard().toast("未连接无障碍服务，请到系统设置里开启「轻答 · 屏幕读取」");
+            currentCard().setSources("");
+            currentCard().show("未连接到无障碍服务。请到 系统设置 → 无障碍 → 开启「轻答 · 屏幕读取」后重试。\n"
                             + "注意：部分 ROM 在重启或省电优化后会关掉无障碍服务，需重新开启。",
                     false, p, actions(app));
             return;
@@ -111,16 +143,16 @@ public final class QuizController {
             screen = ScreenReader.read(s, p.maxChars, app.getPackageName(), rules);
         } catch (Throwable t) {
             String reason = "读屏失败：" + t.getMessage();
-            card.setSources("");
-            card.show(reason, false, p, actions(app));
+            currentCard().setSources("");
+            currentCard().show(reason, false, p, actions(app));
             record(app, p, "", "", "", false, reason, "", started);
             return;
         }
         if (screen.text.isEmpty()) {
             String reason = "这块屏幕没读到文字：可能是游戏 / 自绘界面 / 纯图片题，或该 App 屏蔽了无障碍读取。"
                     + "换个页面再试。";
-            card.setSources("");
-            card.show(reason, false, p, actions(app));
+            currentCard().setSources("");
+            currentCard().show(reason, false, p, actions(app));
             record(app, p, screen.packageName, "", "", false, "未读到界面文字", "", started);
             return;
         }
@@ -144,8 +176,8 @@ public final class QuizController {
         else if (!kb.error.isEmpty()) loading += kb.fallback
                 ? " · 检索引擎不可用，改用整段注入" : " · 检索引擎不可用";
         else if (p.knowledgeEnabled) loading += " · 未检索到相关资料";
-        card.setSources(kb.names);
-        card.show(loading + "，正在识别题目…", true, p, actions(app));
+        currentCard().setSources(kb.names);
+        currentCard().show(loading + "，正在识别题目…", true, p, actions(app));
 
         final String userPrompt = TextAggregator.buildUserPrompt(
                 screen.text, screen.packageName, screen.nodeCount, screen.truncated, kb.block);
@@ -159,7 +191,7 @@ public final class QuizController {
                         : "⚠ 本次未带资料作答（检索引擎不可用）：")
                         + kb.error + "\n\n" + answer;
             }
-            card.update(answer, false);
+            currentCard().update(answer, false);
             record(app, p, screen.packageName, screen.text, answer, true, "", kb.names, started);
         } catch (Throwable t) {
             String reason = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
@@ -180,7 +212,7 @@ public final class QuizController {
                                 + "测试用的是表单当前值，答题用的是已落盘的值。");
             }
             String finalText = diagnosis.toString();
-            card.update(finalText, false);
+            currentCard().update(finalText, false);
             record(app, p, screen.packageName, screen.text, "", false, finalText,
                     kb.names, started);
         }
@@ -312,8 +344,10 @@ public final class QuizController {
      * switch so the card, sources and trigger button use the new Context.
      */
     static synchronized void rebuildOverlay(Context context) {
+        // P8: QuizOverlay's constructor already applies the theme Context.
+        // Wrapping here too stacked two createConfigurationContext() layers.
         Context raw = context.getApplicationContext();
-        Context app = ThemeAppearance.wrap(raw == null ? context : raw);
+        Context app = raw == null ? context : raw;
         QuizOverlay old = overlay;
         if (old != null) {
             try { old.hide(); } catch (Throwable ignored) {}
@@ -326,8 +360,8 @@ public final class QuizController {
     /** Called by the WebUI / notification toggle after saving or changing settings. */
     public static void onSettingsChanged(Context context) {
         Context app = context.getApplicationContext();
-        if (prefs == null) prefs = new QuizPrefs(app);
-        QuizNotifier.refresh(app, prefs.isEnabled());
+        QuizPrefs q = ensurePrefs(app);
+        QuizNotifier.refresh(app, q.isEnabled());
         applyTriggerButton(app);
     }
 }

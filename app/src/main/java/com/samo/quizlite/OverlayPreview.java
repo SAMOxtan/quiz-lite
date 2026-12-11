@@ -2,40 +2,27 @@ package com.samo.quizlite;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
-import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 /**
- * What-you-see-is-what-you-get preview for the answer card, in two forms:
+ * Shared drawing primitives for the floating answer card.
  *
- *  1. Embedded preview inside the Settings card -- always available, no permission needed.
- *     Alpha / auto-dismiss / answer length update it live while the user edits the values.
- *  2. A real TYPE_APPLICATION_OVERLAY window ("查看真实悬浮效果") -- same colour, same
- *     bottom anchoring, same drag behaviour, same auto-dismiss, plus a demo trigger button
- *     that lifts above the card exactly like the real one. Needs the overlay permission.
- *
- * Both cards are built by createCard() so the preview can never drift from QuizOverlay's
- * look (same argb(alpha,16,18,26), 16dp corners, 13sp title, 14sp body, button row).
+ * v0.12.14 P8: this class USED TO own a second, complete overlay window
+ * implementation (constructor + show/hide + its own window manager + drag +
+ * auto-dismiss). Nothing ever called `new OverlayPreview(...)` --
+ * QuizOverlay is the ONLY real window. Keeping a dead second window made the
+ * two implementations drift and misled readers into fixing the wrong one.
+ * Only the pieces QuizOverlay actually uses remain: the immutable Style
+ * snapshot and the ONE "答" trigger factory.
  * Zero dependencies, pure platform widgets.
  */
 public final class OverlayPreview {
 
-    /** Snapshot of the four trigger-button knobs + card button text size. Shared by the
-     *  settings preview (form values) and QuizOverlay (saved values). */
+    /** Snapshot of the trigger-button knobs + card button text size. Shared by
+     *  the WebUI preview (form values) and QuizOverlay (saved values). */
     public static final class Style {
         public int sizeDp = TriggerStyle.SIZE_DEFAULT;
         public String shape = TriggerStyle.SHAPE_CIRCLE;
@@ -61,65 +48,10 @@ public final class OverlayPreview {
         }
     }
 
-    private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
-    private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
-
-    private final Context ctx;
-    private final WindowManager wm;
-    private final Handler main = new Handler(Looper.getMainLooper());
-
-    private LinearLayout card;
-    private WindowManager.LayoutParams cardParams;
-    private ScrollView scroller;
-    private TextView body;
-    private View trigger;
-    private WindowManager.LayoutParams triggerParams;
-    private int triggerDefaultY = -1;
-    private Runnable dismissTask;
-    private Runnable onGone;
-    private boolean longText = false;
-    private int screenH;
-    private Style style;
-
-    public OverlayPreview(Context context) {
-        Context app = context.getApplicationContext();
-        ctx = ThemeAppearance.wrap(app == null ? context : app);
-        wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-    }
-
-    public boolean canDraw() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx);
-    }
-
-    private int dp(int v) {
-        return (int) (v * ctx.getResources().getDisplayMetrics().density);
-    }
-
-    private int navBar() {
-        int id = ctx.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? ctx.getResources().getDimensionPixelSize(id) : dp(48);
-    }
-
-    private static TextView button(Context c, String label, Runnable onClick, boolean enabled,
-                                   int textSp) {
-        TextView t = new TextView(c);
-        t.setText(label);
-        t.setTextColor(Ui.color(c, R.color.accent));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, TriggerStyle.clampCardText(textSp));
-        int p = Ui.dimen(c, R.dimen.badge_pad_h);
-        int q = Ui.dimen(c, R.dimen.badge_pad_v);
-        t.setPadding(p, q, p, q);
-        t.setBackgroundResource(R.drawable.bg_chip);
-        t.setEnabled(enabled);
-        t.setAlpha(enabled ? 1f : 0.5f);
-        if (enabled && onClick != null) t.setOnClickListener(v -> onClick.run());
-        return t;
-    }
-
     /**
-     * The ONE place the round "答" button is drawn. QuizOverlay (real persistent button)
-     * and OverlayPreview (embedded + real demo) both call this, so a size / shape / colour
-     * change can never look different in the preview.
+     * The ONE place the round "答" button is drawn. QuizOverlay's persistent
+     * trigger calls this, so a size / shape / colour change can never look
+     * different from the preview.
      */
     public static TextView createTrigger(Context c, Style style, int brandRgb,
                                          Runnable onClick) {
@@ -153,298 +85,5 @@ public final class OverlayPreview {
         b.setContentDescription("立即答题");
         if (onClick != null) b.setOnClickListener(v -> onClick.run());
         return b;
-    }
-
-    /** Live-update an existing trigger view (background / text size) without rebuilding it. */
-    public static void applyTriggerStyle(TextView b, Style style, int brandRgb) {
-        if (b == null) return;
-        Context c = b.getContext();
-        int size = (int) (TriggerStyle.clampSize(style.sizeDp)
-                * c.getResources().getDisplayMetrics().density);
-        GradientDrawable bg = new GradientDrawable();
-        if (TriggerStyle.SHAPE_ROUNDED.equals(TriggerStyle.normaliseShape(style.shape))) {
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(size * 0.28f);
-        } else {
-            bg.setShape(GradientDrawable.OVAL);
-        }
-        bg.setColor(TriggerStyle.argb(style.colorMode, brandRgb,
-                style.customRgb, style.alpha));
-        bg.setStroke((int) (2 * c.getResources().getDisplayMetrics().density),
-                Color.argb(0xDD, 0xFF, 0xFF, 0xFF));
-        b.setBackground(bg);
-        int textSp = Math.round(18f * TriggerStyle.clampSize(style.sizeDp)
-                / TriggerStyle.SIZE_DEFAULT);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(13, Math.min(textSp, 26)));
-    }
-
-    /**
-     * Build the card view shared by both preview modes.
-     *
-     * @param interactive false = embedded (buttons are illustrations); true = real window
-     * @param onToggle    switches short/long sample answer (interactive only)
-     * @param onClose     closes the real preview (interactive only)
-     */
-    public static LinearLayout createCard(Context c, int alpha, String titleText,
-                                          String hintText, String bodyText,
-                                          boolean interactive,
-                                          Runnable onToggle, Runnable onClose,
-                                          View.OnTouchListener drag, int buttonTextSp) {
-        int padH = Ui.dimen(c, R.dimen.answer_pad_h);
-        int padV = Ui.dimen(c, R.dimen.answer_pad_v);
-        int gap = Ui.dimen(c, R.dimen.space_1);
-
-        LinearLayout card = new LinearLayout(c);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.answerCardSurface(c, alpha));
-        card.setPadding(padH, padV, padH, padV);
-        card.setElevation(Ui.dimen(c, R.dimen.answer_elevation));
-
-        TextView title = new TextView(c);
-        title.setText(titleText);
-        title.setTextColor(Ui.color(c, R.color.answer_title));
-        title.setTextSize(Ui.sp(c, R.dimen.text_label));
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        title.setPadding(0, 0, 0, Ui.dimen(c, R.dimen.answer_title_gap));
-        if (drag != null) title.setOnTouchListener(drag);
-        card.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        TextView hint = new TextView(c);
-        hint.setText(hintText);
-        hint.setTextColor(Ui.color(c, R.color.text_hint));
-        hint.setTextSize(Ui.sp(c, R.dimen.text_mini));
-        hint.setPadding(0, 0, 0, Ui.dimen(c, R.dimen.answer_hint_gap));
-        card.addView(hint, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        ScrollView scroll = new ScrollView(c);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                MATCH, Ui.dimen(c, R.dimen.answer_scroll_height)));
-        scroll.setVerticalScrollBarEnabled(true);
-        TextView bodyView = new TextView(c);
-        bodyView.setText(bodyText);
-        bodyView.setTextColor(Ui.color(c, R.color.answer_text));
-        bodyView.setTextSize(Ui.sp(c, R.dimen.answer_body_size));
-        bodyView.setLineSpacing(Ui.dimen(c, R.dimen.badge_pad_v), 1f);
-        scroll.addView(bodyView, new LinearLayout.LayoutParams(MATCH, WRAP));
-        card.addView(scroll);
-
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, gap, 0, 0);
-        // Same button row as the real answer card, plus a length switch in the real preview.
-        int ts = TriggerStyle.clampCardText(buttonTextSp);
-        row.addView(button(c, "复制", null, interactive, ts));
-        row.addView(button(c, "重答", null, interactive, ts));
-        row.addView(button(c, "历史", null, interactive, ts));
-        if (interactive) {
-            row.addView(button(c, "短/长", onToggle, true, ts));
-            row.addView(button(c, "关闭预览", onClose, true, ts));
-        } else {
-            row.addView(button(c, "设置", null, false, ts));
-        }
-        View spacer = new View(c);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        row.addView(spacer);
-        row.addView(button(c, "×", interactive ? onClose : null, interactive, ts));
-        card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        Ui.normalizeTextMetrics(card);
-        return card;
-    }
-
-    /** Change the card background without rebuilding the window (live alpha slider). */
-    public static void applyAlpha(View card, int alpha) {
-        if (card == null) return;
-        Context c = card.getContext();
-        card.setBackground(Ui.answerCardSurface(card.getContext(), alpha));
-    }
-    // ---------------------------------------------------------------- real overlay preview
-
-    public void show(int alpha, int seconds, boolean longText, Style style, Runnable onGone) {
-        // Hide any previous window FIRST; hide() consumes the old onGone callback.
-        hide();
-        this.onGone = onGone;
-        this.longText = longText;
-        this.style = style == null ? new Style() : style;
-        if (!canDraw()) return;
-
-        int margin = dp(12);
-        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-        screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-        int width = Math.min(screenW - margin * 2, dp(520));
-
-        View.OnTouchListener drag = dragListener();
-        card = createCard(ctx, alpha,
-                OverlayStyle.CARD_TITLE_PREVIEW,
-                OverlayStyle.dismissLabel(seconds),
-                OverlayStyle.sampleAnswer(longText),
-                true,
-                () -> toggleLength(seconds),
-                this::hide,
-                drag,
-                style.cardTextSp);
-
-        // Locate the body/scroller by position: title(0), hint(1), scroll(2), row(3).
-        scroller = (ScrollView) card.getChildAt(2);
-        body = (TextView) scroller.getChildAt(0);
-        fitBody(width);
-
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                width, WRAP,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        lp.x = 0;
-        lp.y = navBar() + dp(12);
-        try {
-            Ui.normalizeTextMetrics(card);
-            wm.addView(card, lp);
-            cardParams = lp;
-        } catch (Throwable t) {
-            toast("悬浮预览添加失败：请检查「显示在其他应用上层」权限");
-            card = null;
-            return;
-        }
-
-        buildTrigger();
-        liftTriggerAboveCard();
-        Motion.popIn(card, 0);
-        scheduleDismiss(seconds);
-    }
-
-    private void toggleLength(int seconds) {
-        longText = !longText;
-        if (body != null) {
-            body.setText(OverlayStyle.sampleAnswer(longText));
-            fitBody(cardParams == null ? dp(520) : cardParams.width);
-        }
-        UiToast.show(ctx, longText ? "已切换成长答案" : "已切换成短答案");
-        liftTriggerAboveCard();
-        scheduleDismiss(seconds);
-    }
-
-    private void buildTrigger() {
-        int sizePx = (int) (TriggerStyle.clampSize(style.sizeDp)
-                * ctx.getResources().getDisplayMetrics().density);
-        int brand = ThemeColors.resolve(ctx).center;
-
-        TextView b = createTrigger(ctx, style, brand,
-                () -> toast("这是预览：正式答题时点它会读取前台界面"));
-        b.setContentDescription("预览用的触发按钮示意");
-
-        triggerDefaultY = navBar() + dp(12);
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                sizePx, sizePx,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.x = dp(12);
-        lp.y = triggerDefaultY;
-        try {
-            wm.addView(b, lp);
-            trigger = b;
-            triggerParams = lp;
-        } catch (Throwable ignored) {}
-    }
-
-    /** Exact same avoidance as QuizOverlay: the round button sits above the card. */
-    private void liftTriggerAboveCard() {
-        if (trigger == null || card == null || triggerParams == null || cardParams == null) return;
-        card.post(() -> {
-            if (trigger == null || card == null || triggerParams == null) return;
-            int h = card.getHeight();
-            if (h <= 0) h = card.getMeasuredHeight();
-            int target = cardParams.y + h + dp(8);
-            if (triggerParams.y != target) {
-                triggerParams.y = target;
-                try { wm.updateViewLayout(trigger, triggerParams); } catch (Throwable ignored) {}
-            }
-        });
-    }
-
-    private View.OnTouchListener dragListener() {
-        return new View.OnTouchListener() {
-            int startY;
-            float touchY;
-
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                if (cardParams == null || card == null) return false;
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startY = cardParams.y;
-                        touchY = e.getRawY();
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        // BOTTOM gravity: y is the distance from the bottom edge.
-                        int dy = (int) (e.getRawY() - touchY);
-                        int next = startY - dy;
-                        cardParams.y = Math.max(dp(8),
-                                Math.min(next, Math.max(screenH - dp(100), dp(8))));
-                        try { wm.updateViewLayout(card, cardParams); } catch (Throwable ignored) {}
-                        liftTriggerAboveCard();
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-        };
-    }
-
-    private void fitBody(int width) {
-        if (scroller == null || body == null) return;
-        int spec = View.MeasureSpec.makeMeasureSpec(
-                Math.max(width - dp(28), dp(120)), View.MeasureSpec.EXACTLY);
-        body.measure(spec, View.MeasureSpec.UNSPECIFIED);
-        int max = (int) (screenH * 0.38f);
-        int wanted = body.getMeasuredHeight() + dp(4);
-        int h = Math.max(dp(48), Math.min(wanted, Math.max(max, dp(48))));
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) scroller.getLayoutParams();
-        if (lp.height != h) { lp.height = h; scroller.setLayoutParams(lp); }
-    }
-    private void scheduleDismiss(int seconds) {
-        cancelDismiss();
-        if (seconds <= 0) return;
-        dismissTask = this::hide;
-        main.postDelayed(dismissTask, seconds * 1000L);
-    }
-
-    private void cancelDismiss() {
-        if (dismissTask != null) main.removeCallbacks(dismissTask);
-        dismissTask = null;
-    }
-
-    public boolean isShowing() { return card != null; }
-
-    public void hide() {
-        cancelDismiss();
-        if (trigger != null) {
-            try { wm.removeViewImmediate(trigger); } catch (Throwable ignored) {}
-        }
-        if (card != null) {
-            try { wm.removeViewImmediate(card); } catch (Throwable ignored) {}
-        }
-        trigger = null;
-        triggerParams = null;
-        card = null;
-        cardParams = null;
-        scroller = null;
-        body = null;
-        if (onGone != null) {
-            Runnable r = onGone;
-            onGone = null;
-            main.post(r);
-        }
-    }
-
-    private void toast(String s) {
-        UiToast.show(ctx, s);
     }
 }

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -80,7 +79,8 @@ public class QuizOverlay {
     }
 
     public boolean canDraw() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context);
+        // P8: minSdk is 26, so the SDK_INT < M branch was unreachable.
+        return Settings.canDrawOverlays(context);
     }
 
     public void openPermissionSettings() {
@@ -165,6 +165,8 @@ public class QuizOverlay {
             Motion.press(v);
             if (onTriggerClick != null) onTriggerClick.run();
         });
+        // P5: QuizController.trigger() owns the global 600 ms throttle; no
+        // second, divergent throttle is needed here.
 
         triggerDefaultY = navigationBarHeight() + dp(12);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
