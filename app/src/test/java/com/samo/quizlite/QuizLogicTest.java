@@ -1066,7 +1066,9 @@ public class QuizLogicTest {
     public void geometryClampsBothWindowGravities() {
         // v0.12.18 R11/R4: answer card (CENTER_HORIZONTAL) and trigger
         // (BOTTOM|END) must use the SAME pure-JDK bounds policy.
-        assertEquals(0, TriggerGeometry.clampY(-999, 2400, 600, 24));
+        // clampY floors at `margin`, not 0: a bottom-anchored window must
+        // never sit flush against the screen edge.
+        assertEquals(24, TriggerGeometry.clampY(-999, 2400, 600, 24));
         assertEquals(2400 - 600 - 24, TriggerGeometry.clampY(99999, 2400, 600, 24));
         int lim = (1080 - 520) / 2 - 24;
         assertEquals(-lim, TriggerGeometry.clampCenterX(-99999, 1080, 520, 24));
