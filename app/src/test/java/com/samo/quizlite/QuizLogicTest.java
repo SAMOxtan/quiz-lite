@@ -1102,6 +1102,32 @@ public class QuizLogicTest {
     }
 
     @Test
+    public void trustSurvivesAnUnchangedSaveButNotAnEditedOne() {
+        // S3: v0.12.19 covered ONLY "test a form, then save it". Saving an
+        // already-verified profile without touching any connectivity field
+        // used to knock 生效中 back to 待验证.
+        String k = "p1|https://api.x/v1|model-a|sk-a|0";
+        assertTrue(ConnTrust.resolveTrust("", true, k, k));
+        assertTrue(ConnTrust.resolveTrust(k, false, "", k));   // fresh test
+        assertFalse(ConnTrust.resolveTrust("", false, k, k));  // never verified
+        // Any connectivity edit invalidates an existing verification.
+        assertFalse(ConnTrust.resolveTrust("", true, k,
+                "p1|https://api.x/v1|model-b|sk-a|0"));
+        assertFalse(ConnTrust.resolveTrust("", true, k,
+                "p1|https://api.x/v1|model-a|sk-b|0"));
+        assertFalse(ConnTrust.resolveTrust("", true, k,
+                "p1|https://api.x/v1|model-a|sk-a|1"));
+        // A stale probe for a DIFFERENT profile must not TRANSFER, but it
+        // also must not destroy a verification of an UNCHANGED profile:
+        // the user merely tested another form and never saved it.
+        assertTrue(ConnTrust.resolveTrust("p2|u|m|k|0", true, k, k));
+        // The same stale probe cannot rescue an ACTUALLY edited profile.
+        assertFalse(ConnTrust.resolveTrust("p2|u|m|k|0", true, k,
+                "p1|https://api.x/v1|model-b|sk-a|0"));
+        assertFalse(ConnTrust.resolveTrust("", true, null, k));
+    }
+
+    @Test
     public void filterRuleCodecRoundTrips() {
         List<FilterRule> list = new ArrayList<>();
         list.add(FilterRule.create(FilterRule.TEXT_REGEX, "com.foo",

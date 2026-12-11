@@ -26,7 +26,7 @@ function state(overrides) {
     ragTopKOptions: [3, 5, 8, 12], ruleTypes: [], suggestions: [],
     configComplete: false, connOk: false, connTested: false, hasApiKey: false,
     alpha: 217, autoDismiss: 20, triggerSize: 56, timeout: 30,
-    dismissLabel: '20 秒后自动收起', serviceEnabled: true, fileRecovery: '',
+    dismissLabel: '20 秒后自动收起', fileRecovery: '',
     enabled: true, knowledgeEnabled: true, filterEnabled: true,
     floatingTrigger: true, volumeTrigger: true,
     a11y: true, overlay: false,
@@ -1896,6 +1896,100 @@ function ok(name, cond, detail) {
      /待验证|未配置/.test(v19.before) && /生效中/.test(v19.after) &&
      /生效中/.test(v19.detailAfter) && /已保存/.test(v19.toast),
      JSON.stringify(v19));
+
+  // ---- 4g. v0.12.20: COMPLETE user-visible sequences -----------------
+  const s20 = await page.evaluate(() => {
+    const out = {};
+    const origAct = window.QL.act;
+    const origAsync = window.QL.actAsync;
+    const row = () => document.getElementById('saveRow');
+    const pill = () => window.__txt('modelPill');
+    const baseCfg = {
+      configComplete: true, connOk: false,
+      active: { id: 'p1', name: '默认配置', baseUrl: 'https://api.x/v1',
+                model: 'model-a', active: true },
+      configs: [{ id: 'p1', name: '默认配置', baseUrl: 'https://api.x/v1',
+                  model: 'model-a', active: true },
+                { id: 'p2', name: '本地', baseUrl: 'http://192.168.1.8:11434',
+                  model: 'qwen', active: false }]
+    };
+
+    // (a) a FAILED test must never reveal 保存.
+    window.__fresh(Object.assign({}, baseCfg));
+    document.getElementById('openConn').click();
+    window.QL.actAsync = (n, p, id) => window.__ql_cb(id,
+      JSON.stringify({ ok: false, msg: 'HTTP 401' }));
+    document.getElementById('testConn').click();
+    out.failGate = row().hidden;
+    out.failResult = window.__txt('connResultT');
+
+    // (b) S4: a successful test opens the gate; picking a model from the
+    // REAL sheet option must retract it through the shared input path.
+    window.QL.actAsync = (n, p, id) => window.__ql_cb(id,
+      JSON.stringify({ ok: true, msg: '网关可达',
+                       models: ['model-a', 'model-b'] }));
+    document.getElementById('testConn').click();
+    out.beforePick = !row().hidden;
+    document.getElementById('fetchModels').click();
+    const opt = document.querySelector('#sheetOpts .opt3[data-val="model-b"]');
+    if (opt) { opt.click(); }
+    out.afterPick = row().hidden;
+    out.pickToast = window.__txt('toast');
+    document.getElementById('scrim').click();
+    window.QL.actAsync = origAsync;
+
+    // (c) S3/native: saving WITHOUT any test stays 待验证 (no lying strip).
+    window.__fresh(Object.assign({}, baseCfg));
+    document.getElementById('openConn').click();
+    window.QL.act = (n, p) => n === 'config_save'
+      ? JSON.stringify({ ok: true, msg: '已保存' }) : origAct(n, p);
+    document.getElementById('saveEdit').click();
+    out.noTestPill = pill();
+    out.noTestToast = window.__txt('toast');
+
+    // (d) S3: saving an UNCHANGED, already-verified profile keeps 生效中.
+    // The fake native bridge mirrors ConnTrust.resolveTrust(empty probe,
+    // wasOk=true, same key) => true. The point of this case is that the JS
+    // refresh() actually repaints the service strip in the SAME frame.
+    window.__fresh(Object.assign({}, baseCfg, { connOk: true }));
+    window.QL.act = (n, p) => n === 'config_save'
+      ? JSON.stringify({ ok: true, msg: '已保存，配置已生效' }) : origAct(n, p);
+    document.getElementById('openConn').click();
+    document.getElementById('saveEdit').click();
+    out.unchangedPill = pill();
+    out.unchangedToast = window.__txt('toast');
+
+    // (e) switching the active profile must refresh the service strip.
+    window.__fresh(Object.assign({}, baseCfg, { connOk: true }));
+    window.QL.act = (n, p) => {
+      if (n === 'config_active') {
+        window.__STATE.active = { id: 'p2', name: '本地',
+          baseUrl: 'http://192.168.1.8:11434', model: 'qwen', active: true };
+        window.__STATE.connOk = false;
+        return JSON.stringify({ ok: true, msg: '' });
+      }
+      return origAct(n, p);
+    };
+    const radio = document.querySelector('[data-activate="p2"]');
+    if (radio) { radio.click(); }
+    out.afterSwitch = pill();
+    window.QL.act = origAct;
+    return out;
+  });
+  ok('v0.12.20 S9: a failed test never reveals 保存',
+     s20.failGate === true && /失败|获取失败/.test(s20.failResult),
+     JSON.stringify({ gate: s20.failGate, result: s20.failResult }));
+  ok('v0.12.20 S4: picking a model retracts 保存',
+     s20.beforePick === true && s20.afterPick === true &&
+     /重新测试连接/.test(s20.pickToast), JSON.stringify(s20));
+  ok('v0.12.20 S3: saving without a test stays 待验证',
+     /待验证/.test(s20.noTestPill) && /已保存/.test(s20.noTestToast),
+     JSON.stringify({ pill: s20.noTestPill, toast: s20.noTestToast }));
+  ok('v0.12.20 S3: an unchanged save keeps 生效中',
+     /生效中/.test(s20.unchangedPill) && /已保存/.test(s20.unchangedToast),
+     JSON.stringify({ pill: s20.unchangedPill, toast: s20.unchangedToast }));
+  ok('v0.12.20 S9: switching profile refreshes the service strip',
+     /待验证/.test(s20.afterSwitch), JSON.stringify({ pill: s20.afterSwitch }));
 
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));

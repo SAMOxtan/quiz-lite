@@ -405,6 +405,35 @@ chk("M2", "no fixed bottom bar remains in the shipped DOM",
     'id="saveEdit">保存<' in _sh19)
 
 
+# -------------------------- v0.12.20 S1..S10
+_r20 = _r16("../UI_RULES.md")
+_c20 = _r16("../app/src/main/java/com/samo/quizlite/ConnTrust.java")
+_h20 = _r16("../app/src/main/java/com/samo/quizlite/HybridBridge.java")
+_b20 = _r16("../app/src/main/assets/webui/bridge.js")
+_t20 = _r16("../app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+chk("M1", "the living written spec must match what is shipped (S1)",
+    "不设固定底栏" in _r20 and "保存并启用" not in _r20 and
+    "规范与实现必须同批" in _r20)
+chk("M3", "a trust transition must cover EVERY path, not just the reported one (S3)",
+    "public static boolean resolveTrust(" in _c20 and
+    "wasOk && oldKey != null && oldKey.equals(savedKey)" in _c20 and
+    "trustSurvivesAnUnchangedSaveButNotAnEditedOne" in _t20)
+chk("M3", "every writer of a form value goes through the same invalidation (S4)",
+    "dispatchEvent(new Event('input'" in _b20 and
+    "请重新测试连接" in _b20)
+chk("M4", "no write-only flags, no zombie state fields (S5/S6)",
+    "ConnTrust.setTested" not in _h20 and
+    '"serviceEnabled"' not in _h20 and "serviceEnabled" not in _b20)
+chk("M4", "diagnostics never describe a retired implementation (S7)",
+    "先点「保存」再重试" not in _h20 and
+    "本次测试已使用当前表单里的 Key" in _h20)
+chk("M3", "a pending probe is scoped to ONE editing session (S8)",
+    "public static void clearProbe(" in _c20 and
+    _h20.count("ConnTrust.clearProbe(app);") == 3)
+chk("M2", "no dead JS branch for a hidden prototype control (S10)",
+    "case 'themeBtn'" not in _b20)
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

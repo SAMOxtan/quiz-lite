@@ -794,7 +794,7 @@
     if (fe) { payload.fullEndpoint = fe.classList.contains('on'); }
     actAsync('test_connection', payload, function (r) {
       // v0.12.19 #1: 保存 appears INLINE below the result, only on success.
-      // No fixed bottom bar, no 取消, no 保存并启用 wording.
+      // No fixed bottom bar, no 取消, and no misleading "enable" wording.
       show(byId('saveRow'), !!r.ok);
       t.textContent = r.ok ? '连接成功' : '获取失败，可手动填写';
       d.textContent = r.msg || ''; box.classList.toggle('err', !r.ok);
@@ -806,7 +806,16 @@
         setText('fetchHint', '已获取 ' + r.models.length + ' 个模型，点「获取列表」选择');
         if (pickModels) {
           openSheet('选择模型', opts(r.models.map(function (m) { return { value: m, label: m }; })),
-            function (v) { var el = byId('fModel'); if (el) { el.value = v; } toast('已填入 ' + v); });
+            function (v) {
+              var el = byId('fModel');
+              if (el) {
+                el.value = v;
+                // S4: model changed -> the previous test no longer describes
+                // this form. Go through the SAME invalidation path as typing.
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+              toast('已选模型 ' + v + '，请重新测试连接');
+            });
         } else {
           // 测试连接 = 只验证，不打断用户；告诉他列表已就绪即可。
           d.textContent = (d.textContent || '') + '\n获取到 ' + r.models.length +
@@ -1810,7 +1819,6 @@
         case 'dlgOk': var ok = dlgOk; closeOverlays(); if (ok) { ok(); } break;
         case 'dlgCancel': closeOverlays(); break;
         case 'scrim': closeOverlays(); break;
-        case 'themeBtn': window.__qlApplyTheme(!S.effectiveDark); break;
         default: break;
       }
     });

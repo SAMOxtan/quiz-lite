@@ -381,6 +381,29 @@ def main():
         b.count("['touchend', 'touchcancel']") >= 2 and
         b.count("show(byId('connResult'), false);") >= 2)
 
+    # -------------------------- v0.12.20 S1..S10
+    _c20 = open(os.path.join(JAVA, "ConnTrust.java"), encoding="utf-8").read()
+    _r20 = open(os.path.join(ROOT, "UI_RULES.md"), encoding="utf-8").read()
+    rec("STATE", "the written spec agrees with the shipped DOM (S1)",
+        "不设固定底栏" in _r20 and "保存并启用" not in _r20 and
+        "底部固定" not in _r20)
+    rec("ACTIONS", "trust transfer covers both the tested and unchanged paths (S3)",
+        "public static boolean resolveTrust(" in _c20 and
+        "resolveTrust(probe, wasOk, oldKey, savedKey)" in _c20)
+    rec("CONTROLS", "model picking uses the shared invalidation path (S4)",
+        "dispatchEvent(new Event('input'" in b and
+        "请重新测试连接" in b)
+    rec("STATE", "no write-only trust flag or zombie state field (S5/S6)",
+        "ConnTrust.setTested" not in h and
+        '"serviceEnabled"' not in h and "serviceEnabled" not in b)
+    rec("ACTIONS", "401 diagnosis describes the current probe (S7)",
+        "先点「保存」再重试" not in h and
+        "本次测试已使用当前表单里的 Key" in h)
+    rec("STATE", "a probe is cleared when the editing target changes (S8)",
+        h.count("ConnTrust.clearProbe(app);") == 3)
+    rec("CONTROLS", "hidden demo controls have no dead JS branch (S10)",
+        "case 'themeBtn'" not in b)
+
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and
         "postDelayed(pendingOverlayRebuild, 120)" in h)

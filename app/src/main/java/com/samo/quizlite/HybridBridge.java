@@ -231,9 +231,6 @@ public final class HybridBridge {
             put(o, "autoDismiss", p.getAutoDismissSeconds());
             // R13: one shared label implementation (was JVM-tested, zero callers).
             put(o, "dismissLabel", OverlayStyle.dismissLabel(p.getAutoDismissSeconds()));
-            // R8: the global service switch was invisible to the WebUI, so a
-            // stale enabled=false made every "saved" toast a lie.
-            put(o, "serviceEnabled", p.isEnabled());
             // R2: a file result that survived a process recycle.
             put(o, "fileRecovery", p.fileRecovery());
             put(o, "triggerSize", p.getTriggerSizeDp());
@@ -707,7 +704,8 @@ public final class HybridBridge {
             }
             case "config_active": {
                 prefs.setActiveProfileId(str(p, "id", ""));
-                ConnTrust.setTested(app);
+                // S8: a test of the PREVIOUS form must not linger.
+                ConnTrust.clearProbe(app);
                 return result(true, "");
             }
             case "file_recovery_clear": {
@@ -742,6 +740,7 @@ public final class HybridBridge {
             }
             case "config_new": {
                 LlmProfile c = LlmProfile.defaults(LlmProfile.newId(), "新配置");
+                ConnTrust.clearProbe(app);
                 prefs.upsertProfile(c);
                 prefs.setActiveProfileId(c.id);
                 JSONObject r = result(true, "");
@@ -753,6 +752,7 @@ public final class HybridBridge {
                 String id = str(p, "id", "");
                 if (prefs.profileCount() <= 1) return result(false, "至少保留一套配置");
                 prefs.deleteProfile(id);
+                ConnTrust.clearProbe(app);
                 return result(true, "已删除");
             }
             case "kb_toggle": {
@@ -1577,7 +1577,6 @@ public final class HybridBridge {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 ConnTrust.mark(app, false, saved);
-                ConnTrust.setTested(app);
                 return result(false, diagnoseHttp(code, probe, urlText));
             }
             String body = readAll(conn.getInputStream());
@@ -1586,7 +1585,6 @@ public final class HybridBridge {
             // NOT turn green (it was never tested) -- no lying status strip.
             ConnTrust.mark(app, true, probe);
             ConnTrust.rememberProbe(app, probe);
-            ConnTrust.setTested(app);
             JSONObject o = result(true, unsavedProbe(p, saved)
                     ? "当前表单可连通；点「保存」后生效"
                     : "网关可达");
@@ -1598,7 +1596,6 @@ public final class HybridBridge {
             return o;
         } catch (Throwable t) {
             ConnTrust.mark(app, false, new QuizPrefs(app).activeProfile());
-            ConnTrust.setTested(app);
             String reason = t.getMessage() == null
                     ? t.getClass().getSimpleName() : t.getMessage();
             return result(false, "连接失败：" + reason
@@ -1673,7 +1670,7 @@ public final class HybridBridge {
         b.append("\n地址：").append(url);
         b.append("\n携带 Key：").append(maskKey(a.apiKey));
         if (code == 401 || code == 403) {
-            b.append("\n若刚改过 Key，先点「保存」再重试；本次测试用的是当前表单值");
+            b.append("\n本次测试已使用当前表单里的 Key；若仍被拒绝，请核对密钥或该网关是否放行此地址");
         }
         return b.toString();
     }

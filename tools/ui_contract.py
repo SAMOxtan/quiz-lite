@@ -298,6 +298,20 @@ for heading in ("五种页面骨架", "标准组件清单", "样式黑名单", "
 for skeleton in ("主壳页", "详情页", "列表页", "表单页", "弹层"):
     check(skeleton in rules, "UI_RULES.md is missing the %s skeleton" % skeleton)
 
+# S1: heading presence is NOT enough. UI_RULES.md calls itself the ONLY
+# written spec and the contract locks it, yet v0.12.19 left the retired
+# "底部固定「取消 / 保存并启用」双按钮" in it after deleting the component.
+# Anyone following the spec would have re-added the fixed bar. Assert the
+# CONTENT of the spec against the shipped DOM, not just its section names.
+check("保存并启用" not in rules and "底部固定" not in rules
+      and "取消 / 保存" not in rules,
+      "S1: the written spec must not describe a retired control")
+check("不设固定底栏" in rules and "仅在「测试连接」通过后出现" in rules
+      and "内联 `.btnrow`" in rules,
+      "S1: the written spec must describe the ACTUAL inline gated 保存 button")
+check("规范与实现必须同批" in rules,
+      "S1: the spec must record the drift lesson itself")
+
 all_layouts = sorted(glob.glob(os.path.join(ROOT, "app/src/main/res/layout/*.xml")))
 switch_rows = 0
 for p in all_layouts:
@@ -2095,15 +2109,20 @@ sh31 = read("app/src/main/assets/webui/index.html")
 ds31 = read("design/ui-v5.html")
 rt31 = read("tools/webui_runtime_check.js")
 
-# #1 -- 测试连接 and 获取列表 are TWO different actions (design baseline says so)
-check('$('#testConn').onclick = () => connTest(true);' in ds31
-      and "$('#fetchModels').onclick" in ds31
-      and "openSheet('fetch')" in ds31,
-      "#1: the design baseline separates test-connection from model picking")
+# S2: the OLD guard pinned three literals from the prototype's DEMO SCRIPT
+# (`$('#testConn').onclick = ...`, `openSheet('fetch')`). That script is
+# REMOVED by build_webui_asset.py and never shipped. Locking it = treating a
+# demo as the product spec, the exact v0.12.19 root cause. Assert the SHIPPED
+# behaviour and the prototype/shipped DOM agreement instead.
 check("case 'testConn': testConnection(false); break;" in b31
       and "case 'fetchModels': testConnection(true); break;" in b31
       and "case 'testConn': case 'fetchModels'" not in b31,
       "#1: bridge must NOT merge the two buttons into one handler")
+check('id="testConn"' in sh31 and 'id="fetchModels"' in sh31
+      and 'id="testConn"' in ds31 and 'id="fetchModels"' in ds31,
+      "S2: the two controls exist in BOTH the baseline and the shipped DOM")
+check("connTest(true)" not in b31 and "openSheet('fetch')" not in b31,
+      "S2: shipped behaviour is defined by bridge.js, not the demo script")
 check("function testConnection(pickModels)" in b31
       and "if (pickModels) {" in b31
       and "openSheet('选择模型'" in b31,
@@ -2244,7 +2263,8 @@ check('p.has("fullEndpoint")' in h32
       and ': profile.fullEndpoint;' in h32,
       "R7: an omitted key no longer silently resets 完整端点")
 check("prefs.setEnabled(true);" in h32
-      and 'put(o, "serviceEnabled", p.isEnabled());' in h32
+      # S6: serviceEnabled was a zombie field (written, never read).
+      and 'put(o, "serviceEnabled"' not in h32
       and "toast(r.msg || '已保存')" in b32,
       "R8: saving really enables; the toast uses native's real message")
 check(b32.count("show(byId('connResult'), false);") >= 2,
@@ -2338,14 +2358,100 @@ check("savebar" not in sh33 and "savebar" not in ds33
       "v0.12.19 #1: design baseline AND shipped asset have no fixed bar")
 check('id="saveEdit">保存<' in sh33,
       "v0.12.19 #1: the button label is 保存, not 保存并启用")
-check('点「保存」后生效' in h33 and '先点「保存」再重试' in h33
+# S7: the 401 hint used to tell the user to "save first, then retry" while
+# the very same line said the test used the current form values. That
+# described the PRE-v0.12.16 implementation. No diagnosis may tell the user
+# to save before retrying any more.
+check('点「保存」后生效' in h33 and '本次测试已使用当前表单里的 Key' in h33
+      and "先点「保存」再重试" not in h33
       and "点「保存并启用」后生效" not in h33,
-      "v0.12.19 #1: native wording no longer promises a retired button")
+      "S7: diagnostics describe the CURRENT probe, not a retired save step")
 
 # --- verification: the exact user-visible sequence must be a real browser case
 check("v0.12.19 #1: inline save gate" in rt33
       and "v0.12.19 #2: save turns the service strip green" in rt33,
       "v0.12.19: test OK -> inline 保存 -> save -> 生效中 is proven in Chromium")
+
+
+
+
+# ------------------------------- 34. v0.12.20 ANALOGUE SWEEP (S1..S10)
+c34 = read("app/src/main/java/com/samo/quizlite/ConnTrust.java")
+h34 = read("app/src/main/java/com/samo/quizlite/HybridBridge.java")
+b34 = read("app/src/main/assets/webui/bridge.js")
+b34c = re.sub(r"/\*.*?\*/", "", b34, flags=re.S)
+b34c = re.sub(r"(?m)^\s*//[^\n]*", "", b34c)
+r34 = read("UI_RULES.md")
+rt34 = read("tools/webui_runtime_check.js")
+t34 = read("app/src/test/java/com/samo/quizlite/QuizLogicTest.java")
+alljava34 = "\n".join(read("app/src/main/java/com/samo/quizlite/" + f)
+                      for f in os.listdir(os.path.join(ROOT,
+                          "app/src/main/java/com/samo/quizlite"))
+                      if f.endswith(".java"))
+
+# S1 -- the living spec agrees with the shipped DOM
+check("保存并启用" not in r34 and "底部固定" not in r34
+      and "不设固定底栏" in r34 and "仅在「测试连接」通过后出现" in r34,
+      "S1: UI_RULES.md (the only written spec) no longer describes a dead control")
+check("heading in rules" in open(os.path.abspath(__file__), encoding="utf-8").read(),
+      "S1: section-heading checks remain, but are no longer the ONLY check")
+
+# S2 -- no guard may lock a demo-only literal again
+# A literal scan would match this guard's own negative assertion, so look
+# for the DEMO-SCRIPT line itself (never shipped) rather than a bare token.
+check("$('#testConn').onclick = () => connTest(true);" not in
+      open(os.path.abspath(__file__), encoding="utf-8").read()
+      .split("34. v0.12.20")[0],
+      "S2: §31 no longer pins the prototype demo script's onclick literal")
+
+# S3 -- trust transfer covers BOTH paths
+check("public static boolean resolveTrust(" in c34
+      and "resolveTrust(probe, wasOk, oldKey, savedKey)" in c34
+      and "wasOk && oldKey != null && oldKey.equals(savedKey)" in c34,
+      "S3: an unchanged already-verified profile keeps its verification")
+check("trustSurvivesAnUnchangedSaveButNotAnEditedOne" in t34,
+      "S3: the two-path policy has a JVM test")
+check("v0.12.20 S3: an unchanged save keeps 生效中" in rt34,
+      "S3: proven as a complete user-visible sequence in Chromium")
+
+# S4 -- the model picker goes through the SAME invalidation path as typing
+check("dispatchEvent(new Event('input', { bubbles: true }))" in b34
+      and "已选模型 " in b34 and "请重新测试连接" in b34,
+      "S4: picking a model invalidates the previous test like any other edit")
+check("v0.12.20 S4: picking a model retracts 保存" in rt34,
+      "S4: proven in a real browser with a real sheet option click")
+
+# S5 -- no dead trust write survives
+check("ConnTrust.setTested" not in alljava34
+      and "public static void setTested" not in c34
+      and 'putBoolean("tested"' not in c34,
+      "S5: the write-only `tested` flag is gone from every Java file")
+
+# S6 -- no zombie state field
+check('"serviceEnabled"' not in h34 and "serviceEnabled" not in b34
+      and "serviceEnabled" not in rt34,
+      "S6: a state field must have a reader, or it must not be written")
+
+# S7 -- honest diagnosis
+check("先点「保存」再重试" not in h34
+      and "本次测试已使用当前表单里的 Key" in h34,
+      "S7: the 401 hint no longer describes the pre-v0.12.16 implementation")
+
+# S8 -- a probe belongs to one editing session
+check("public static void clearProbe(Context c)" in c34
+      and h34.count("ConnTrust.clearProbe(app);") == 3,
+      "S8: switching / creating / deleting a profile drops a stale probe")
+
+# S9 -- complete user-visible sequences are tested, not just static state
+for case34 in ("v0.12.20 S9: a failed test never reveals 保存",
+               "v0.12.20 S3: saving without a test stays 待验证",
+               "v0.12.20 S9: switching profile refreshes the service strip"):
+    check(case34 in rt34, "S9: real Chromium case present -> " + case34)
+
+# S10 -- no dead branch for a hidden prototype control
+check("case 'themeBtn'" not in b34c
+      and "themeBtn" in read("app/src/main/assets/webui/host.css"),
+      "S10: hidden demo controls have no unreachable JS branch")
 
 
 def proof_breakdown():

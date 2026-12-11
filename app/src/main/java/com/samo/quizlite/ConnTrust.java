@@ -48,8 +48,7 @@ public final class ConnTrust {
         try {
             SharedPreferences.Editor e = sp(c).edit()
                     .putBoolean("ok", ok)
-                    .putString("key", ok ? key(a) : "")
-                    .putBoolean("tested", true);
+                    .putString("key", ok ? key(a) : "");
             // A failed test also invalidates a pending form probe.
             if (!ok) { e.remove("probe_key"); }
             e.commit();
@@ -66,29 +65,47 @@ public final class ConnTrust {
         catch (Throwable t) { Log.w(TAG, "rememberProbe failed", t); }
     }
 
-    /** Transfer a successful form test onto the profile JUST saved.
-        Returns true only when the saved profile is byte-for-byte the form
-        that was tested. Pure policy is delegated to shouldAdopt() so the
-        rule itself is JVM-testable without an Android Context. */
+    /** Transfer a successful form test onto the profile JUST saved, OR keep
+        an existing verification when the saved connectivity fingerprint did
+        not change at all (e.g. the user only renamed the profile). */
     public static boolean adopt(Context c, LlmProfile saved) {
-        String tested;
-        try { tested = sp(c).getString("probe_key", ""); }
-        catch (Throwable t) { tested = ""; }
-        boolean ok = shouldAdopt(tested, key(saved));
-        mark(c, ok, saved);          // mark(false,...) also clears the probe
+        String probe, oldKey;
+        boolean wasOk;
+        try {
+            SharedPreferences p = sp(c);
+            probe = p.getString("probe_key", "");
+            oldKey = p.getString("key", "");
+            wasOk = p.getBoolean("ok", false);
+        } catch (Throwable t) {
+            probe = ""; oldKey = ""; wasOk = false;
+        }
+        String savedKey = key(saved);
+        boolean ok = resolveTrust(probe, wasOk, oldKey, savedKey);
+        mark(c, ok, saved);
         try { sp(c).edit().remove("probe_key").commit(); } catch (Throwable ignored) {}
         return ok;
     }
 
-    /** Pure JDK policy: a pending test is adopted ONLY for the exact same
-        profile fingerprint. */
-    public static boolean shouldAdopt(String probeKey, String savedKey) {
-        return probeKey != null && !probeKey.isEmpty() && probeKey.equals(savedKey);
+    /** S8: a probe belongs to ONE editing session. Switching / creating /
+        deleting a profile must drop it, even though a mismatched fingerprint
+        could never turn the strip green. */
+    public static void clearProbe(Context c) {
+        try { sp(c).edit().remove("probe_key").commit(); }
+        catch (Throwable t) { Log.w(TAG, "clearProbe failed", t); }
     }
 
-    public static void setTested(Context c) {
-        try { sp(c).edit().putBoolean("tested", true).commit(); }
-        catch (Throwable t) { Log.w(TAG, "setTested failed", t); }
+    /** Pure JDK policy, JVM-tested: a pending test is adopted ONLY for the
+        exact same fingerprint; an unchanged, already-verified profile keeps
+        its verification; everything else stays 待验证. */
+    public static boolean resolveTrust(String probeKey, boolean wasOk,
+                                       String oldKey, String savedKey) {
+        if (shouldAdopt(probeKey, savedKey)) return true;
+        return wasOk && oldKey != null && oldKey.equals(savedKey);
+    }
+
+    /** A pending test is adopted ONLY for the exact same profile fingerprint. */
+    public static boolean shouldAdopt(String probeKey, String savedKey) {
+        return probeKey != null && !probeKey.isEmpty() && probeKey.equals(savedKey);
     }
 
     /** True ONLY for a complete profile whose exact fields passed a real test. */
