@@ -1,3 +1,31 @@
+> **v0.12.17（2026-12-11）·「测试连接」不再弹模型框 + 保存按钮终于可见**
+>
+> 两条都是 **v0.12.5 HTML 化迁移遗留**，v0.12.16 修 401 时没有触及，936 项契约 / 88 项表面审计 / 125 项真实 Chromium 用例全绿也没挡住。
+>
+> ### #1 点「测试连接」为什么弹「选择模型」
+>
+> 设计稿 demo script 里两个按钮**本来就是分开的**：`$('#fetchModels')` → 拉列表 + `openSheet('fetch')`；`$('#testConn')` → `connTest()` 只把结果写进 `#connResult`，不弹任何东西。WebUI 迁移时写成 `case 'testConn': case 'fetchModels': testConnection(); break;`，v0.12.16 又在成功回调里保留了无条件 `openSheet('选择模型')` —— 于是「测试连接」被当成「获取列表」用。
+>
+> 现在拆成 `testConnection(pickModels)`：`testConn → false`（只验证连通性，成功时顺带告知「获取到 N 个模型，点『获取列表』选择」，**不打断操作**）；`fetchModels → true`（才弹选择器）。语义与设计稿、"从当前填写的地址读取，不保存也能拉取" 的提示一致。
+>
+> ### #2 为什么没看到「保存并启用」
+>
+> **不是被弹窗挡住，是它从来没显示过。** `.savebar{display:none}` / `.savebar.show{display:flex}` 是 CSS class 驱动；设计稿的 `openDetail()` 会 `classList.add('show')`、`showView()` 会 `remove('show')`，而 **bridge.js 重写的这两个函数一行都没碰 `#savebar`** → `display:none` 恒成立。
+>
+> 之前 125 项 Chromium 用例里有 `document.getElementById('saveEdit').click()`，**隐藏元素照样能触发 JS click**，所以「保存逻辑正确」被反复验证，而「按钮看得见吗」从来没人问 —— 和之前 "全绿 ≠ 功能对" 是同一个病，只是这次落在**可见性**上。
+>
+> 现在把 `savebar` 纳入 `show()` 的 class 驱动列表，`showView()` 统一 `show(byId('savebar'), v === 'detail')`：进编辑页显示、返回首页隐藏、弹层关闭后仍在。
+>
+> ### 护栏同步升级（不是补数字）
+>
+> - 两处硬编码 `function testConnection()` 的护栏因函数加参数而误报 —— 改成**按形状匹配声明 + 断言函数体内确有 `asyncBegin`/`asyncEnd`**，从「字符串存在」升级为语义证明
+> - 契约新增 **§31**：两个 case 分离、只有 `pickModels` 弹窗、`showView` 内控制 savebar、设计稿双 handler 一致、以及「必须有真实 Chromium **几何可见性**用例」
+> - 真实 Chromium 新增 2 例：进详情 → `getComputedStyle(#savebar).display==='flex'` 且 `getBoundingClientRect()` 宽高 >0；注入带 models 的成功响应 → 点测试连接**不**弹、点获取列表**才**弹、关弹层后保存栏仍在、返回首页隐藏
+>
+> - **验证**：preflight / 契约 / 表面审计 / 举一反三 / 安全闸门 / 两套引擎冒烟 / 真实 Chromium **127/127** / 真 javac + JVM 单测 + 签名 APK；`versionCode 49 / versionName 0.12.17`，main 仍 v0.11.9，覆盖安装即可。
+>
+> ⚠️ **边界**：本轮只改行为层 `bridge.js`，`design/ui-v5.html` 与 `index.html` 的 `<style>` / `<body>` **字节未动**（无需重新生成 asset）；真机 WebView 的保存栏层叠与弹层遮挡观感仍需装上看一眼。附带三个链接解析服务仍失败，未纳入依据。
+>
 > **v0.12.16（2026-12-11）· 悬浮按钮可拖动 + 401 根因完整修复**
 >
 > 两条反馈各自做完整链路分析后修复，没有引入新依赖。

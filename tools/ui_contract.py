@@ -1274,8 +1274,18 @@ async_calls = len(re.findall(r"actAsync\(", b4)) - 1  # minus the definition
 check(async_calls >= 3, "expected several async action sites, found %d" % async_calls)
 check("pickFile(kind, cb)" in b4 and "'kb_pick'" in b4,
       "SAF pickers must use the same callback channel as other async work")
-for site in ("case 'kbRebuild':", "function testConnection()", "function pluginAction(name)"):
-    check(site in b4, "async site missing: " + site)
+# v0.12.17: a hardcoded `function testConnection()` broke when the function
+# gained a parameter -- a TEXT guard firing on a harmless signature change.
+# Match the declaration by shape AND assert the BODY actually announces both
+# the in-flight state and the result. This is what the guard was trying to say.
+_tcfn = re.search(r"function testConnection\([^)]*\)\s*\{(.*?)\n  \}", b4, re.S)
+check("case 'kbRebuild':" in b4 and "function pluginAction(name)" in b4
+      and _tcfn is not None,
+      "async site missing: rebuild / connection test / plugin action")
+check(_tcfn is not None
+      and "asyncBegin('正在连接网关并拉取模型列表…')" in _tcfn.group(1)
+      and "asyncEnd(" in _tcfn.group(1),
+      "testConnection body must announce in-flight AND persist its result")
 check("asyncBegin('正在增量重建索引…')" in b4,
       "index rebuild must show a persistent in-flight state")
 check("asyncBegin('正在连接网关并拉取模型列表…')" in b4,
@@ -2061,6 +2071,57 @@ check("showingLoading = false;" in qo30 and "请求未完成" in qo30,
 
 check("modelsEndpointAndParserAreTheSharedImplementations" in tst30,
       "#2: the shared helpers must be JVM-tested, not merely present")
+
+# ------------------------------- 31. v0.12.17 DETAIL EDITOR REGRESSIONS
+b31 = read("app/src/main/assets/webui/bridge.js")
+sh31 = read("app/src/main/assets/webui/index.html")
+ds31 = read("design/ui-v5.html")
+rt31 = read("tools/webui_runtime_check.js")
+
+# #1 -- 测试连接 and 获取列表 are TWO different actions (design baseline says so)
+check('$('#testConn').onclick = () => connTest(true);' in ds31
+      and "$('#fetchModels').onclick" in ds31
+      and "openSheet('fetch')" in ds31,
+      "#1: the design baseline separates test-connection from model picking")
+check("case 'testConn': testConnection(false); break;" in b31
+      and "case 'fetchModels': testConnection(true); break;" in b31
+      and "case 'testConn': case 'fetchModels'" not in b31,
+      "#1: bridge must NOT merge the two buttons into one handler")
+check("function testConnection(pickModels)" in b31
+      and "if (pickModels) {" in b31
+      and "openSheet('选择模型'" in b31,
+      "#1: ONLY the 获取列表 path may open the model picker")
+_tcpick = b31.split("function testConnection(pickModels)")[1].split("function pluginAction")[0]
+check("if (r.ok && r.models && r.models.length) {" in _tcpick
+      and "if (pickModels) {" in _tcpick
+      and "点「获取列表」选择" in _tcpick,
+      "#1: a plain connection test still reports the list WITHOUT a popup")
+
+# #2 -- the save bar must actually be visible on the detail page
+check("el.classList.contains('savebar')" in b31
+      and "show(byId('savebar'), v === 'detail');" in b31,
+      "#2: showView must toggle .savebar.show, not leave display:none forever")
+_sv31 = b31.split("function showView(v, swipeDir)")[1].split("function openSub")[0]
+check("show(byId('savebar'), v === 'detail');" in _sv31,
+      "#2: the save bar visibility must be decided INSIDE showView")
+check('.savebar.show{display:flex}' in sh31 and '.savebar{position:absolute' in sh31,
+      "#2: the shipped CSS really is class-driven (why the bug was invisible)")
+check('id="saveEdit"' in sh31 and 'id="cancelEdit"' in sh31,
+      "#2: both editor actions exist in the shipped DOM")
+
+# THE key lesson: a JS .click() on a hidden element proves nothing.
+check("v0.12.17 #2: detail page actually SHOWS the save button" in rt31
+      and "getComputedStyle(bar).display" in rt31
+      and "display === 'flex'" in rt31
+      and "v0.12.17 #1: test connection must NOT open the model picker" in rt31,
+      "#2: a REAL Chromium case must assert VISIBILITY, not just clickability")
+check("getBoundingClientRect()" in rt31,
+      "#2: visibility must be proven with geometry, not a class string alone")
+
+# same-class sweep: no demo button may remain visible & unreachable
+check("#testFail" in read("app/src/main/assets/webui/host.css"),
+      "sweep: the prototype's 演示失败 button stays hidden in the shipped app")
+
 
 rt29 = read("tools/webui_runtime_check.js")
 check("v0.12.15 F6: scrim dismiss keeps the rule draft" in rt29

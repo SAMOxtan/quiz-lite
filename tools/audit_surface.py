@@ -140,12 +140,14 @@ def main():
     # ------------------------------------------------------------ 5 async feedback
     rec("ASYNC", "shared status surface", "function asyncBegin(text)" in b
         and "function asyncEnd(ok, msg)" in b)
-    consumers = ["case 'kbRebuild':", "function testConnection()",
-                 "function pluginAction(name)"]
+    # v0.12.17: match by shape, not by an exact signature string, then check
+    # the BODY -- a text guard used to fail on a harmless parameter change.
+    _tc_body = re.search(r"function testConnection\([^)]*\)\s*\{(.*?)\n  \}", b, re.S)
     rec("ASYNC", "every consumer announces in-flight",
-        all(c in b for c in consumers)
-        and "asyncBegin('正在增量重建索引…')" in b
-        and "asyncBegin('正在连接网关并拉取模型列表…')" in b)
+        "case 'kbRebuild':" in b and "function pluginAction(name)" in b
+        and _tc_body is not None
+        and "asyncBegin('正在连接网关并拉取模型列表…')" in _tc_body.group(1)
+        and "asyncBegin('正在增量重建索引…')" in b)
     rec("ASYNC", "every consumer persists result", b.count("asyncEnd(") >= 4,
         "asyncEnd sites: %d" % b.count("asyncEnd("))
 
@@ -320,6 +322,20 @@ def main():
     rec("STATE", "answer card has a loading watchdog (#2 F)",
         "startLoadingWatchdog()" in _qo and
         "if (root == null) return;" in _qo)
+
+    # -------------------------- v0.12.17 detail editor regressions
+    _ds17 = open(os.path.join(ROOT, "design/ui-v5.html"), encoding="utf-8").read()
+    rec("CONTROLS", "test connection and model picking are separate (#1)",
+        "case 'testConn': testConnection(false); break;" in b and
+        "case 'fetchModels': testConnection(true); break;" in b and
+        "case 'testConn': case 'fetchModels'" not in b)
+    rec("ACTIONS", "only 获取列表 opens the model picker (#1)",
+        "if (pickModels) {" in b and "openSheet('选择模型'" in b)
+    rec("CONTROLS", "detail page actually SHOWS the save bar (#2)",
+        "el.classList.contains('savebar')" in b and
+        "show(byId('savebar'), v === 'detail');" in b)
+    rec("STATE", "design baseline agrees: two separate demo handlers (#1)",
+        "$('#testConn').onclick" in _ds17 and "$('#fetchModels').onclick" in _ds17)
 
     rec("CONTROLS", "overlay rebuild is debounced",
         "scheduleOverlayRebuild();" in h and

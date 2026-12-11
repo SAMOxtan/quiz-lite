@@ -331,6 +331,20 @@ chk("M4", "a loading card cannot stay forever if its update is lost (#2 F)",
     "if (root == null) return;" in _qo16)
 
 
+# -------------------------- v0.12.17 (M4: logic verified != control visible)
+_bj17 = _r16("../app/src/main/assets/webui/bridge.js")
+_rt17 = _r16("../tools/webui_runtime_check.js")
+chk("M4", "a hidden control is a bug even if its click handler passes (#2)",
+    "show(byId('savebar'), v === 'detail');" in _bj17 and
+    "detail page actually SHOWS the save button" in _rt17 and
+    "getBoundingClientRect()" in _rt17)
+chk("M4", "two buttons with different labels keep different handlers (#1)",
+    "case 'testConn': testConnection(false); break;" in _bj17 and
+    "case 'fetchModels': testConnection(true); break;" in _bj17)
+chk("M4", "a text guard must not fire on a harmless signature change",
+    r"function testConnection\([^)]*\)" in _r16("../tools/ui_contract.py"))
+
+
 if __name__ == "__main__":
     print(render("--markdown" in sys.argv))
     if "--strict" in sys.argv and any(not ok for _, _, ok, _ in ROWS):

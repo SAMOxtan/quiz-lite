@@ -51,7 +51,8 @@
     // .backbar, .scrim, .sheet and .dialog are all CSS state-driven
     // (display/transform/opacity + `.show`), not attribute-driven.
     if (el.classList.contains('backbar') || el.classList.contains('scrim') ||
-        el.classList.contains('sheet') || el.classList.contains('dialog')) {
+        el.classList.contains('sheet') || el.classList.contains('dialog') ||
+        el.classList.contains('savebar')) {
       el.classList.toggle('show', !!on);
     }
   }
@@ -234,6 +235,11 @@
     $$('#seg [data-view]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.view === (HOME[v] ? v : lastHome));
     });
+    // v0.12.17 #2: the editor's bottom "保存并启用 / 取消" bar is class-driven
+    // (.savebar.show{display:flex}). The prototype's openDetail()/showView()
+    // toggled it; the WebUI rewrite dropped that entirely, so the bar was
+    // display:none on EVERY page. Only the detail editor owns it.
+    show(byId('savebar'), v === 'detail');
     var sc = byId('scroll'); if (sc) { sc.scrollTop = 0; }
     updateSegIndicator(v);
     if (HOME[v]) { animateViewTransition(byId(HOME[v]), swipeDir || 0); }
@@ -688,7 +694,10 @@
     if (r.ok) { refresh(); toast('已保存并启用'); showView('answer'); }
     else { var m = r.msg || '保存失败'; toast(m); persistNotice(false, m); }
   }
-  function testConnection() {
+  /** pickModels=false -> 测试连接只验证连通性，结果写在 #connResult；
+      pickModels=true  -> 获取列表才弹「选择模型」选择器。
+      v0.12.17 #1: these were merged in the HTML migration. */
+  function testConnection(pickModels) {
     var box = byId('connResult'), t = byId('connResultT'), d = byId('connResultD');
     show(box, true); t.textContent = '测试中…'; d.textContent = '正在连接网关';
     asyncBegin('正在连接网关并拉取模型列表…');
@@ -712,8 +721,15 @@
       asyncEnd(r.ok, r.msg || (r.ok ? '网关可达' : '连接失败'));
       refresh();
       if (r.ok && r.models && r.models.length) {
-        openSheet('选择模型', opts(r.models.map(function (m) { return { value: m, label: m }; })),
-          function (v) { var el = byId('fModel'); if (el) { el.value = v; } toast('已填入 ' + v); });
+        setText('fetchHint', '已获取 ' + r.models.length + ' 个模型，点「获取列表」选择');
+        if (pickModels) {
+          openSheet('选择模型', opts(r.models.map(function (m) { return { value: m, label: m }; })),
+            function (v) { var el = byId('fModel'); if (el) { el.value = v; } toast('已填入 ' + v); });
+        } else {
+          // 测试连接 = 只验证，不打断用户；告诉他列表已就绪即可。
+          d.textContent = (d.textContent || '') + '\n获取到 ' + r.models.length +
+            ' 个模型，点「获取列表」选择';
+        }
       }
     });
   }
@@ -1642,7 +1658,8 @@
           if (np.ok) { refresh(); editingId = np.id; fillForm(np.config || {}); showView('detail'); renderProfiles(); }
           else { toast(np.msg || '新建失败'); }
           break;
-        case 'testConn': case 'fetchModels': testConnection(); break;
+        case 'testConn': testConnection(false); break;
+        case 'fetchModels': testConnection(true); break;
         case 'goKnowledge': openSub('knowledge'); break;
         case 'goFilter': openSub('filter'); break;
         case 'goHistory': openSub('history'); break;

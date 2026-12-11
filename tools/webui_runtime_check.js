@@ -1675,6 +1675,58 @@ function ok(name, cond, detail) {
      dismiss16.before && dismiss16.after,
      JSON.stringify(dismiss16));
 
+  // ---- 4d. v0.12.17: control VISIBILITY + one-action-one-popup ---------
+  const vis17 = await page.evaluate(() => {
+    const orig = window.QL.actAsync;
+    // A successful /models reply. The harness's default returns no model
+    // list, which would make "did not open the picker" vacuously true.
+    window.QL.actAsync = function (n, p, id) {
+      window.__ql_cb(id, JSON.stringify({
+        ok: true, msg: '网关可达', models: ['model-a', 'model-b']
+      }));
+    };
+    const sheet = document.getElementById('sheet');
+    const bar = document.getElementById('savebar');
+    const btn = document.getElementById('saveEdit');
+
+    document.getElementById('openConn').click();   // enter detail editor
+    const r = btn.getBoundingClientRect();
+    const detail = {
+      show: bar.classList.contains('show'),
+      display: getComputedStyle(bar).display,
+      hidden: bar.hidden,
+      w: Math.round(r.width), h: Math.round(r.height)
+    };
+
+    document.getElementById('testConn').click();  // 测试连接
+    const testOpened = sheet.classList.contains('show');
+    document.getElementById('scrim').click();     // reset any overlay
+
+    document.getElementById('fetchModels').click(); // 获取列表
+    const fetchOpened = sheet.classList.contains('show');
+    const fetchTitle = document.getElementById('sheetTitle').textContent;
+    document.getElementById('scrim').click();     // dismiss
+
+    const afterClose = {
+      show: bar.classList.contains('show'),
+      display: getComputedStyle(bar).display
+    };
+    document.getElementById('backBtn').click();   // leave editor
+    const homeDisplay = getComputedStyle(bar).display;
+
+    window.QL.actAsync = orig;
+    return { detail, testOpened, fetchOpened, fetchTitle, afterClose, homeDisplay };
+  });
+  ok('v0.12.17 #2: detail page actually SHOWS the save button',
+     vis17.detail.show && vis17.detail.display === 'flex' &&
+     !vis17.detail.hidden && vis17.detail.w > 60 && vis17.detail.h > 30,
+     JSON.stringify(vis17.detail));
+  ok('v0.12.17 #1: test connection must NOT open the model picker',
+     !vis17.testOpened && vis17.fetchOpened &&
+     /选择模型/.test(vis17.fetchTitle) && vis17.afterClose.display === 'flex' &&
+     vis17.homeDisplay === 'none',
+     JSON.stringify(vis17));
+
   // ---- 5. no runtime errors ------------------------------------------------
   ok('no JS runtime errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 
